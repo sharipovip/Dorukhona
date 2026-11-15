@@ -104,29 +104,73 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          # Убираем возможные пробелы, переводы строк Windows (CRLF) и заголовки,
-          # иначе base64 -d на runner'е падает на первом же неверном символе.
+          # Убираем пробелы, переводы строк Windows (CRLF) и заголовки,
+          # иначе base64 -d падает на первом же неверном символе.
           CLEAN=$(printf '%s' "$KEYSTORE_BASE64" | sed '/^-----/d' | tr -d ' \t\r\n')
 
           if [ -z "$CLEAN" ]; then
             echo "::error title=Нет ключа подписи::Секрет KEYSTORE_BASE64 не задан."
-            echo ""
-            echo "Без постоянного ключа собрать обновляемое приложение нельзя:"
-            echo "каждая сборка с новым ключом не установится поверх предыдущей"
-            echo "(INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
-            echo ""
-            echo "Добавьте в Settings -> Secrets and variables -> Actions:"
-            echo "  KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
-            echo "Инструкция: KEYS_AND_BUILD.md, раздел 3."
+            echo "Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "Имя: KEYSTORE_BASE64, значение: содержимое КЛЮЧ-ПОДПИСИ/KEYSTORE_BASE64.txt"
             exit 1
           fi
 
           printf '%s' "$CLEAN" | base64 -d > release.keystore
-          echo "Keystore декодирован: $(wc -c < release.keystore) байт"
+          SIZE=$(wc -c < release.keystore)
+          echo "Keystore декодирован: ${SIZE} байт"
 
-          keytool -list -keystore release.keystore \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null \
-            && echo "Ключ подписи проверен, алиас: $KEY_ALIAS"
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "::error title=Ключ повреждён::Файл слишком мал (${SIZE} байт)."
+            echo "Секрет KEYSTORE_BASE64 обрезан при вставке. Вставьте содержимое файла целиком."
+            exit 1
+          fi
+
+          # --- Диагностика: какие секреты забыты ---
+          MISSING=""
+          if [ -z "$KEYSTORE_PASSWORD" ]; then MISSING="${MISSING} KEYSTORE_PASSWORD"; fi
+          if [ -z "$KEY_ALIAS" ]; then MISSING="${MISSING} KEY_ALIAS"; fi
+
+          if [ -n "$MISSING" ]; then
+            echo "::warning title=Не все секреты заданы::Отсутствуют:${MISSING}."
+            echo "Использую значения по умолчанию из архива. Задайте секреты правильно:"
+            echo "  KEYSTORE_PASSWORD = пароль от ключа"
+            echo "  KEY_ALIAS         = dorukhona"
+          fi
+
+          # Секреты часто вставляют с лишним пробелом или переводом строки —
+          # обрезаем по краям, иначе пароль " Dorukhona2026!" не подойдёт.
+          KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+          # Значения по умолчанию для ключа из архива (они же написаны
+          # открытым текстом в КЛЮЧ-ПОДПИСИ/README.txt — это демо-ключ)
+          KS_PASS="${KEYSTORE_PASSWORD:-Dorukhona2026!}"
+          K_ALIAS="${KEY_ALIAS:-dorukhona}"
+
+          # --- Проверка, что пароль действительно подходит ---
+          if ! keytool -list -keystore release.keystore \
+                 -storepass "$KS_PASS" -alias "$K_ALIAS" >/dev/null 2>&1; then
+
+            echo "::error title=Пароль не подходит к ключу::Секрет KEYSTORE_PASSWORD не совпадает с паролем keystore."
+            echo ""
+            echo "Что проверить в Settings -> Secrets and variables -> Actions:"
+            echo "  1) Секрет называется ровно  KEYSTORE_PASSWORD  (заглавными)"
+            echo "  2) Значение не пустое и без пробелов по краям"
+            echo "  3) Алиас в секрете KEY_ALIAS = dorukhona"
+            echo ""
+            echo "Секреты, которые сейчас видит workflow:"
+            echo "  KEYSTORE_BASE64   = задан (${SIZE} байт после декодирования)"
+            if [ -n "$KEYSTORE_PASSWORD" ]; then echo "  KEYSTORE_PASSWORD = задан, но не подошёл"; else echo "  KEYSTORE_PASSWORD = ПУСТОЙ или не создан"; fi
+            if [ -n "$KEY_ALIAS" ]; then echo "  KEY_ALIAS         = '$KEY_ALIAS'"; else echo "  KEY_ALIAS         = ПУСТОЙ или не создан"; fi
+            echo ""
+            echo "Алиасы внутри вашего ключа (если пароль всё-таки верный):"
+            keytool -list -keystore release.keystore -storepass "$KS_PASS" 2>&1 | grep -i "PrivateKeyEntry" || true
+            exit 1
+          fi
+
+          echo "Ключ подписи проверен, алиас: $K_ALIAS"
+          echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$K_ALIAS"         >> "$GITHUB_ENV"
 
       - name: local.properties из секретов
         env:
@@ -153,9 +197,9 @@ jobs:
           API_BASE_URL=${API_BASE_URL:-}
           SENTRY_DSN=${SENTRY_DSN:-}
           KEYSTORE_FILE=release.keystore
-          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}
-          KEY_ALIAS=${KEY_ALIAS}
-          KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD}}
+          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-Dorukhona2026!}
+          KEY_ALIAS=${KEY_ALIAS:-dorukhona}
+          KEY_PASSWORD=${KEYSTORE_PASSWORD:-Dorukhona2026!}
           R8_MINIFY=${R8_MINIFY:-false}
           PROPS
 
