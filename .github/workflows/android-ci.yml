@@ -1,111 +1,44 @@
-name: Android CI
+name: Android
+
+# ============================================================================
+#  Экономия лимита Actions:
+#   * APK собирается ТОЛЬКО вручную (кнопка Run workflow) — не на каждый коммит;
+#   * APK сохраняется в GitHub Releases, а не в Artifacts — Releases не съедают
+#     квоту хранилища (500 МБ на Free), ограничение только 2 ГБ на файл;
+#   * Lint убран: он не влияет на работоспособность, а минуты тратит;
+#   * при пуше в main гоняются только быстрые юнит-тесты (~3 минуты).
+# ============================================================================
 
 on:
+  workflow_dispatch:
+    inputs:
+      make_release:
+        description: "Прикрепить APK к GitHub Releases (рекомендуется)"
+        type: boolean
+        default: true
   push:
-    branches: [main, develop]
+    branches: [main]
     paths:
       - "android/**"
       - ".github/workflows/android-ci.yml"
-  pull_request:
-    paths:
-      - "android/**"
-  workflow_dispatch:
 
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write        # нужно, чтобы прикрепить APK к Releases
+
 jobs:
-  build:
-    name: Сборка и тесты
+  # --------------------------------------------------------------------------
+  # Быстрая проверка на пуш: код компилируется, тесты проходят.
+  # APK здесь НЕ собирается — чтобы не тратить минуты.
+  # --------------------------------------------------------------------------
+  tests:
+    name: Тесты (быстро)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    defaults:
-      run:
-        working-directory: android
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Gradle (кэш; сама сборка — через ./gradlew из репозитория)
-        uses: gradle/actions/setup-gradle@v4
-
-      # local.properties генерируется из секретов — в репозитории его нет.
-      # В CI годится и пустой: приложение уйдёт в offline/demo-режим.
-      - name: local.properties для сборки
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          API_KEY: ${{ secrets.API_KEY }}
-        run: |
-          cat > local.properties <<EOF
-          sdk.dir=$ANDROID_SDK_ROOT
-          SUPABASE_URL=${SUPABASE_URL:-}
-          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
-          API_BASE_URL=${API_BASE_URL:-}
-          SENTRY_DSN=${SENTRY_DSN:-}
-          API_KEY=${API_KEY:-${SUPABASE_ANON_KEY:-}}
-          EOF
-          echo "local.properties создан:"
-          sed 's/=.*/=<задано>/' local.properties
-
-      - name: Кэш Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/libs.versions.toml') }}
-          restore-keys: gradle-${{ runner.os }}-
-
-      - name: Скомпилировать и прогнать юнит-тесты
-        run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
-
-      - name: Собрать debug APK (его ставим на телефон)
-        run: ./gradlew --no-daemon assembleDebug --stacktrace
-
-      - name: Собрать release AAB (только подпись из секретов)
-        if: github.ref == 'refs/heads/main'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::keystore не задан — release AAB пропущен"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
-          ./gradlew --no-daemon bundleRelease \
-            -Pandroid.injected.signing.store.file="$PWD/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-
-      - name: Положить APK в артефакты (скачивается кнопкой в браузере)
-        uses: actions/upload-artifact@v4
-        with:
-          name: dorukhona-apk
-          path: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/outputs/bundle/release/*.aab
-          retention-days: 30
-          if-no-files-found: warn
-
-  lint:
-    name: Lint и форматирование
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     defaults:
       run:
@@ -123,16 +56,138 @@ jobs:
       - name: Gradle (кэш)
         uses: gradle/actions/setup-gradle@v4
 
+      # При загрузке файлов через браузер GitHub теряет бит «исполняемый» —
+      # поэтому gradlew может не запускаться. Эта строка лечит проблему.
+      - name: Сделать gradlew исполняемым
+        run: chmod +x gradlew
+
       - name: local.properties
-        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          cat > local.properties <<PROPS
+          sdk.dir=$ANDROID_SDK_ROOT
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          PROPS
 
-      - name: Android Lint
-        run: ./gradlew --no-daemon lintDebug
+      - name: Компиляция и юнит-тесты
+        run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Отчёт Lint
-        if: always()
-        uses: actions/upload-artifact@v4
+  # --------------------------------------------------------------------------
+  # Полная сборка APK — только по кнопке.
+  # --------------------------------------------------------------------------
+  apk:
+    name: Сборка APK (вручную)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
         with:
-          name: lint-report
-          path: android/app/build/reports/lint-results-debug.html
-          if-no-files-found: ignore
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (кэш)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Сделать gradlew исполняемым
+        run: chmod +x gradlew
+
+      # В репозитории local.properties нет (там секреты) — создаём на лету.
+      # Если ключ не задан — приложение соберётся и просто уйдёт в офлайн-режим.
+      - name: local.properties из секретов
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          cat > local.properties <<PROPS
+          sdk.dir=$ANDROID_SDK_ROOT
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          API_KEY=${API_KEY:-${SUPABASE_ANON_KEY:-}}
+          PROPS
+          echo "Что попало в сборку (значения скрыты):"
+          sed 's/=.*/=<задано>/' local.properties
+
+      - name: Юнит-тесты
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Собрать debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Собрать release AAB (если задан keystore)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::keystore не задан — release AAB пропущен"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          ./gradlew --no-daemon bundleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Переименовать APK понятным именем
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/debug/app-debug.apk \
+             "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk"
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Сохранить APK в Releases (не в Artifacts — квота)
+        if: ${{ inputs.make_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: "Дорухона 0.1.${{ github.run_number }} (debug)"
+          body: |
+            Debug-сборка Дорухона.
+
+            Установка на телефон: скачать файл ниже → разрешить установку из
+            этого источника → установить.
+
+            Собрано из коммита ${{ github.sha }}.
+          files: out/Dorukhona-0.1.*-debug.apk
+          prerelease: true
+          draft: false
+
+      - name: Итог в Summary
+        if: always()
+        run: |
+          {
+            echo "## Дорухона — сборка"
+            echo ""
+            if [ -f "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk" ]; then
+              SIZE=$(du -h "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk" | cut -f1)
+              echo "✅ APK собран: **${SIZE}**"
+              echo ""
+              echo "Скачать: вкладка **[Releases](https://github.com/${{ github.repository }}/releases)**"
+            else
+              echo "❌ APK не собран — смотри лог шага «Собрать debug APK»"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
