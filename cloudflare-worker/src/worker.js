@@ -15,6 +15,23 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, x-api-key",
 };
 
+/**
+ * Заголовки для Supabase REST.
+ *
+ * Важно: новые секретные ключи вида sb_secret_… НЕ являются JWT.
+ * Их нужно передавать ТОЛЬКО в заголовке `apikey`. Если отправить такой ключ
+ * ещё и в `Authorization: Bearer`, Supabase ответит "Invalid JWT" и запрос
+ * упадёт с 401. Старый service_role (начинается с eyJ) — наоборот,
+ * требует оба заголовка.
+ */
+function supabaseHeaders(key, extra = {}) {
+  const isNewStyle = key.startsWith("sb_");
+  const headers = { apikey: key, ...extra };
+  if (!isNewStyle) headers.Authorization = `Bearer ${key}`;
+  return headers;
+}
+
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -65,11 +82,7 @@ export default {
 
       const resp = await fetch(`${supabaseUrl}/rest/v1/rpc/fn_catalog_manifest`, {
         method: "POST",
-        headers: {
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-          "Content-Type": "application/json",
-        },
+        headers: supabaseHeaders(serviceKey, { "Content-Type": "application/json" }),
         body: "{}",
       });
 
@@ -101,10 +114,7 @@ export default {
       const storageResp = await fetch(
         `${supabaseUrl}/storage/v1/object/${bucket}/latest/${encodeURIComponent(fileName)}`,
         {
-          headers: {
-            apikey: serviceKey,
-            Authorization: `Bearer ${serviceKey}`,
-          },
+          headers: supabaseHeaders(serviceKey, { "Content-Type": "application/json" }),
         }
       );
 
@@ -151,10 +161,7 @@ export default {
         const dupCheck = await fetch(
           `${supabaseUrl}/rest/v1/processed_operations?client_uuid=eq.${encodeURIComponent(clientUuid)}&select=client_uuid`,
           {
-            headers: {
-              apikey: serviceKey,
-              Authorization: `Bearer ${serviceKey}`,
-            },
+            headers: supabaseHeaders(serviceKey, { "Content-Type": "application/json" }),
           }
         );
         if (dupCheck.ok) {
@@ -169,12 +176,10 @@ export default {
           await applyOperation(supabaseUrl, serviceKey, deviceId, op);
           await fetch(`${supabaseUrl}/rest/v1/processed_operations`, {
             method: "POST",
-            headers: {
-              apikey: serviceKey,
-              Authorization: `Bearer ${serviceKey}`,
+            headers: supabaseHeaders(serviceKey, {
               "Content-Type": "application/json",
               Prefer: "resolution=ignore-duplicates",
-            },
+            }),
             body: JSON.stringify({
               client_uuid: clientUuid,
               op_type: op.type,
@@ -205,7 +210,11 @@ export default {
     if (request.method === "GET" && path === "/v1/sync/pull") {
       const since = url.searchParams.get("since");
       const pharmacyId = url.searchParams.get("pharmacy_id");
-      const authHeader = request.headers.get("Authorization") || `Bearer ${serviceKey}`;
+      // Если клиент прислал свой JWT — работаем от его имени (RLS ограничит выборку).
+      // Если нет — идём служебным ключом, но без заголовка Bearer для sb_secret_.
+      const clientAuth = request.headers.get("Authorization");
+      const isNewStyleKey = serviceKey.startsWith("sb_");
+      const authHeader = clientAuth || (isNewStyleKey ? null : `Bearer ${serviceKey}`);
 
       let query = `${supabaseUrl}/rest/v1/inventory?select=id,medicine_id,quantity,retail_price,purchase_price,min_threshold,server_updated_at&order=server_updated_at.asc&limit=500`;
       if (since) query += `&server_updated_at=gt.${encodeURIComponent(since)}`;
@@ -214,7 +223,7 @@ export default {
       const invResp = await fetch(query, {
         headers: {
           apikey: clientKey || serviceKey,
-          Authorization: authHeader,
+          ...(authHeader ? { Authorization: authHeader } : {}),
         },
       });
       const rows = invResp.ok ? await invResp.json() : [];
@@ -232,12 +241,10 @@ export default {
 };
 
 async function applyOperation(supabaseUrl, serviceKey, deviceId, op) {
-  const headers = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
+  const headers = supabaseHeaders(serviceKey, {
     "Content-Type": "application/json",
     Prefer: "return=representation",
-  };
+  });
   const p = op.payload || {};
 
   if (op.type === "sale") {

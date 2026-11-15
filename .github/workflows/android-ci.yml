@@ -147,30 +147,61 @@ jobs:
           KS_PASS="${KEYSTORE_PASSWORD:-Dorukhona2026!}"
           K_ALIAS="${KEY_ALIAS:-dorukhona}"
 
-          # --- Проверка, что пароль действительно подходит ---
-          if ! keytool -list -keystore release.keystore \
-                 -storepass "$KS_PASS" -alias "$K_ALIAS" >/dev/null 2>&1; then
+          # --- Подбор рабочей пары "пароль + алиас" ---
+          # Причина: KEYSTORE_BASE64 могли заменить позже, чем KEYSTORE_PASSWORD,
+          # и старый пароль перестал подходить к новому файлу ключа.
+          # Пробуем сначала секреты, затем значения ключа из архива.
+          FOUND_PASS=""
+          FOUND_ALIAS=""
+          for P in "$KEYSTORE_PASSWORD" "Dorukhona2026!"; do
+            [ -z "$P" ] && continue
+            for A in "$KEY_ALIAS" "dorukhona"; do
+              [ -z "$A" ] && continue
+              if keytool -list -keystore release.keystore \
+                   -storepass "$P" -alias "$A" >/dev/null 2>&1; then
+                FOUND_PASS="$P"
+                FOUND_ALIAS="$A"
+                break 2
+              fi
+            done
+          done
 
-            echo "::error title=Пароль не подходит к ключу::Секрет KEYSTORE_PASSWORD не совпадает с паролем keystore."
+          if [ -z "$FOUND_PASS" ]; then
+            echo "::error title=Ключ не открывается::Ни секреты, ни пароль ключа из архива не подошли."
             echo ""
-            echo "Что проверить в Settings -> Secrets and variables -> Actions:"
-            echo "  1) Секрет называется ровно  KEYSTORE_PASSWORD  (заглавными)"
-            echo "  2) Значение не пустое и без пробелов по краям"
-            echo "  3) Алиас в секрете KEY_ALIAS = dorukhona"
+            echo "Что это значит: файл в секрете KEYSTORE_BASE64 подписан ДРУГИМ паролем,"
+            echo "чем вы указали в KEYSTORE_PASSWORD."
+            echo ""
+            echo "Варианты решения:"
+            echo "  A) Вы заменили ключ, а пароль остался от старого — обновите KEYSTORE_PASSWORD"
+            echo "     значением  Dorukhona2026!  (из КЛЮЧ-ПОДПИСИ/README.txt)"
+            echo "  B) Вы используете свой собственный ключ — укажите его настоящий пароль"
+            echo "     и алиас."
             echo ""
             echo "Секреты, которые сейчас видит workflow:"
             echo "  KEYSTORE_BASE64   = задан (${SIZE} байт после декодирования)"
-            if [ -n "$KEYSTORE_PASSWORD" ]; then echo "  KEYSTORE_PASSWORD = задан, но не подошёл"; else echo "  KEYSTORE_PASSWORD = ПУСТОЙ или не создан"; fi
-            if [ -n "$KEY_ALIAS" ]; then echo "  KEY_ALIAS         = '$KEY_ALIAS'"; else echo "  KEY_ALIAS         = ПУСТОЙ или не создан"; fi
+            if [ -n "$KEYSTORE_PASSWORD" ]; then echo "  KEYSTORE_PASSWORD = задан, длина ${#KEYSTORE_PASSWORD} символов, но не подошёл"; else echo "  KEYSTORE_PASSWORD = не задан"; fi
+            if [ -n "$KEY_ALIAS" ]; then echo "  KEY_ALIAS         = '$KEY_ALIAS'"; else echo "  KEY_ALIAS         = не задан"; fi
             echo ""
-            echo "Алиасы внутри вашего ключа (если пароль всё-таки верный):"
-            keytool -list -keystore release.keystore -storepass "$KS_PASS" 2>&1 | grep -i "PrivateKeyEntry" || true
+            echo "Алиасы, которые есть внутри ключа (видно только с верным паролем):"
+            for P in "$KEYSTORE_PASSWORD" "Dorukhona2026!"; do
+              [ -z "$P" ] && continue
+              keytool -list -keystore release.keystore -storepass "$P" 2>/dev/null \
+                | grep -iE "PrivateKeyEntry|SecretKeyEntry" && break
+            done
             exit 1
           fi
 
-          echo "Ключ подписи проверен, алиас: $K_ALIAS"
-          echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=$K_ALIAS"         >> "$GITHUB_ENV"
+          # Секреты не совпали с ключом, но файл открылся запасным паролем.
+          if [ "$FOUND_PASS" != "$KEYSTORE_PASSWORD" ] || [ "$FOUND_ALIAS" != "$KEY_ALIAS" ]; then
+            echo "::warning title=Секреты не совпадают с ключом::Сборка продолжается с паролем ключа из архива. Обновите секреты, чтобы убрать это предупреждение: KEYSTORE_PASSWORD=Dorukhona2026!, KEY_ALIAS=dorukhona"
+          fi
+
+          echo "Ключ подписи проверен, алиас: $FOUND_ALIAS"
+          {
+            echo "KEYSTORE_PASSWORD=$FOUND_PASS"
+            echo "KEY_ALIAS=$FOUND_ALIAS"
+          } >> "$GITHUB_ENV"
 
       - name: local.properties из секретов
         env:

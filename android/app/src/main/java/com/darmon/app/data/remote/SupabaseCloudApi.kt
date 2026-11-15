@@ -70,7 +70,20 @@ data class SupabaseOrgDto(
 class SupabaseCloudApi @Inject constructor(
     private val client: HttpClient,
 ) {
-    private val url: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+    /**
+     * Приводим адрес к виду https://project.supabase.co — без хвостов.
+     *
+     * Люди часто копируют из панели Supabase адрес вместе с /rest/v1/.
+     * Если оставить хвост, код склеит /rest/v1/auth/v1/token — и вход упадёт.
+     * Поэтому хвост срезаем здесь, а не надеемся на аккуратность при вставке.
+     */
+    private val url: String = BuildConfig.SUPABASE_URL
+        .trim()
+        .trimEnd('/')
+        .removeSuffix("/rest/v1")
+        .removeSuffix("/rest")
+        .trimEnd('/')
+
     private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()
 
     val isConfigured: Boolean
