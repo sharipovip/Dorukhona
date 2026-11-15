@@ -1,16 +1,26 @@
 package com.darmon.app.data.repository
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
+import com.darmon.app.DarmonApplication
+import com.darmon.app.R
 import com.darmon.app.data.local.AppDatabase
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.entity.LowStockAlertEntity
 import com.darmon.app.data.local.entity.SaleEntity
 import com.darmon.app.data.local.entity.SaleItemEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncScheduler
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -33,6 +43,7 @@ data class CartLine(
 data class CheckoutResult(
     val saleId: String,
     val clientUuid: String,
+    val receiptNo: String,
     val totalMinor: Long,
     val needsReview: Boolean,
 )
@@ -66,16 +77,9 @@ internal data class SalePayloadItem(
     val discount: String,
 )
 
-/**
- * Продажа оформляется ЦЕЛИКОМ ЛОКАЛЬНО, одной транзакцией:
- *   чек + позиции + списание остатка + запись в очередь синхронизации.
- *
- * Если телефон выключится в этот момент — транзакция откатится целиком,
- * получека не будет. Если сеть недоступна — чек остаётся в очереди
- * со статусом PENDING и уйдёт сам при появлении интернета.
- */
 @Singleton
 class SalesRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val appDatabase: AppDatabase,
     private val salesDao: SalesDao,
     private val inventoryDao: InventoryDao,
@@ -91,16 +95,18 @@ class SalesRepository @Inject constructor(
         lines: List<CartLine>,
         paymentMethod: String,
         allowNegativeStock: Boolean,
+        extraDiscountMinor: Long = 0,
         deviceId: String? = null,
         now: Long = System.currentTimeMillis(),
     ): CheckoutResult {
         require(lines.isNotEmpty()) { "Корзина пуста" }
 
-        // проверка остатков (если политика запрещает продажу в минус)
+        val stocksBefore = inventoryDao.getMany(pharmacyId, lines.map { it.medicineId })
+            .associateBy { it.medicineId }
+
         if (!allowNegativeStock) {
             lines.forEach { line ->
-                val stock = inventoryDao.get(pharmacyId, line.medicineId)
-                val available = stock?.availableMilli ?: 0
+                val available = stocksBefore[line.medicineId]?.availableMilli ?: 0
                 require(available >= line.qtyMilli) {
                     "Недостаточно товара: ${line.nameTg} (есть ${Money.formatQty(available)})"
                 }
@@ -108,21 +114,22 @@ class SalesRepository @Inject constructor(
         }
 
         val subtotal = lines.sumOf { Money.lineTotal(it.priceMinor, it.qtyMilli) }
-        val discount = lines.sumOf { it.discountMinor }
-        val total = subtotal - discount
+        val discount = (lines.sumOf { it.discountMinor } + extraDiscountMinor).coerceAtMost(subtotal)
+        val total = (subtotal - discount).coerceAtLeast(0L)
         val needsReview = lines.any { line ->
-            (inventoryDao.get(pharmacyId, line.medicineId)?.availableMilli ?: 0) < line.qtyMilli
+            (stocksBefore[line.medicineId]?.availableMilli ?: 0) < line.qtyMilli
         }
 
         val saleId = UUID.randomUUID().toString()
         val clientUuid = UUID.randomUUID().toString()
+        val receiptNo = receiptNumber(now, saleId)
         val sale = SaleEntity(
             id = saleId,
             clientUuid = clientUuid,
             pharmacyId = pharmacyId,
             cashierId = cashierId,
             shiftId = shiftId,
-            receiptNo = receiptNumber(now, saleId),
+            receiptNo = receiptNo,
             subtotalMinor = subtotal,
             discountMinor = discount,
             totalMinor = total,
@@ -134,6 +141,11 @@ class SalesRepository @Inject constructor(
         )
 
         val items = lines.map { line ->
+            val purchaseCost = if (line.purchasePriceMinor > 0) {
+                line.purchasePriceMinor
+            } else {
+                stocksBefore[line.medicineId]?.purchasePriceMinor ?: 0L
+            }
             SaleItemEntity(
                 id = UUID.randomUUID().toString(),
                 saleId = saleId,
@@ -141,22 +153,43 @@ class SalesRepository @Inject constructor(
                 medicineNameTg = line.nameTg,
                 quantityMilli = line.qtyMilli,
                 priceMinor = line.priceMinor,
-                purchasePriceMinor = line.purchasePriceMinor,
+                purchasePriceMinor = purchaseCost,
                 discountMinor = line.discountMinor,
                 totalMinor = line.totalMinor,
             )
         }
 
+        val newLowStockNames = mutableListOf<String>()
+
         appDatabase.withTransaction {
             salesDao.insertSale(sale)
             salesDao.insertItems(items)
 
-            // мгновенное локальное списание — UI сразу видит новый остаток
             lines.forEach { line ->
                 inventoryDao.applySale(pharmacyId, line.medicineId, line.qtyMilli, now)
+                val before = stocksBefore[line.medicineId]
+                if (before != null) {
+                    val remaining = before.availableMilli - line.qtyMilli
+                    if (remaining <= before.minThresholdMilli) {
+                        inventoryDao.upsertAlert(
+                            LowStockAlertEntity(
+                                id = UUID.nameUUIDFromBytes("alert:$pharmacyId:${line.medicineId}".toByteArray()).toString(),
+                                pharmacyId = pharmacyId,
+                                medicineId = line.medicineId,
+                                alertType = if (remaining <= 0L) "out_of_stock" else "low_stock",
+                                quantityMilli = remaining.coerceAtLeast(0L),
+                                thresholdMilli = before.minThresholdMilli,
+                                isResolved = false,
+                                createdAt = now,
+                            )
+                        )
+                        if (before.availableMilli > before.minThresholdMilli || remaining <= 0L) {
+                            newLowStockNames += "${line.nameTg} (${Money.formatQty(remaining.coerceAtLeast(0L))})"
+                        }
+                    }
+                }
             }
 
-            // очередь отправки: переживёт закрытие приложения
             syncQueueDao.enqueue(
                 SyncQueueEntity(
                     clientUuid = clientUuid,
@@ -168,17 +201,17 @@ class SalesRepository @Inject constructor(
                                 pharmacy_id = pharmacyId,
                                 cashier_id = cashierId,
                                 shift_id = shiftId,
-                                receipt_no = sale.receiptNo,
+                                receipt_no = receiptNo,
                                 total_amount = Money.format(total),
                                 discount_amount = Money.format(discount),
                                 payment_method = paymentMethod,
                                 occurred_at = java.time.Instant.ofEpochMilli(now).toString(),
                                 device_id = deviceId,
                             ),
-                            items = lines.map {
+                            items = items.map {
                                 SalePayloadItem(
                                     medicine_id = it.medicineId,
-                                    quantity = Money.formatQty(it.qtyMilli),
+                                    quantity = Money.formatQty(it.quantityMilli),
                                     price_at_sale = Money.format(it.priceMinor),
                                     purchase_price = Money.format(it.purchasePriceMinor),
                                     discount = Money.format(it.discountMinor),
@@ -194,17 +227,34 @@ class SalesRepository @Inject constructor(
             )
         }
 
-        // чек уже на диске и в очереди; просим отправить его при первой возможности
+        if (newLowStockNames.isNotEmpty()) {
+            notifyLowStock(newLowStockNames)
+        }
+
         syncScheduler.syncNow()
 
-        return CheckoutResult(saleId, clientUuid, total, needsReview)
+        return CheckoutResult(saleId, clientUuid, receiptNo, total, needsReview)
     }
 
-    /**
-     * Номер чека, который не столкнётся с номером на другой кассе:
-     * {последние 4 цифры времени}-{4 символа из uuid}. Сервер сверит и при
-     * необходимости присвоит сквозной номер.
-     */
+    private fun notifyLowStock(names: List<String>) {
+        runCatching {
+            val hasPerm = android.os.Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) return
+
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val notification = NotificationCompat.Builder(context, DarmonApplication.CHANNEL_LOW_STOCK)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(context.getString(R.string.inventory_low_stock))
+                .setContentText(names.joinToString(", "))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .build()
+            manager.notify((System.currentTimeMillis() % 10000).toInt(), notification)
+        }
+    }
+
     private fun receiptNumber(now: Long, saleId: String): String =
         "${(now / 1000L) % 10000}-${saleId.take(4).uppercase()}"
 }

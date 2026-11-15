@@ -19,10 +19,16 @@ val localProps = Properties().apply {
 }
 
 fun cfg(key: String, fallback: String = ""): String =
-    (localProps.getProperty(key) ?: System.getenv(key) ?: fallback)
+    project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: fallback
+
+val resolvedVersionCode: Int = cfg("VERSION_CODE").toIntOrNull() ?: 2
+val resolvedVersionName: String = cfg("VERSION_NAME", "1.0.0")
+val enableR8Minify: Boolean = cfg("R8_MINIFY", "true").toBooleanStrictOrNull() ?: true
 
 // Room выгружает схему БД в app/schemas — по ней потом пишутся миграции.
-// Без этого KSP ругается предупреждениями на каждой сборке.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
@@ -35,21 +41,36 @@ android {
         applicationId = "com.darmon.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("tg", "ru")
 
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${cfg("SUPABASE_ANON_KEY")}\"")
-        // Ключ, который приложение присылает шлюзу в заголовке apikey.
-        // На проде это тот же publishable-ключ (Worker его проверяет),
-        // локально в local.properties: API_KEY=local-dev
         buildConfigField("String", "API_KEY", "\"${cfg("API_KEY", cfg("SUPABASE_ANON_KEY"))}\"")
         buildConfigField("String", "API_BASE_URL", "\"${cfg("API_BASE_URL")}\"")
         buildConfigField("String", "SENTRY_DSN", "\"${cfg("SENTRY_DSN")}\"")
         buildConfigField("String", "DEFAULT_LOCALE", "\"tg\"")
+    }
+
+    signingConfigs {
+        // GitHub Actions кладёт расшифрованный keystore в KEYSTORE_FILE,
+        // но для локальной проверки удобнее абсолютный KEYSTORE_PATH.
+        val keystorePath = cfg("KEYSTORE_FILE").ifBlank { cfg("KEYSTORE_PATH") }
+        val keystoreFile = if (keystorePath.isNotBlank()) rootProject.file(keystorePath) else null
+        if (keystoreFile != null && keystoreFile.exists()) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = cfg("KEYSTORE_PASSWORD")
+                keyAlias = cfg("KEY_ALIAS")
+                keyPassword = cfg("KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -59,9 +80,17 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Подписываем пользовательским keystore (GitHub Secrets / local.properties),
+            // а если он не задан при локальной сборке — debug-ключом, чтобы APK всегда
+            // был подписан (v1+v2+v3) и гарантированно устанавливался на телефон!
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = enableR8Minify
+            isShrinkResources = enableR8Minify
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -82,7 +111,16 @@ android {
     }
 
     packaging {
-        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
+        resources.excludes += setOf(
+            "/META-INF/{AL2.0,LGPL2.1}",
+            "/META-INF/INDEX.LIST",
+            "/META-INF/DEPENDENCIES",
+        )
+        jniLibs {
+            // .so лежат распакованными: старт быстрее, MMAP работает напрямую,
+            // меньше риск «сбой при открытии» на бюджетных телефонах.
+            useLegacyPackaging = false
+        }
     }
 
     testOptions {
@@ -125,11 +163,9 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.datastore.preferences)
 
-    // Сеть и Supabase
-    implementation(platform(libs.supabase.bom))
-    implementation(libs.supabase.postgrest)
-    implementation(libs.supabase.auth)
-    implementation(libs.supabase.storage)
+    // Сеть. Supabase дёргается напрямую по REST/Auth (см. SupabaseCloudApi) —
+    // SDK supabase-kt не нужен, а его автозапуск через androidx.startup
+    // падал при старте приложения на релизных сборках.
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.client.content.negotiation)

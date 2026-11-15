@@ -14,6 +14,8 @@ Offline-first Android-приложение для аптеки и аптечно
 | [`docs/04_КАТАЛОГ_И_ДВУЯЗЫЧНОСТЬ.md`](docs/04_КАТАЛОГ_И_ДВУЯЗЫЧНОСТЬ.md) | Еженедельный автосбор каталога, двуязычность tg/ru, снапшот + дельты в Room, Supabase Storage |
 | [`docs/05_ПОДКЛЮЧЕНИЕ_БЭКЕНДА.md`](docs/05_ПОДКЛЮЧЕНИЕ_БЭКЕНДА.md) | Подключение реального проекта Supabase: `db push`, проверочный SQL, Auth Hook, локальный мок шлюза, новые ключи `sb_publishable_/sb_secret_` |
 | [`docs/06_СИНХРОНИЗАЦИЯ.md`](docs/06_СИНХРОНИЗАЦИЯ.md) | как работает синхронизация простыми словами: очередь, идемпотентность, дельты, задержки повторов |
+| [`docs/07_СООТВЕТСТВИЕ_ТЗ.md`](docs/07_СООТВЕТСТВИЕ_ТЗ.md) | **Сверка ТЗ с кодом**: что реализовано, чем именно в коде, что отличается и почему |
+| [`docs/08_УСТАНОВКА_APK_И_РЕЛИЗ.md`](docs/08_УСТАНОВКА_APK_И_РЕЛИЗ.md) | **Почему APK не ставился на телефон**: 4 корневые причины, что исправлено, как собрать и проверить подписанный релиз |
 | [`.env.example`](.env.example) | Шаблон серверных/CLI-переменных (Supabase, Cloudflare, R2, FCM, SMTP) |
 | [`local.properties.example`](local.properties.example) | Шаблон того, что попадает в APK (только 3 значения) |
 
@@ -21,29 +23,45 @@ Offline-first Android-приложение для аптеки и аптечно
 
 - [x] Разбор ТЗ, архитектура, модель данных, расчёт нагрузки на 100k+
 - [x] Карта регистраций и переменных окружения
-- [x] SQL-миграции Supabase (прогнаны на PostgreSQL 17, `./run_sql_test.sh`):
-  - `0001_init` — 26 таблиц, ENUM-типы, индексы (GIN/trgm), партиционирование `sales`/`sale_items`/`stock_movements` по месяцам, триггер пересчёта остатка из журнала движений, авто-алерты дефицита, история цен
-  - `0002_rls` — RLS на 22 таблицах, JWT-claims hook, запрет прямой правки остатка, аудит
+- [x] SQL-миграции Supabase (прогнаны на PostgreSQL 17, `./run_sql_test.sh`): **28 таблиц, 53 RLS-политики**
+  - `0001_init` — ENUM-типы, индексы (GIN/trgm), партиционирование `sales`/`sale_items`/`stock_movements` по месяцам, триггер пересчёта остатка из журнала движений, авто-алерты дефицита, история цен
+  - `0002_rls` — RLS, JWT-claims hook, запрет прямой правки остатка, аудит
   - `0003_catalog_pipeline` — версии каталога, источники, словарь терминов, `fn_catalog_manifest()`
-  - `0004_seed_catalog` — двуязычный каталог: 24 препарата, 16 групп аналогов
-  - `0005_storage` — бакеты Supabase Storage (фото препаратов, накладные, снапшоты каталога) + RLS-политики на `storage.objects`
-- [x] Тесты безопасности `supabase/tests/10_rls_test.sql` — **36 проверок, все проходят**
-- [x] Пайплайн каталога `tools/catalog/pipeline.py` (build / delta / verify / publish) + `.github/workflows/catalog-weekly.yml`
+  - `0004_seed_catalog` — двуязычный каталог: 24 препарата (`TJ-0001-2024` … `TJ-0101-2024`), 16 групп по АТХ
+  - `0005_storage` — бакеты Supabase Storage (фото препаратов, накладные, снапшоты каталога) + RLS на `storage.objects`
+- [x] Тесты безопасности `supabase/tests/10_rls_test.sql` — **30 проверок `test_assert`, все проходят**
+- [x] Пайплайн каталога `tools/catalog/pipeline.py` (build / delta / verify / publish) + `.github/workflows/catalog-weekly.yml` (cron `0 3 * * 1` — каждый понедельник)
 - [x] Каркас Android `com.darmon.app` — Gradle, Hilt, Compose, Room, WorkManager, локализация tg (основной) + ru, CI
-- [x] **Room-слой (этап 3)**: две БД (`catalog.db` — справочники, `app.db` — остатки/чеки/очередь),
-      8 Entity, 5 DAO, `CatalogUpdater` (снапшот + дельта с проверкой sha256 и одной транзакцией),
-      репозитории `CatalogRepository` (поиск на двух языках + аналоги только с остатком > 0)
-      и `SalesRepository` (чек + позиции + списание + очередь — одной транзакцией),
-      деньги и количества в целых числах, Hilt-модуль, JVM-тесты
-- [x] **Sync Engine (этап 4)**: `SyncEngine` (каталог → отправка → приём), `SyncWorker` на WorkManager
+- [x] **Room-слой**: две БД (`catalog.db` — справочники, `app.db` — остатки/чеки/очередь),
+      9 Entity в `app.db` (v2) + 4 Entity в `catalog.db`, 6 DAO, `CatalogUpdater` (снапшот + дельта с проверкой sha256
+      и одной транзакцией), деньги и количества в целых числах, Hilt-модуль, `MIGRATION_1_2`
+- [x] **Sync Engine**: `SyncEngine` (каталог → отправка → приём), `SyncWorker` на WorkManager
       (каждые 15 минут + сразу после продажи + при появлении сети), идемпотентность по `client_uuid`,
       растущая задержка повторов (30 с → 1 ч), проверка `sha256` перед применением каталога,
-      живая полоса «N чеков не отправлено» с кнопкой «отправить сейчас»
-- [x] **Касса (этап 5, часть 1)**: рабочий экран на реальных данных — поиск с задержкой 250 мс по двум языкам,
-      аналоги в один тап, корзина с правилом «не больше остатка», оплата наличными/картой,
-      скан штрихкода камерой (ML Kit, офлайн), живая полоса синхронизации
-- [ ] Экраны: вход через Supabase Auth, склад (дефицит/сроки/приёмка), панель директора
-- [ ] Cloudflare Worker (шлюз, bulk-push, presigned R2, FCM) + релиз в Google Play
+      живая полоса «N чеков не отправлено» с кнопкой «отправить сейчас», два режима шлюза
+      (Cloudflare Worker или прямой Supabase REST с `sb_publishable_/sb_secret_`)
+- [x] **Supabase-интеграция**: Auth (вход, регистрация организации, сброс пароля по e-mail, офлайн-вход
+      по последней сессии), PostgREST-репозитории, демо-наполнение при первом старте
+- [x] **Локализация без перезапуска**: `AppLocale` на `CompositionLocal` + `AppCompatDelegate`, 135 строк
+      в каждом из трёх наборов (`values`, `values-tg`, `values-ru`), переключатель `ТҶ / РУ` на экране входа
+- [x] **Ролевая модель**: `PermissionMatrix` (director / manager / pharmacist / cashier / accountant),
+      `DarmonNavHost` скрывает экраны и вкладки по роли, read-only режим для ролей без права на склад
+- [x] **Касса** `ui/pos`: поиск по двум языкам с задержкой 250 мс, аналоги в один тап,
+      **автоматический блок аналогов в наличии при остатке 0**, карточка препарата, сканер штрихкодов
+      (CameraX + ML Kit, офлайн), открытие/закрытие смены, скидки, корзина с правилом «не больше остатка»,
+      оплата наличными/картой/QR, цифровой чек с отправкой через `Intent.ACTION_SEND`
+- [x] **Склад** `ui/screens/InventoryScreen`: KPI-карточки, вкладки Все / Дефицит / Сроки (FEFO) / Автозаказ,
+      приход (партии), списание, ревизия, добавление своего препарата, выгрузка заказа поставщику
+- [x] **Чеки** `ui/screens/ReceiptsScreen`: живой список из Room, бейджи статуса синхронизации, детализация, отправка чека
+- [x] **Панель директора** `ui/screens/DirectorScreen`: периоды Сегодня / 7д / 30д / Всё время, фильтр по филиалу,
+      выручка / себестоимость / валовая прибыль / маржа / число чеков / средний чек, разбивка по способам оплаты,
+      топ-5 препаратов, оценка склада, экспорт налогового CSV + текст, сотрудники (создание/блокировка), филиалы
+- [x] **Cloudflare Worker**: `cloudflare-worker/src/worker.js` (snapshot-кэш каталога, bulk-push/pull синхронизация)
+      + `.github/workflows/cloudflare-worker.yml`
+- [x] **Юнит-тесты**: 27 тестов в 5 классах, все проходят (`./gradlew testDebugUnitTest`)
+- [x] **Подписанный релиз собран и проверен**: `app-release.apk` (43.3 МБ) и `app-release.aab` (28.4 МБ),
+      `com.darmon.app`, versionCode 10 / versionName 1.0.0, `debuggable=false`, подпись v1 + v2 + v3
+- [ ] Финальная привязка реального проекта Supabase (URL + ключи) и Play Console
 
 ## Быстрый старт для разработчика
 
@@ -64,12 +82,32 @@ python3 tools/mock-worker/server.py --port 8787
 curl http://localhost:8787/health -H "apikey: local-dev"
 
 # 4. Каталог лекарств
-
 cd tools/catalog
 python3 pipeline.py build  --source-dir data/incoming --out build
 python3 pipeline.py delta  --out build --previous state/prev
 python3 pipeline.py verify --out build
 ```
+
+## Подписанный релиз
+
+```bash
+cd android
+export KEYSTORE_FILE=/path/to/release.jks      # или прописать в local.properties
+export KEYSTORE_PASSWORD=...  KEY_ALIAS=...  KEY_PASSWORD=...
+
+./gradlew assembleRelease bundleRelease \
+  -PVERSION_CODE=10 -PVERSION_NAME=1.0.0
+```
+
+Проверка артефакта:
+
+```bash
+apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+# Verifies / v1: true / v2: true / v3: true
+```
+
+Ключи подписи перечислены в `local.properties.example` и в документах `docs/02` и `docs/03`.
+Файл `local.properties` **не коммитится** — на GitHub Actions он генерируется из Repository Secrets.
 
 ## Технологии
 

@@ -6,9 +6,23 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Рабочая БД устройства (app.db): остатки, чеки, очередь синхронизации.
+ * Рабочая БД устройства (app.db): филиалы, остатки, чеки, сотрудники, очередь синхронизации.
  * Ничего общего с обновлением каталога — каталог живёт в catalog.db.
  */
+@Entity(
+    tableName = "pharmacies",
+    indices = [Index(value = ["org_id"])],
+)
+data class PharmacyEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "org_id") val orgId: String,
+    val name: String,
+    val address: String? = null,
+    val phone: String? = null,
+    @ColumnInfo(name = "is_active") val isActive: Boolean = true,
+    @ColumnInfo(name = "created_at") val createdAt: Long = 0,
+)
+
 @Entity(
     tableName = "inventory",
     indices = [Index(value = ["pharmacy_id", "medicine_id"], unique = true)],
@@ -116,17 +130,23 @@ data class SyncQueueEntity(
     @ColumnInfo(name = "next_attempt_at") val nextAttemptAt: Long = 0,
 )
 
-/** Текущий сотрудник — для офлайн-проверки прав. */
-@Entity(tableName = "staff")
+/** Профиль сотрудника — для ролевого доступа и офлайн-авторизации. */
+@Entity(
+    tableName = "staff",
+    indices = [Index(value = ["email"])],
+)
 data class StaffEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "user_id") val userId: String,
     @ColumnInfo(name = "org_id") val orgId: String,
     @ColumnInfo(name = "pharmacy_id") val pharmacyId: String? = null,
     @ColumnInfo(name = "full_name") val fullName: String,
+    val email: String = "",
     val role: String,
     @ColumnInfo(name = "pin_hash") val pinHash: String? = null,
+    @ColumnInfo(name = "password_hash") val passwordHash: String? = null,
     @ColumnInfo(name = "is_active") val isActive: Boolean = true,
+    @ColumnInfo(name = "created_at") val createdAt: Long = 0,
 )
 
 /** Смена кассира. */

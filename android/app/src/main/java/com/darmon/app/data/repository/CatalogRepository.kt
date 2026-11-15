@@ -7,16 +7,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Набор для кассы: препарат из каталога + остаток и цена из локального склада.
- *
- * Почему это два разных источника: каталог и остатки лежат в разных БД
- * (catalog.db и app.db), поэтому «join» делается в памяти по medicine_id.
- * Так каталог можно обновлять снапшотом, не рискуя чеками.
+ * Набор для кассы и склада: препарат из каталога + остаток, цена и сроки из локального склада.
  */
 data class PosItem(
     val medicine: MedicineEntity,
     val stockMilli: Long,
     val priceMinor: Long,
+    val purchasePriceMinor: Long = 0,
+    val minThresholdMilli: Long = 0,
+    val nearestExpiry: Long? = null,
     val isOutOfStock: Boolean,
     val isLowStock: Boolean,
     val packaging: String?,
@@ -27,6 +26,12 @@ class CatalogRepository @Inject constructor(
     private val catalogDao: CatalogDao,
     private val inventoryDao: InventoryDao,
 ) {
+
+    /** Витрина каталога для кассы, когда строка поиска пуста. */
+    suspend fun browse(pharmacyId: String, limit: Int = 60): List<PosItem> {
+        val all = catalogDao.browseAll(limit)
+        return decorate(all, pharmacyId)
+    }
 
     /** Поиск на двух языках (таджикский + русский) и по штрихкоду. */
     suspend fun search(query: String, pharmacyId: String, limit: Int = 50): List<PosItem> {
@@ -50,8 +55,7 @@ class CatalogRepository @Inject constructor(
 
     /**
      * Аналоги, которые ПРЯМО СЕЙЧАС есть на складе (остаток > 0).
-     * Именно этот список показывается кассиру, когда нужного препарата нет —
-     * чтобы не потерять продажу.
+     * Сортировка: то же действующее вещество -> та же дозировка -> дешевле.
      */
     suspend fun analogsInStock(
         medicine: MedicineEntity,
@@ -72,11 +76,14 @@ class CatalogRepository @Inject constructor(
         return candidates
             .mapNotNull { candidate ->
                 val stock = stocks[candidate.id] ?: return@mapNotNull null
-                if (stock.availableMilli <= 0) return@mapNotNull null      // показываем только то, что есть
+                if (stock.availableMilli <= 0) return@mapNotNull null
                 PosItem(
                     medicine = candidate,
                     stockMilli = stock.availableMilli,
                     priceMinor = stock.retailPriceMinor,
+                    purchasePriceMinor = stock.purchasePriceMinor,
+                    minThresholdMilli = stock.minThresholdMilli,
+                    nearestExpiry = stock.nearestExpiry,
                     isOutOfStock = false,
                     isLowStock = stock.isLowStock,
                     packaging = candidate.dosageFormTg,
@@ -86,7 +93,6 @@ class CatalogRepository @Inject constructor(
             .take(limit)
     }
 
-    /** То же, но когда на руках только id (например, из корзины или после сканера). */
     suspend fun analogsInStock(
         medicineId: String,
         pharmacyId: String,
@@ -98,7 +104,6 @@ class CatalogRepository @Inject constructor(
 
     suspend fun catalogSize(): Int = catalogDao.count()
 
-    // ---------------------------------------------------------------- helpers
     private suspend fun decorate(medicines: List<MedicineEntity>, pharmacyId: String): List<PosItem> {
         if (medicines.isEmpty()) return emptyList()
         val stocks = inventoryDao.getMany(pharmacyId, medicines.map { it.id }).associateBy { it.medicineId }
@@ -108,6 +113,9 @@ class CatalogRepository @Inject constructor(
                 medicine = medicine,
                 stockMilli = stock?.availableMilli ?: 0,
                 priceMinor = stock?.retailPriceMinor ?: 0,
+                purchasePriceMinor = stock?.purchasePriceMinor ?: 0,
+                minThresholdMilli = stock?.minThresholdMilli ?: 0,
+                nearestExpiry = stock?.nearestExpiry,
                 isOutOfStock = stock == null || stock.availableMilli <= 0,
                 isLowStock = stock?.isLowStock ?: false,
                 packaging = medicine.dosageFormTg,
@@ -115,7 +123,6 @@ class CatalogRepository @Inject constructor(
         }
     }
 
-    /** Та же нормализация, что и при сборке каталога: нижний регистр, ё→е, ё/ӣ/ӯ/қ/ҳ/ҷ→е/и/у/к/х/ч. */
     internal fun normalize(text: String): String =
         text.lowercase()
             .replace('ё', 'е')

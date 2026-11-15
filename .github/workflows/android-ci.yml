@@ -1,19 +1,19 @@
 name: Android
 
 # ============================================================================
-#  Экономия лимита Actions:
-#   * APK собирается ТОЛЬКО вручную (кнопка Run workflow) — не на каждый коммит;
-#   * APK сохраняется в GitHub Releases, а не в Artifacts — Releases не съедают
-#     квоту хранилища (500 МБ на Free), ограничение только 2 ГБ на файл;
-#   * Lint убран: он не влияет на работоспособность, а минуты тратит;
-#   * при пуше в main гоняются только быстрые юнит-тесты (~3 минуты).
+#  Сборка подписанного APK и AAB «Дорухона» (com.darmon.app):
+#   * при пуше в main проверяются юнит-тесты;
+#   * по кнопке Run workflow (или при пуше тега v*) собирается ПОДПИСАННЫЙ
+#     Release APK (v1 + v2 + v3 подпись из GitHub Secrets KEYSTORE_*) + AAB
+#     и прикрепляется к GitHub Releases — такой APK ставится на любой телефон
+#     без блокировок Play Protect и обновляется поверх прошлых версий!
 # ============================================================================
 
 on:
   workflow_dispatch:
     inputs:
       make_release:
-        description: "Прикрепить APK к GitHub Releases (рекомендуется)"
+        description: "Прикрепить подписанный APK и AAB к GitHub Releases"
         type: boolean
         default: true
   push:
@@ -27,13 +27,9 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write        # нужно, чтобы прикрепить APK к Releases
+  contents: write
 
 jobs:
-  # --------------------------------------------------------------------------
-  # Быстрая проверка на пуш: код компилируется, тесты проходят.
-  # APK здесь НЕ собирается — чтобы не тратить минуты.
-  # --------------------------------------------------------------------------
   tests:
     name: Тесты (быстро)
     if: github.event_name == 'push'
@@ -56,8 +52,6 @@ jobs:
       - name: Gradle (кэш)
         uses: gradle/actions/setup-gradle@v4
 
-      # При загрузке файлов через браузер GitHub теряет бит «исполняемый» —
-      # поэтому gradlew может не запускаться. Эта строка лечит проблему.
       - name: Сделать gradlew исполняемым
         run: chmod +x gradlew
 
@@ -79,14 +73,11 @@ jobs:
       - name: Компиляция и юнит-тесты
         run: ./gradlew --no-daemon testDebugUnitTest
 
-  # --------------------------------------------------------------------------
-  # Полная сборка APK — только по кнопке.
-  # --------------------------------------------------------------------------
   apk:
-    name: Сборка APK (вручную)
+    name: Сборка подписанного APK и AAB
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     defaults:
       run:
@@ -107,87 +98,125 @@ jobs:
       - name: Сделать gradlew исполняемым
         run: chmod +x gradlew
 
-      # В репозитории local.properties нет (там секреты) — создаём на лету.
-      # Если ключ не задан — приложение соберётся и просто уйдёт в офлайн-режим.
+      - name: Подготовка keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          # Убираем возможные пробелы, переводы строк Windows (CRLF) и заголовки,
+          # иначе base64 -d на runner'е падает на первом же неверном символе.
+          CLEAN=$(printf '%s' "$KEYSTORE_BASE64" | sed '/^-----/d' | tr -d ' \t\r\n')
+
+          if [ -z "$CLEAN" ]; then
+            echo "::error title=Нет ключа подписи::Секрет KEYSTORE_BASE64 не задан."
+            echo ""
+            echo "Без постоянного ключа собрать обновляемое приложение нельзя:"
+            echo "каждая сборка с новым ключом не установится поверх предыдущей"
+            echo "(INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
+            echo ""
+            echo "Добавьте в Settings -> Secrets and variables -> Actions:"
+            echo "  KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
+            echo "Инструкция: KEYS_AND_BUILD.md, раздел 3."
+            exit 1
+          fi
+
+          printf '%s' "$CLEAN" | base64 -d > release.keystore
+          echo "Keystore декодирован: $(wc -c < release.keystore) байт"
+
+          keytool -list -keystore release.keystore \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null \
+            && echo "Ключ подписи проверен, алиас: $KEY_ALIAS"
+
       - name: local.properties из секретов
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          API_KEY: ${{ secrets.API_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          R8_MINIFY: ${{ vars.R8_MINIFY }}
         run: |
+          # versionCode обязан расти от сборки к сборке, иначе телефон
+          # откажется ставить APK поверх установленного.
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+
           cat > local.properties <<PROPS
           sdk.dir=$ANDROID_SDK_ROOT
+          VERSION_CODE=${VERSION_CODE}
+          VERSION_NAME=${VERSION_NAME}
           SUPABASE_URL=${SUPABASE_URL:-}
           SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
           API_BASE_URL=${API_BASE_URL:-}
           SENTRY_DSN=${SENTRY_DSN:-}
-          API_KEY=${API_KEY:-${SUPABASE_ANON_KEY:-}}
+          KEYSTORE_FILE=release.keystore
+          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}
+          KEY_ALIAS=${KEY_ALIAS}
+          KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD}}
+          R8_MINIFY=${R8_MINIFY:-false}
           PROPS
-          echo "Что попало в сборку (значения скрыты):"
+
+          echo "Версия: ${VERSION_NAME} (versionCode=${VERSION_CODE})"
           sed 's/=.*/=<задано>/' local.properties
 
       - name: Юнит-тесты
         run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Собрать debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Собрать подписанный Release APK (для установки на телефон)
+        run: ./gradlew --no-daemon assembleRelease
 
-      - name: Собрать release AAB (если задан keystore)
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::keystore не задан — release AAB пропущен"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
-          ./gradlew --no-daemon bundleRelease \
-            -Pandroid.injected.signing.store.file="$PWD/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Собрать подписанный Release AAB (для Google Play)
+        run: ./gradlew --no-daemon bundleRelease
 
-      - name: Переименовать APK понятным именем
+      - name: Проверить подпись APK и подготовить файлы
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out"
-          cp app/build/outputs/apk/debug/app-debug.apk \
-             "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk"
-          ls -la "$GITHUB_WORKSPACE/out"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
 
-      - name: Сохранить APK в Releases (не в Artifacts — квота)
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$APK_SRC"
+
+          cp "$APK_SRC" "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk"
+          if [ -f "$AAB_SRC" ]; then
+            cp "$AAB_SRC" "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.aab"
+          fi
+          ls -lh "$GITHUB_WORKSPACE/out"
+
+      - name: Опубликовать в GitHub Releases
         if: ${{ inputs.make_release }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: "Дорухона 0.1.${{ github.run_number }} (debug)"
+          tag_name: v1.0.${{ github.run_number }}
+          name: "Дорухона 1.0.${{ github.run_number }} (Подписанный APK)"
           body: |
-            Debug-сборка Дорухона.
+            ### Дорухона 1.0.${{ github.run_number }} — Готовый подписанный APK
 
-            Установка на телефон: скачать файл ниже → разрешить установку из
-            этого источника → установить.
+            - **Для установки на телефон:** скачайте файл **`Dorukhona-1.0.${{ github.run_number }}.apk`** (подписан вашим ключом по схемам v1 + v2 + v3, не конфликтует и обновляется поверх прошлых версий).
+            - **Для Google Play Console:** файл `Dorukhona-1.0.${{ github.run_number }}.aab`.
 
-            Собрано из коммита ${{ github.sha }}.
-          files: out/Dorukhona-0.1.*-debug.apk
-          prerelease: true
+            > Если на телефоне раньше стояла старая тестовая debug-версия с другим пакетом — её можно удалить, а эту релизную версию ставить и обновлять напрямую.
+          files: |
+            out/Dorukhona-1.0.*.apk
+            out/Dorukhona-1.0.*.aab
+          prerelease: false
           draft: false
 
       - name: Итог в Summary
         if: always()
         run: |
           {
-            echo "## Дорухона — сборка"
+            echo "## Дорухона — релизная сборка 1.0.${GITHUB_RUN_NUMBER}"
             echo ""
-            if [ -f "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk" ]; then
-              SIZE=$(du -h "$GITHUB_WORKSPACE/out/Dorukhona-0.1.${GITHUB_RUN_NUMBER}-debug.apk" | cut -f1)
-              echo "✅ APK собран: **${SIZE}**"
+            if [ -f "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" ]; then
+              SIZE=$(du -h "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" | cut -f1)
+              echo "✅ Подписанный Release APK собран и проверен: **${SIZE}**"
               echo ""
-              echo "Скачать: вкладка **[Releases](https://github.com/${{ github.repository }}/releases)**"
+              echo "Скачать для телефона: вкладка **[Releases](https://github.com/${{ github.repository }}/releases)** → `Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk`"
             else
-              echo "❌ APK не собран — смотри лог шага «Собрать debug APK»"
+              echo "❌ APK не собран — проверьте лог выше"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

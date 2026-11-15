@@ -19,6 +19,17 @@ API_BASE_URL=http://10.0.2.2:8787
 # Sentry
 SENTRY_DSN=
 
+# ---------- ТОЛЬКО ДЛЯ ЛОКАЛЬНОЙ СБОРКИ RELEASE (не попадает в APK) ----------
+# На GitHub Actions эти значения приходят из Repository Secrets,
+# расшифрованный keystore кладётся в файл release.keystore.
+# KEYSTORE_FILE=release.keystore
+# KEYSTORE_PASSWORD=
+# KEY_ALIAS=
+# KEY_PASSWORD=
+# VERSION_CODE=10
+# VERSION_NAME=1.0.0
+# R8_MINIFY=true
+
 # Опционально
 MAPS_API_KEY=
 CLOUDFLARE_ACCOUNT_ID=

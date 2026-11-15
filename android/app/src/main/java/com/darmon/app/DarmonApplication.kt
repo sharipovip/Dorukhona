@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.darmon.app.core.CrashGuard
 import com.darmon.app.data.local.CatalogUpdater
 import com.darmon.app.data.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -42,11 +43,19 @@ class DarmonApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
+
+        // Первым делом: если приложение когда-нибудь упадёт, причина сохранится
+        // и будет показана при следующем запуске.
+        CrashGuard.install(this)
+
         initCrashReporting()
         createNotificationChannels()
 
-        // Расписание фоновой синхронизации (KEEP: не сбрасывается при каждом запуске)
-        syncScheduler.ensurePeriodic()
+        // Фоновая синхронизация НЕ должна ронять старт: WorkManager может быть
+        // недоступен (например, отключён оптимизатором батареи на Xiaomi/Huawei),
+        // и раньше это закрывало приложение ещё до первого экрана.
+        runCatching { syncScheduler.ensurePeriodic() }
+            .onFailure { Timber.w(it, "Расписание синхронизации не создано — работаем офлайн") }
 
         // Первый запуск: загружаем демо-справочник из APK, чтобы касса работала
         // сразу, даже без интернета. Настоящий каталог потом заменит его целиком.

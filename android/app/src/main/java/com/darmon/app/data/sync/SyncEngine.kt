@@ -5,19 +5,23 @@ import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.SyncStatus
+import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.SyncApi
 import com.darmon.app.data.remote.dto.PushRequest
 import com.darmon.app.data.remote.dto.SyncOperationDto
 import com.darmon.app.di.AppVersion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import timber.log.Timber
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Что получилось за один проход синхронизации. */
 data class SyncReport(
     val pushed: Int = 0,
     val duplicates: Int = 0,
@@ -32,15 +36,15 @@ data class SyncReport(
 }
 
 /**
- * Оркестратор синхронизации: каталог → отправка очереди → приём изменений.
- *
- * Порядок именно такой: сначала каталог и остатки, потом чеки. Если сети мало,
- * устройство успеет хотя бы получить актуальные данные, а чеки уйдут позже —
- * они никуда не денутся, потому что лежат в sync_queue.
+ * Оркестратор синхронизации:
+ *  1) Если задан API_BASE_URL — идёт через защищённый шлюз Cloudflare Worker (100k+ пользователей).
+ *  2) Если API_BASE_URL пока не задан, но настроен SUPABASE_URL — синхронизируется напрямую с Supabase (RLS).
+ *  3) Если нет интернета — касса и склад продолжают летать из локального SQLite, а чеки ждут в sync_queue.
  */
 @Singleton
 class SyncEngine @Inject constructor(
     private val api: SyncApi,
+    private val supabaseApi: SupabaseCloudApi,
     private val syncQueueDao: SyncQueueDao,
     private val inventoryDao: InventoryDao,
     private val salesDao: SalesDao,
@@ -51,50 +55,59 @@ class SyncEngine @Inject constructor(
 ) {
 
     suspend fun syncNow(): SyncReport {
-        // Пустая база (первый запуск) — наполняем демо-справочником из APK
         runCatching { catalogUpdater.seedDemoCatalogIfEmpty() }
-
-        // Сборка без адреса шлюза — это нормально: касса работает офлайн,
-        // чеки копятся и уйдут, когда адрес появится (после деплоя Worker'а).
-        if (!api.isConfigured) {
-            return SyncReport(fatalError = "Адрес шлюза не задан — работаем офлайн")
-        }
 
         val pharmacyId = settings.pharmacyIdValue()
             ?: return SyncReport(fatalError = "Филиал не выбран")
 
-        // «зависшие» IN_FLIGHT — обычно процесс убили во время отправки
-        syncQueueDao.resetStuck()
+        if (!api.isConfigured && !supabaseApi.isConfigured) {
+            return SyncReport(fatalError = "Работаем автономно (локальный SQLite)")
+        }
 
+        syncQueueDao.resetStuck()
         var report = SyncReport()
 
-        // 1. Каталог: сначала дельта (маленькая), снапшот — только если дельты нет
-        runCatching { updateCatalog() }
-            .onSuccess { (version, updated) ->
-                report = report.copy(catalogVersion = version, catalogUpdated = updated)
-            }
-            .onFailure {
-                Timber.w(it, "Каталог не обновлён — продолжаем с текущим")
-                report = report.copy(fatalError = it.message)
-            }
+        if (api.isConfigured) {
+            runCatching { updateCatalog() }
+                .onSuccess { (version, updated) ->
+                    report = report.copy(catalogVersion = version, catalogUpdated = updated)
+                }
+                .onFailure {
+                    Timber.w(it, "Каталог не обновлён — продолжаем с текущим")
+                }
 
-        // 2. Отправка очереди
-        runCatching { pushAll(pharmacyId) }
-            .onSuccess { (pushed, dups, rejected) ->
-                report = report.copy(pushed = pushed, duplicates = dups, rejected = rejected, fatalError = null)
-            }
-            .onFailure {
-                Timber.w(it, "Отправка не удалась — чеки остались в очереди")
-                report = report.copy(networkError = true, fatalError = it.message)
-            }
+            runCatching { pushViaGateway() }
+                .onSuccess { (pushed, dups, rejected) ->
+                    report = report.copy(pushed = pushed, duplicates = dups, rejected = rejected)
+                }
+                .onFailure {
+                    Timber.w(it, "Отправка через шлюз не удалась")
+                    report = report.copy(networkError = true, fatalError = it.message)
+                }
 
-        // 3. Приём изменений (остатки, цены, пороги)
-        runCatching { pullChanges(pharmacyId) }
-            .onSuccess { count -> report = report.copy(pulledInventory = count) }
-            .onFailure {
-                Timber.w(it, "Приём изменений не удался")
-                report = report.copy(networkError = true)
-            }
+            runCatching { pullViaGateway(pharmacyId) }
+                .onSuccess { count -> report = report.copy(pulledInventory = count) }
+                .onFailure {
+                    Timber.w(it, "Приём дельт через шлюз не удался")
+                    report = report.copy(networkError = true)
+                }
+        } else {
+            // Прямая синхронизация с Supabase при отсутствии промежуточного Worker'а
+            val token = settings.accessTokenValue()
+            runCatching { pushDirectToSupabase(token) }
+                .onSuccess { pushed -> report = report.copy(pushed = pushed) }
+                .onFailure {
+                    Timber.w(it, "Прямая отправка в Supabase отложена")
+                    report = report.copy(networkError = true, fatalError = it.message)
+                }
+
+            runCatching { pullDirectFromSupabase(token, pharmacyId) }
+                .onSuccess { count -> report = report.copy(pulledInventory = count) }
+                .onFailure {
+                    Timber.w(it, "Прямое получение остатков из Supabase отложено")
+                    report = report.copy(networkError = true)
+                }
+        }
 
         if (report.isOk) {
             settings.setLastSync(System.currentTimeMillis())
@@ -105,7 +118,6 @@ class SyncEngine @Inject constructor(
         return report
     }
 
-    // ------------------------------------------------------------------ каталог
     private suspend fun updateCatalog(): Pair<String?, Boolean> {
         val manifest = api.manifest()
         val current = catalogUpdater.currentVersion()
@@ -119,20 +131,16 @@ class SyncEngine @Inject constructor(
             val bytes = api.download(deltaUrl!!)
             catalogUpdater.applyDelta(bytes.inputStream(), manifest.version, manifest.delta?.sha256)
                 .getOrThrow()
-            Timber.i("Каталог обновлён дельтой до %s", manifest.version)
         } else {
-            val snapshotUrl = manifest.snapshot?.url
-                ?: return current to false     // снапшота нет — остаёмся на текущей версии
+            val snapshotUrl = manifest.snapshot?.url ?: return current to false
             val bytes = api.download(snapshotUrl)
             catalogUpdater.applySnapshot(bytes.inputStream(), manifest.version, manifest.snapshot?.sha256)
                 .getOrThrow()
-            Timber.i("Каталог загружен снапшотом %s", manifest.version)
         }
         return manifest.version to true
     }
 
-    // ----------------------------------------------------------------- отправка
-    private suspend fun pushAll(pharmacyId: String): Triple<Int, Int, Int> {
+    private suspend fun pushViaGateway(): Triple<Int, Int, Int> {
         var pushed = 0
         var duplicates = 0
         var rejected = 0
@@ -157,8 +165,7 @@ class SyncEngine @Inject constructor(
                 },
             )
 
-            val response = api.push(request)   // здесь сеть может бросить — это нормально, уйдёт в retry
-
+            val response = api.push(request)
             val byUuid = batch.associateBy { it.clientUuid }
             val doneIds = mutableListOf<Long>()
             val handled = mutableSetOf<String>()
@@ -170,9 +177,6 @@ class SyncEngine @Inject constructor(
                 if (item.type == "sale") salesDao.setSyncStatus(op.clientUuid, SyncStatus.DONE)
                 pushed++
             }
-
-            // Сервер уже видел этот client_uuid — значит операция применена ранее.
-            // Это и есть идемпотентность: не отправляем второй раз и не задваиваем чек.
             response.duplicates.forEach { op ->
                 handled += op.clientUuid
                 val item = byUuid[op.clientUuid] ?: return@forEach
@@ -180,14 +184,13 @@ class SyncEngine @Inject constructor(
                 if (item.type == "sale") salesDao.setSyncStatus(op.clientUuid, SyncStatus.DONE)
                 duplicates++
             }
-
             response.rejected.forEach { op ->
                 handled += op.clientUuid
                 val item = byUuid[op.clientUuid] ?: return@forEach
                 syncQueueDao.markConflict(
                     id = item.localId,
                     error = op.reason ?: "отклонено сервером",
-                    neverAt = Long.MAX_VALUE,            // больше не пытаемся
+                    neverAt = Long.MAX_VALUE,
                 )
                 salesDao.markNeedsReview(op.clientUuid, op.reason ?: "отклонено сервером")
                 rejected++
@@ -195,7 +198,6 @@ class SyncEngine @Inject constructor(
 
             if (doneIds.isNotEmpty()) syncQueueDao.markDone(doneIds)
 
-            // всё, что сервер не упомянул вовсе, повторяем с задержкой
             batch.filter { it.clientUuid !in handled }.forEach { item ->
                 val attempts = item.attempts + 1
                 syncQueueDao.markError(
@@ -205,18 +207,12 @@ class SyncEngine @Inject constructor(
                 )
             }
 
-            // Если эта пачка ушла целиком — сразу пробуем следующую
             if (batch.size < BATCH_SIZE) return Triple(pushed, duplicates, rejected)
         }
         return Triple(pushed, duplicates, rejected)
     }
 
-    private fun parsePayload(payloadJson: String): JsonObject =
-        runCatching { json.parseToJsonElement(payloadJson).jsonObject }
-            .getOrElse { JsonObject(emptyMap()) }
-
-    // ------------------------------------------------------------------- приём
-    private suspend fun pullChanges(pharmacyId: String): Int {
+    private suspend fun pullViaGateway(pharmacyId: String): Int {
         val since = settings.cursorValue()
         val response = api.pull(since)
         val now = System.currentTimeMillis()
@@ -229,6 +225,74 @@ class SyncEngine @Inject constructor(
         response.serverTime?.let { settings.setCursor(it) }
         return entities.size
     }
+
+    private suspend fun pushDirectToSupabase(token: String?): Int {
+        if (token.isNullOrBlank()) return 0
+        val batch = syncQueueDao.takeBatch(now = System.currentTimeMillis(), limit = 50)
+        if (batch.isEmpty()) return 0
+
+        var pushed = 0
+        val doneIds = mutableListOf<Long>()
+        batch.forEach { item ->
+            syncQueueDao.markInFlight(listOf(item.localId))
+            val ok = runCatching {
+                val payload = parsePayload(item.payloadJson)
+                when (item.type) {
+                    "sale" -> {
+                        val head = payload["sale"]?.jsonObject
+                        if (head != null) {
+                            supabaseApi.postRow(token, "sales", head)
+                        }
+                    }
+                    "stock_receipt", "write_off", "stocktake" -> {
+                        val movType = if (item.type == "stock_receipt") "receipt" else item.type
+                        val body = buildJsonObject {
+                            payload["pharmacy_id"]?.let { put("pharmacy_id", it.jsonPrimitive.content) }
+                            payload["medicine_id"]?.let { put("medicine_id", it.jsonPrimitive.content) }
+                            put("movement_type", movType)
+                            payload["quantity_delta"]?.let { put("quantity_delta", it.jsonPrimitive.content) }
+                            payload["reason"]?.let { put("reason", it.jsonPrimitive.content) }
+                            put("occurred_at", Instant.ofEpochMilli(item.occurredAt).toString())
+                        }
+                        supabaseApi.postRow(token, "stock_movements", body)
+                    }
+                    else -> Unit
+                }
+            }.isSuccess
+
+            if (ok) {
+                doneIds += item.localId
+                if (item.type == "sale") salesDao.setSyncStatus(item.clientUuid, SyncStatus.DONE)
+                pushed++
+            } else {
+                val attempts = item.attempts + 1
+                syncQueueDao.markError(
+                    id = item.localId,
+                    error = "ожидание синхронизации",
+                    nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
+                )
+            }
+        }
+        if (doneIds.isNotEmpty()) syncQueueDao.markDone(doneIds)
+        return pushed
+    }
+
+    private suspend fun pullDirectFromSupabase(token: String?, pharmacyId: String): Int {
+        if (token.isNullOrBlank()) return 0
+        val since = settings.cursorValue()
+        val rows = supabaseApi.pullInventory(token, pharmacyId, since)
+        val now = System.currentTimeMillis()
+        val entities = rows.mapNotNull { SyncMappers.toInventoryEntity(it, pharmacyId, now) }
+        if (entities.isNotEmpty()) {
+            inventoryDao.upsertAll(entities)
+            rows.lastOrNull()?.serverUpdatedAt?.let { settings.setCursor(it) }
+        }
+        return entities.size
+    }
+
+    private fun parsePayload(payloadJson: String): JsonObject =
+        runCatching { json.parseToJsonElement(payloadJson).jsonObject }
+            .getOrElse { JsonObject(emptyMap()) }
 
     private companion object {
         const val BATCH_SIZE = 100

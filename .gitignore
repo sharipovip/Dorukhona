@@ -20,3 +20,7 @@ tools/mock-worker/.state.json
 
 # Служебные файлы Gradle
 .android/
+
+# Локальный ключ подписи — только в GitHub Secrets
+signing/
+release.keystore

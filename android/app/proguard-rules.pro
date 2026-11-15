@@ -3,32 +3,44 @@
 -dontwarn kotlinx.coroutines.**
 
 # --- kotlinx.serialization ---
--keepattributes *Annotation*, InnerClasses
+-keepattributes *Annotation*, InnerClasses, Signature, RuntimeVisibleAnnotations
 -dontnote kotlinx.serialization.**
--keepclassmembers @kotlinx.serialization.Serializable class com.darmon.** {
+-keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
-    *** serializer(...);
 }
--keepclasseswithmembers class com.darmon.** {
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.darmon.app.**$$serializer { *; }
+-keepclassmembers class com.darmon.app.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.darmon.app.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
 # --- Room ---
--keep class * extends androidx.room.RoomDatabase
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
 -dontwarn androidx.room.paging.**
 
 # --- Hilt / Dagger ---
 -keep class dagger.hilt.** { *; }
 -keep class javax.inject.** { *; }
 
-# --- Supabase / Ktor ---
--keep class io.github.jan.supabase.** { *; }
+# --- Сеть: Ktor 3 / OkHttp ---
+# (supabase-kt в проекте не используется: сеть идёт через REST в SupabaseCloudApi)
 -dontwarn io.ktor.**
 -keep class io.ktor.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.slf4j.**
 
-# --- ML Kit ---
+# --- Sentry ---
+-keepattributes LineNumberTable,SourceFile
+-dontwarn io.sentry.**
+
+# --- ML Kit & CameraX ---
 -keep class com.google.mlkit.** { *; }
+-keep class com.google.android.libraries.barhopper.** { *; }
 -dontwarn com.google.mlkit.**
-
-# --- Модели данных ---
--keep class com.darmon.app.data.model.** { *; }

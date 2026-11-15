@@ -1,28 +1,88 @@
 package com.darmon.app
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.CrashGuard
 import com.darmon.app.ui.navigation.DarmonNavHost
+import com.darmon.app.ui.screens.CrashReportScreen
 import com.darmon.app.ui.theme.DarmonTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    // Локаль применяется до создания View: таджикский по умолчанию
+    private var recoveryTokenState by mutableStateOf<String?>(null)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Порядок важен: сначала super.onCreate (там Hilt внедряет зависимости
+        // и создаётся window), только потом настраиваем edge-to-edge.
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        extractRecoveryToken(intent)
+
+        // Если прошлый запуск закончился падением — показываем причину,
+        // а не молча падаем снова.
+        var crashReport by mutableStateOf(CrashGuard.consumePending(this))
+
         setContent {
-            DarmonTheme {
-                DarmonNavHost()
+            val lang by AppLocale.localeFlow.collectAsState()
+            val baseContext = LocalContext.current
+            val localizedContext = remember(baseContext, lang) {
+                AppLocale.contextFor(baseContext, lang)
             }
+
+            CompositionLocalProvider(LocalContext provides localizedContext) {
+                DarmonTheme {
+                    val report = crashReport
+                    if (report != null) {
+                        CrashReportScreen(
+                            report = report,
+                            onCopy = { /* текст уже в буфере обмена */ },
+                            onDismiss = { crashReport = null },
+                        )
+                    } else {
+                        DarmonNavHost(
+                            recoveryAccessToken = recoveryTokenState,
+                            onRecoveryHandled = { recoveryTokenState = null },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        extractRecoveryToken(intent)
+    }
+
+    /** Извлечение токена сброса пароля из deep link com.darmon.app://auth/reset#access_token=... */
+    private fun extractRecoveryToken(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "com.darmon.app") return
+        val fragment = data.fragment.orEmpty()
+        val tokenFromFragment = fragment.split("&")
+            .firstOrNull { it.startsWith("access_token=") }
+            ?.substringAfter("access_token=")
+        val token = tokenFromFragment ?: data.getQueryParameter("access_token")
+        if (!token.isNullOrBlank()) {
+            recoveryTokenState = token
         }
     }
 }

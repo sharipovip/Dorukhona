@@ -13,8 +13,7 @@ work = "2.9.1"
 hiltWork = "1.2.0"
 datastore = "1.1.1"
 coroutines = "1.9.0"
-supabase = "3.0.3"
-ktor = "2.3.12"
+ktor = "3.0.3"
 serialization = "1.7.3"
 mlkitBarcode = "17.3.0"
 camerax = "1.4.0"
@@ -61,10 +60,6 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 
-supabase-bom = { module = "io.github.jan-tennert.supabase:bom", version.ref = "supabase" }
-supabase-postgrest = { module = "io.github.jan-tennert.supabase:postgrest-kt" }
-supabase-auth = { module = "io.github.jan-tennert.supabase:auth-kt" }
-supabase-storage = { module = "io.github.jan-tennert.supabase:storage-kt" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }

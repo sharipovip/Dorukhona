@@ -1,0 +1,182 @@
+package com.darmon.app.data.remote
+
+import com.darmon.app.BuildConfig
+import com.darmon.app.data.remote.dto.InventoryRowDto
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Serializable
+data class SupabaseAuthResponse(
+    @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    val user: SupabaseUserDto? = null,
+)
+
+@Serializable
+data class SupabaseUserDto(
+    val id: String,
+    val email: String? = null,
+)
+
+@Serializable
+data class SupabaseStaffProfileDto(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("org_id") val orgId: String,
+    @SerialName("pharmacy_id") val pharmacyId: String? = null,
+    @SerialName("full_name") val fullName: String,
+    val role: String,
+    @SerialName("is_active") val isActive: Boolean = true,
+)
+
+@Serializable
+data class SupabasePharmacyDto(
+    val id: String,
+    @SerialName("org_id") val orgId: String,
+    val name: String,
+    val address: String? = null,
+    val phone: String? = null,
+    @SerialName("is_active") val isActive: Boolean = true,
+)
+
+@Serializable
+data class SupabaseOrgDto(
+    val id: String,
+    val name: String,
+    @SerialName("owner_id") val ownerId: String,
+)
+
+/**
+ * Прямой клиент Supabase REST + Auth (Ktor).
+ * Работает как с новыми ключами sb_publishable_..., так и с классическими JWT anon-ключами.
+ * Используется для авторизации, восстановления пароля и прямой облачной синхронизации,
+ * если внешний Cloudflare Worker ещё не подключён в API_BASE_URL.
+ */
+@Singleton
+class SupabaseCloudApi @Inject constructor(
+    private val client: HttpClient,
+) {
+    private val url: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()
+
+    val isConfigured: Boolean
+        get() = url.startsWith("https://") && anonKey.isNotBlank() && !url.contains("xxxx")
+
+    suspend fun signInWithPassword(email: String, password: String): SupabaseAuthResponse {
+        check(isConfigured) { "Supabase не настроен" }
+        return client.post("$url/auth/v1/token?grant_type=password") {
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("email" to email, "password" to password))
+        }.body()
+    }
+
+    suspend fun signUp(email: String, password: String, fullName: String): SupabaseAuthResponse {
+        check(isConfigured) { "Supabase не настроен" }
+        return client.post("$url/auth/v1/signup") {
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody(
+                mapOf(
+                    "email" to email,
+                    "password" to password,
+                    "data" to mapOf("full_name" to fullName),
+                )
+            )
+        }.body()
+    }
+
+    suspend fun sendPasswordRecovery(email: String) {
+        check(isConfigured) { "Supabase не настроен" }
+        client.post("$url/auth/v1/recover") {
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody(
+                mapOf(
+                    "email" to email,
+                    "gotrue_meta_security" to emptyMap<String, String>(),
+                )
+            )
+        }
+    }
+
+    suspend fun updatePassword(recoveryAccessToken: String, newPassword: String) {
+        check(isConfigured) { "Supabase не настроен" }
+        client.put("$url/auth/v1/user") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $recoveryAccessToken")
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("password" to newPassword))
+        }
+    }
+
+    suspend fun fetchMyStaffProfile(accessToken: String, userId: String): SupabaseStaffProfileDto? {
+        val list: List<SupabaseStaffProfileDto> = client.get("$url/rest/v1/staff_profiles") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            parameter("user_id", "eq.$userId")
+            parameter("deleted_at", "is.null")
+            parameter("limit", "1")
+        }.body()
+        return list.firstOrNull()
+    }
+
+    suspend fun fetchPharmacies(accessToken: String, orgId: String): List<SupabasePharmacyDto> =
+        client.get("$url/rest/v1/pharmacies") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            parameter("org_id", "eq.$orgId")
+            parameter("deleted_at", "is.null")
+        }.body()
+
+    suspend fun fetchStaffList(accessToken: String, orgId: String): List<SupabaseStaffProfileDto> =
+        client.get("$url/rest/v1/staff_profiles") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            parameter("org_id", "eq.$orgId")
+            parameter("deleted_at", "is.null")
+        }.body()
+
+    suspend fun pullInventory(accessToken: String?, pharmacyId: String, since: String?): List<InventoryRowDto> {
+        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
+        return client.get("$url/rest/v1/inventory") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            parameter("pharmacy_id", "eq.$pharmacyId")
+            parameter(
+                "select",
+                "id,medicine_id,quantity,retail_price,purchase_price,min_threshold,server_updated_at",
+            )
+            if (!since.isNullOrBlank()) {
+                parameter("server_updated_at", "gt.$since")
+            }
+            parameter("order", "server_updated_at.asc")
+            parameter("limit", "500")
+        }.body()
+    }
+
+    suspend fun postRow(accessToken: String?, table: String, payload: JsonObject) {
+        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
+        client.post("$url/rest/v1/$table") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }
+    }
+}

@@ -12,20 +12,25 @@ import com.darmon.app.data.local.entity.TranslationTermEntity
 @Dao
 interface CatalogDao {
 
-    // ---------------------------------------------------------------- поиск
+    @Query(
+        """
+        SELECT * FROM medicines
+        WHERE deleted = 0
+        ORDER BY name_tg ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun browseAll(limit: Int = 200): List<MedicineEntity>
+
     /**
      * Поиск по названию, МНН и дозировке сразу на двух языках.
-     * search_name уже нормализован (нижний регистр, ё→е) при сборке каталога,
-     * поэтому дополнительная обработка не нужна.
-     *
-     * Сортировка: сначала совпадения «с начала строки» — кассир, набравший
-     * «пара», должен увидеть Парацетамол первым, а не «Нурофен пара...».
+     * search_name уже нормализован (нижний регистр, ё→е) при сборке каталога.
      */
     @Query(
         """
         SELECT * FROM medicines
         WHERE deleted = 0
-          AND search_name LIKE '%' || :query || '%'
+          AND (search_name LIKE '%' || :query || '%' OR barcode LIKE :query || '%')
         ORDER BY
           CASE WHEN name_tg LIKE :query || '%' THEN 0
                WHEN name_ru LIKE :query || '%' THEN 1
@@ -36,7 +41,6 @@ interface CatalogDao {
     )
     suspend fun search(query: String, limit: Int): List<MedicineEntity>
 
-    /** Сканер штрихкода: один точный ответ. */
     @Query("SELECT * FROM medicines WHERE barcode = :barcode AND deleted = 0 LIMIT 1")
     suspend fun byBarcode(barcode: String): MedicineEntity?
 
@@ -46,12 +50,6 @@ interface CatalogDao {
     @Query("SELECT * FROM medicines WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<MedicineEntity>
 
-    /**
-     * Аналоги по фармакологической группе.
-     * Приоритет: то же действующее вещество → та же дозировка → дешевле.
-     * Фильтр по наличию (stock > 0) делает репозиторий: остатки лежат
-     * в другой БД (app.db), join между базами невозможен.
-     */
     @Query(
         """
         SELECT * FROM medicines
@@ -79,7 +77,6 @@ interface CatalogDao {
     @Query("SELECT * FROM translation_terms WHERE domain = :domain")
     suspend fun terms(domain: String): List<TranslationTermEntity>
 
-    // ------------------------------------------------------------- служебное
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedicines(items: List<MedicineEntity>)
 
