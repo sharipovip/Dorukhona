@@ -34,9 +34,6 @@ class CatalogUpdater @Inject constructor(
     private val json: Json,
 ) {
 
-    // Json не копируется через copy(): создаём на основе готового экземпляра
-    private val decoder: Json = Json(from = json)
-
     suspend fun currentVersion(): String? = catalogDao.meta(CatalogDatabase.META_VERSION)
 
     /**
@@ -74,7 +71,7 @@ class CatalogUpdater @Inject constructor(
             val buffer = ArrayList<MedicineEntity>(500)
             readLines(bytes) { line ->
                 // В снапшоте каждая строка — сам препарат (без обёртки op/data).
-                buffer.add(decoder.decodeFromString<MedicineJson>(line).toEntity())
+                buffer.add(json.decodeFromString<MedicineJson>(line).toEntity())
                 if (buffer.size >= 500) {
                     catalogDao.upsertMedicines(buffer.toList())
                     applied += buffer.size
@@ -106,7 +103,7 @@ class CatalogUpdater @Inject constructor(
             val deletes = ArrayList<String>(50)
 
             readLines(bytes) { line ->
-                val op = decoder.decodeFromString<DeltaOperation>(line)
+                val op = json.decodeFromString<DeltaOperation>(line)
                 when (op.op) {
                     "delete" -> deletes.add(op.id)
                     else -> op.data?.let { upserts.add(it.toEntity()) }
