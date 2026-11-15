@@ -19,7 +19,9 @@ data class DeltaOperation(
 data class MedicineJson(
     val id: String,
     @SerialName("external_key") val externalKey: String? = null,
-    @SerialName("name_tg") val nameTg: String,
+    // name_tg намеренно с дефолтом: для операции delete сервер может прислать
+    // усечённый объект (только id). Полноту проверяет pipeline и applyDelta.
+    @SerialName("name_tg") val nameTg: String = "",
     @SerialName("name_ru") val nameRu: String? = null,
     @SerialName("name_en") val nameEn: String? = null,
     @SerialName("search_name") val searchName: String = "",

@@ -62,6 +62,6 @@ class SyncApi @Inject constructor(
     suspend fun download(path: String): ByteArray {
         requireConfigured()
         val url = if (path.startsWith("http")) path else "$base$path"
-        return client.get(url).readBytes()
+        return client.get(url).readRawBytes()
     }
 }

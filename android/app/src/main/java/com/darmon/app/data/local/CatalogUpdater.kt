@@ -98,6 +98,7 @@ class CatalogUpdater @Inject constructor(
         verify(bytes, expectedSha256)
 
         var changed = 0
+        var skipped = 0
         catalogDatabase.withTransaction {
             val upserts = ArrayList<MedicineEntity>(200)
             val deletes = ArrayList<String>(50)
@@ -105,8 +106,14 @@ class CatalogUpdater @Inject constructor(
             readLines(bytes) { line ->
                 val op = json.decodeFromString<DeltaOperation>(line)
                 when (op.op) {
+                    // delete приходит без полезных данных — только id
                     "delete" -> deletes.add(op.id)
-                    else -> op.data?.let { upserts.add(it.toEntity()) }
+                    // upsert без таджикского названия — битая запись, пропускаем,
+                    // чтобы одна ошибка не роняла всю дельту
+                    else -> {
+                        val data = op.data
+                        if (data == null || data.nameTg.isBlank()) skipped++ else upserts.add(data.toEntity())
+                    }
                 }
                 if (upserts.size >= 200) {
                     catalogDao.upsertMedicines(upserts.toList()); changed += upserts.size; upserts.clear()
@@ -119,6 +126,9 @@ class CatalogUpdater @Inject constructor(
             if (deletes.isNotEmpty()) { catalogDao.deleteMedicines(deletes); changed += deletes.size }
 
             writeMeta(version, expectedSha256)
+        }
+        if (skipped > 0) {
+            Timber.w("Каталог: дельта %s — пропущено битых записей: %d", version, skipped)
         }
         Timber.i("Каталог: дельта к %s применена, изменений %d", version, changed)
         changed

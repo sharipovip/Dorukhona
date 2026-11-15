@@ -3,6 +3,7 @@ package com.darmon.app.data
 import com.darmon.app.data.remote.dto.InventoryRowDto
 import com.darmon.app.data.sync.SyncMappers
 import kotlinx.serialization.json.JsonPrimitive
+import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -12,11 +13,19 @@ class SyncMappersTest {
 
     @Test
     fun `количество и цена читаются и числом и строкой`() {
-        assertEquals("15.50", SyncMappers.decimalOrZero(JsonPrimitive(15.5)).toPlainString())
-        assertEquals("15.50", SyncMappers.decimalOrZero(JsonPrimitive("15.50")).toPlainString())
-        assertEquals("100", SyncMappers.decimalOrZero(JsonPrimitive(100)).toPlainString())
-        assertEquals("0", SyncMappers.decimalOrZero(null).toPlainString())
-        assertEquals("0", SyncMappers.decimalOrZero(JsonPrimitive("не число")).toPlainString())
+        // PostgREST присылает numeric по-разному: то числом (15.5), то строкой ("15.50").
+        // Значение обязано быть ОДНИМ И ТЕМ ЖЕ, поэтому сравниваем числа, а не текст:
+        // "15.5" и "15.50" — это одно и то же количество денег.
+        fun check(expected: String, actual: BigDecimal) =
+            assertEquals("ожидалось $expected, получено ${actual.toPlainString()}", 0, BigDecimal(expected).compareTo(actual))
+
+        check("15.50", SyncMappers.decimalOrZero(JsonPrimitive(15.5)))     // число
+        check("15.50", SyncMappers.decimalOrZero(JsonPrimitive("15.50")))  // строка
+        check("15.50", SyncMappers.decimalOrZero(JsonPrimitive("15,50")))  // запятая из Excel
+        check("100", SyncMappers.decimalOrZero(JsonPrimitive(100)))        // целое
+        check("100", SyncMappers.decimalOrZero(JsonPrimitive("100")))
+        check("0", SyncMappers.decimalOrZero(null))                        // пусто
+        check("0", SyncMappers.decimalOrZero(JsonPrimitive("не число")))    // мусор
     }
 
     @Test

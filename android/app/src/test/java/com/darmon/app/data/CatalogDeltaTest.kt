@@ -41,6 +41,17 @@ class CatalogDeltaTest {
     }
 
     @Test
+    fun `upsert без таджикского названия не роняет разбор`() {
+        // Битая запись: сервер забыл name_tg. Разбор не должен падать —
+        // applyDelta такую строку пропустит и посчитает в журнале.
+        val op = json.decodeFromString<DeltaOperation>(
+            """{"op":"upsert","id":"x","data":{"id":"x","name_ru":"Только русское"}}"""
+        )
+        assertEquals("", op.data?.nameTg?.trim())
+        assertEquals("Только русское", op.data?.nameRu)
+    }
+
+    @Test
     fun `неизвестные поля сервера не ломают старый APK`() {
         val futureLine = """{"op":"upsert","id":"x","new_field":"значение","data":{"id":"x","name_tg":"Тест","extra":42}}"""
         val op = json.decodeFromString<DeltaOperation>(futureLine)
