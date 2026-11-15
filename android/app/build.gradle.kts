@@ -24,6 +24,33 @@ fun cfg(key: String, fallback: String = ""): String =
         ?: System.getenv(key)?.takeIf { it.isNotBlank() }
         ?: fallback
 
+/**
+ * Значение для buildConfigField.
+ *
+ * Люди часто вставляют секреты вместе с кавычками или пробелами по краям.
+ * Без экранирования это ломает генерацию BuildConfig («незакрытая строка»),
+ * и сборка падает на ровном месте. Здесь чистим и экранируем всё опасное.
+ *
+ * Адрес Supabase дополнительно приводится к виду https://project.supabase.co —
+ * из панели его часто копируют вместе с хвостом /rest/v1/.
+ */
+fun cfgString(key: String, fallback: String = ""): String {
+    var value = cfg(key, fallback).trim()
+    // срезаем обрамляющие кавычки, если их вставили вместе со значением
+    if (value.length >= 2 &&
+        ((value.startsWith("\"") && value.endsWith("\"")) ||
+         (value.startsWith("'") && value.endsWith("'")))
+    ) {
+        value = value.substring(1, value.length - 1).trim()
+    }
+    if (key == "SUPABASE_URL" || key == "API_BASE_URL") {
+        value = value.trimEnd('/')
+        if (value.endsWith("/rest/v1")) value = value.removeSuffix("/rest/v1").trimEnd('/')
+        if (value.endsWith("/rest")) value = value.removeSuffix("/rest").trimEnd('/')
+    }
+    return value.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
 val resolvedVersionCode: Int = cfg("VERSION_CODE").toIntOrNull() ?: 2
 val resolvedVersionName: String = cfg("VERSION_NAME", "1.0.0")
 val enableR8Minify: Boolean = cfg("R8_MINIFY", "true").toBooleanStrictOrNull() ?: true
@@ -47,11 +74,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("tg", "ru")
 
-        buildConfigField("String", "SUPABASE_URL", "\"${cfg("SUPABASE_URL")}\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${cfg("SUPABASE_ANON_KEY")}\"")
-        buildConfigField("String", "API_KEY", "\"${cfg("API_KEY", cfg("SUPABASE_ANON_KEY"))}\"")
-        buildConfigField("String", "API_BASE_URL", "\"${cfg("API_BASE_URL")}\"")
-        buildConfigField("String", "SENTRY_DSN", "\"${cfg("SENTRY_DSN")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${cfgString("SUPABASE_URL")}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${cfgString("SUPABASE_ANON_KEY")}\"")
+        buildConfigField("String", "API_KEY", "\"${cfgString("API_KEY", cfg("SUPABASE_ANON_KEY"))}\"")
+        buildConfigField("String", "API_BASE_URL", "\"${cfgString("API_BASE_URL")}\"")
+        buildConfigField("String", "SENTRY_DSN", "\"${cfgString("SENTRY_DSN")}\"")
         buildConfigField("String", "DEFAULT_LOCALE", "\"tg\"")
     }
 

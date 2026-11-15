@@ -138,13 +138,13 @@ jobs:
           fi
 
           # Секреты часто вставляют с лишним пробелом или переводом строки —
-          # обрезаем по краям, иначе пароль " Dorukhona2026!" не подойдёт.
+          # обрезаем по краям, иначе пароль " W1tD... " с пробелом не подойдёт.
           KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
           KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 
           # Значения по умолчанию для ключа из архива (они же написаны
           # открытым текстом в КЛЮЧ-ПОДПИСИ/README.txt — это демо-ключ)
-          KS_PASS="${KEYSTORE_PASSWORD:-Dorukhona2026!}"
+          KS_PASS="${KEYSTORE_PASSWORD:-W1tD64335S8vzPb8zOGnxpDB}"
           K_ALIAS="${KEY_ALIAS:-dorukhona}"
 
           # --- Подбор рабочей пары "пароль + алиас" ---
@@ -153,7 +153,7 @@ jobs:
           # Пробуем сначала секреты, затем значения ключа из архива.
           FOUND_PASS=""
           FOUND_ALIAS=""
-          for P in "$KEYSTORE_PASSWORD" "Dorukhona2026!"; do
+          for P in "$KEYSTORE_PASSWORD" "W1tD64335S8vzPb8zOGnxpDB"; do
             [ -z "$P" ] && continue
             for A in "$KEY_ALIAS" "dorukhona"; do
               [ -z "$A" ] && continue
@@ -174,7 +174,7 @@ jobs:
             echo ""
             echo "Варианты решения:"
             echo "  A) Вы заменили ключ, а пароль остался от старого — обновите KEYSTORE_PASSWORD"
-            echo "     значением  Dorukhona2026!  (из КЛЮЧ-ПОДПИСИ/README.txt)"
+            echo "     значением  W1tD64335S8vzPb8zOGnxpDB  (из ПАРОЛЬ_ПОДПИСИ.txt)"
             echo "  B) Вы используете свой собственный ключ — укажите его настоящий пароль"
             echo "     и алиас."
             echo ""
@@ -184,7 +184,7 @@ jobs:
             if [ -n "$KEY_ALIAS" ]; then echo "  KEY_ALIAS         = '$KEY_ALIAS'"; else echo "  KEY_ALIAS         = не задан"; fi
             echo ""
             echo "Алиасы, которые есть внутри ключа (видно только с верным паролем):"
-            for P in "$KEYSTORE_PASSWORD" "Dorukhona2026!"; do
+            for P in "$KEYSTORE_PASSWORD" "W1tD64335S8vzPb8zOGnxpDB"; do
               [ -z "$P" ] && continue
               keytool -list -keystore release.keystore -storepass "$P" 2>/dev/null \
                 | grep -iE "PrivateKeyEntry|SecretKeyEntry" && break
@@ -194,7 +194,7 @@ jobs:
 
           # Секреты не совпали с ключом, но файл открылся запасным паролем.
           if [ "$FOUND_PASS" != "$KEYSTORE_PASSWORD" ] || [ "$FOUND_ALIAS" != "$KEY_ALIAS" ]; then
-            echo "::warning title=Секреты не совпадают с ключом::Сборка продолжается с паролем ключа из архива. Обновите секреты, чтобы убрать это предупреждение: KEYSTORE_PASSWORD=Dorukhona2026!, KEY_ALIAS=dorukhona"
+            echo "::warning title=Секреты не совпадают с ключом::Сборка продолжается с паролем ключа из архива. Обновите секреты, чтобы убрать это предупреждение: KEYSTORE_PASSWORD=W1tD64335S8vzPb8zOGnxpDB, KEY_ALIAS=dorukhona"
           fi
 
           echo "Ключ подписи проверен, алиас: $FOUND_ALIAS"
@@ -228,9 +228,9 @@ jobs:
           API_BASE_URL=${API_BASE_URL:-}
           SENTRY_DSN=${SENTRY_DSN:-}
           KEYSTORE_FILE=release.keystore
-          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-Dorukhona2026!}
+          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-W1tD64335S8vzPb8zOGnxpDB}
           KEY_ALIAS=${KEY_ALIAS:-dorukhona}
-          KEY_PASSWORD=${KEYSTORE_PASSWORD:-Dorukhona2026!}
+          KEY_PASSWORD=${KEYSTORE_PASSWORD:-W1tD64335S8vzPb8zOGnxpDB}
           R8_MINIFY=${R8_MINIFY:-false}
           PROPS
 

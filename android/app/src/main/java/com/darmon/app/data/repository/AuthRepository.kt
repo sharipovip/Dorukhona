@@ -148,12 +148,18 @@ class AuthRepository @Inject constructor(
                     syncScheduler.syncNow()
                     return@runCatching entity
                 } else {
-                    // Пользователь есть в Supabase Auth, но профиль ещё не создан — создаём локально директора
-                    return@runCatching bootstrapLocalDirectorForCloudUser(
-                        userId = userId,
-                        email = cleanEmail,
-                        password = password,
-                        token = token,
+                    // Пользователь есть в Supabase Auth, но профиля в staff_profiles нет.
+                    //
+                    // Раньше приложение молча создавало локального директора с НОВЫМИ
+                    // случайными org_id/pharmacy_id. В итоге на телефоне появлялась
+                    // вторая, несуществующая в облаке организация, и данные расходились
+                    // с базой. Теперь это явная ошибка с понятным текстом: лечится
+                    // запуском СОЗДАТЬ_ДИРЕКТОРА.sql в Supabase (30 секунд).
+                    error(
+                        "Пользователь в Supabase есть, но профиль сотрудника не создан.\n" +
+                        "Откройте Supabase → SQL Editor → выполните СОЗДАТЬ_ДИРЕКТОРА.sql\n" +
+                        "(в первой строке — ваша почта).\n" +
+                        "Либо нажмите «Демо-вход», чтобы посмотреть приложение без базы."
                     )
                 }
             }
@@ -450,32 +456,6 @@ class AuthRepository @Inject constructor(
     }
 
     // ---------------------------------------------------------------- helpers
-    private suspend fun bootstrapLocalDirectorForCloudUser(
-        userId: String,
-        email: String,
-        password: String,
-        token: String,
-    ): StaffEntity {
-        val now = System.currentTimeMillis()
-        val orgId = UUID.randomUUID().toString()
-        val pharmacy = ensureDefaultPharmacy(orgId)
-        val director = StaffEntity(
-            id = UUID.randomUUID().toString(),
-            userId = userId,
-            orgId = orgId,
-            pharmacyId = pharmacy.id,
-            fullName = email.substringBefore("@").replaceFirstChar { it.uppercase() },
-            email = email,
-            role = PermissionMatrix.DIRECTOR,
-            passwordHash = hashPassword(email, password),
-            isActive = true,
-            createdAt = now,
-        )
-        staffDao.upsert(director)
-        seedRichInventoryIfEmpty(pharmacy.id)
-        activateSession(director, pharmacy.id, token)
-        return director
-    }
 
     private suspend fun ensureDefaultPharmacy(orgId: String): PharmacyEntity {
         val existing = pharmacyDao.getAll().firstOrNull()

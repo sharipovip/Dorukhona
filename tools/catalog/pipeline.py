@@ -612,18 +612,52 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def normalize_supabase_url(url: str | None) -> str | None:
+    """
+    Приводит адрес проекта к виду https://project.supabase.co.
+
+    Из панели Supabase часто копируют адрес вместе с /rest/v1/ — если оставить
+    хвост, запросы уйдут на /rest/v1/rest/v1/... и вернут 404.
+    """
+    if not url:
+        return url
+    clean = url.strip().rstrip("/")
+    for tail in ("/rest/v1", "/rest", "/storage/v1"):
+        if clean.endswith(tail):
+            clean = clean[: -len(tail)].rstrip("/")
+    return clean
+
+
+def service_headers(service_key: str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """
+    Заголовки для Supabase.
+
+    Новые секретные ключи sb_secret_... НЕ являются JWT: их принимают только
+    в заголовке `apikey`. Если отправить такой ключ ещё и как
+    `Authorization: Bearer`, Supabase вернёт 401 "Invalid JWT".
+    Старый service_role (начинается с eyJ) работает наоборот — ему нужны оба.
+    """
+    headers = {"apikey": service_key}
+    if not service_key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {service_key}"
+    if extra:
+        headers.update(extra)
+    return headers
+
+
 def postgrest_upsert(base_url: str, table: str, rows: list[dict[str, Any]],
                      service_key: str, conflict: str) -> None:
     if not rows:
         return
     url = f"{base_url.rstrip('/')}/rest/v1/{table}?on_conflict={conflict}"
     body = json.dumps(rows, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "apikey": service_key,
-        "Authorization": f"Bearer {service_key}",
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-    })
+    req = urllib.request.Request(url, data=body, method="POST", headers=service_headers(
+        service_key,
+        {
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        },
+    ))
     with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
         print(f"[publish] {table}: {resp.status} ({len(rows)} строк)")
 
@@ -635,13 +669,14 @@ def storage_upload(base_url: str, bucket: str, path: str, data: bytes,
     Путь внутри бакета: v{version}/catalog-{version}.jsonl.gz
     """
     url = f"{base_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
-    req = urllib.request.Request(url, data=data, method="POST", headers={
-        "apikey": service_key,
-        "Authorization": f"Bearer {service_key}",
-        "Content-Type": content_type,
-        "Cache-Control": "max-age=31536000",
-        "x-upsert": "true",
-    })
+    req = urllib.request.Request(url, data=data, method="POST", headers=service_headers(
+        service_key,
+        {
+            "Content-Type": content_type,
+            "Cache-Control": "max-age=31536000",
+            "x-upsert": "true",
+        },
+    ))
     try:
         with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310
             print(f"[storage] {bucket}/{path}: {resp.status} ({len(data)} Б)")
@@ -653,11 +688,10 @@ def storage_upload(base_url: str, bucket: str, path: str, data: bytes,
 def storage_list(base_url: str, bucket: str, prefix: str, service_key: str) -> list[str]:
     url = f"{base_url.rstrip('/')}/storage/v1/object/list/{bucket}"
     body = json.dumps({"prefix": prefix, "limit": 200, "sortBy": {"column": "name", "order": "asc"}}).encode()
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "apikey": service_key,
-        "Authorization": f"Bearer {service_key}",
-        "Content-Type": "application/json",
-    })
+    req = urllib.request.Request(url, data=body, method="POST", headers=service_headers(
+        service_key,
+        {"Content-Type": "application/json"},
+    ))
     with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
         items = json.loads(resp.read().decode("utf-8"))
     return [f"{prefix}/{i['name']}" if prefix else i["name"] for i in items if i.get("id")]
@@ -665,10 +699,7 @@ def storage_list(base_url: str, bucket: str, prefix: str, service_key: str) -> l
 
 def storage_download(base_url: str, bucket: str, path: str, service_key: str) -> bytes:
     url = f"{base_url.rstrip('/')}/storage/v1/object/authenticated/{bucket}/{path}"
-    req = urllib.request.Request(url, headers={
-        "apikey": service_key,
-        "Authorization": f"Bearer {service_key}",
-    })
+    req = urllib.request.Request(url, headers=service_headers(service_key))
     with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
         return resp.read()
 
@@ -805,7 +836,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_pub = sub.add_parser("publish", help="залить в Supabase и указать путь в R2")
     p_pub.add_argument("--out", default="artifacts")
-    p_pub.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL"))
+    p_pub.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL"),
+                       type=normalize_supabase_url)
     p_pub.add_argument("--service-key", default=os.environ.get("SUPABASE_SERVICE_ROLE_KEY"))
     p_pub.add_argument("--dry-run", action="store_true")
     p_pub.add_argument("--storage", choices=["supabase", "none"], default="supabase",
@@ -817,7 +849,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--out", default="state/prev")
     f.add_argument("--prefix", default="latest")
     f.add_argument("--bucket", default=os.environ.get("SUPABASE_BUCKET", "snapshots"))
-    f.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL"))
+    f.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL"),
+                   type=normalize_supabase_url)
     f.add_argument("--service-key", default=os.environ.get("SUPABASE_SERVICE_ROLE_KEY"))
     f.set_defaults(func=cmd_fetch)
 
