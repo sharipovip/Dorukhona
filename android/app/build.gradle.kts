@@ -21,6 +21,12 @@ val localProps = Properties().apply {
 fun cfg(key: String, fallback: String = ""): String =
     (localProps.getProperty(key) ?: System.getenv(key) ?: fallback)
 
+// Room выгружает схему БД в app/schemas — по ней потом пишутся миграции.
+// Без этого KSP ругается предупреждениями на каждой сборке.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.darmon.app"
     compileSdk = 35

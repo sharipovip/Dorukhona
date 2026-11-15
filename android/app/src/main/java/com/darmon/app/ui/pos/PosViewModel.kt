@@ -87,7 +87,7 @@ class PosViewModel @Inject constructor(
 
     private var pharmacyId: String? = null
     private var cashierId: String = ""
-    private val cart = Cart()
+    private var cart = Cart()
 
     init {
         viewModelScope.launch {
@@ -165,7 +165,7 @@ class PosViewModel @Inject constructor(
                 return@launch
             }
             _state.update { it.copy(query = found.medicine.nameTg) }
-            addToCart(found)
+            addToCart(toUi(found))
         }
     }
 

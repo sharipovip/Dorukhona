@@ -12,6 +12,7 @@ import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncScheduler
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 import javax.inject.Inject
@@ -37,13 +38,13 @@ data class CheckoutResult(
 )
 
 @Serializable
-private data class SalePayload(
+internal data class SalePayload(
     val sale: SalePayloadHead,
     val items: List<SalePayloadItem>,
 )
 
 @Serializable
-private data class SalePayloadHead(
+internal data class SalePayloadHead(
     val client_uuid: String,
     val pharmacy_id: String,
     val cashier_id: String,
@@ -57,7 +58,7 @@ private data class SalePayloadHead(
 )
 
 @Serializable
-private data class SalePayloadItem(
+internal data class SalePayloadItem(
     val medicine_id: String,
     val quantity: String,
     val price_at_sale: String,

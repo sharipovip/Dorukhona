@@ -8,6 +8,7 @@ import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.data.local.model.DeltaOperation
 import com.darmon.app.data.local.model.MedicineJson
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.InputStream
@@ -33,7 +34,8 @@ class CatalogUpdater @Inject constructor(
     private val json: Json,
 ) {
 
-    private val decoder = json.copy()
+    // Json не копируется через copy(): создаём на основе готового экземпляра
+    private val decoder: Json = Json(from = json)
 
     suspend fun currentVersion(): String? = catalogDao.meta(CatalogDatabase.META_VERSION)
 
