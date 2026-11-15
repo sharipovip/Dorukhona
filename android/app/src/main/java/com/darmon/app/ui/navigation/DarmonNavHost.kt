@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ import com.darmon.app.ui.screens.DirectorScreen
 import com.darmon.app.ui.screens.InventoryScreen
 import com.darmon.app.ui.screens.LoginScreen
 import com.darmon.app.ui.screens.ReceiptsScreen
+import com.darmon.app.ui.screens.ReturnsScreen
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenLight
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -65,6 +67,7 @@ object Routes {
     const val POS = "pos"
     const val INVENTORY = "inventory"
     const val RECEIPTS = "receipts"
+    const val RETURNS = "returns"
     const val DIRECTOR = "director"
 }
 
@@ -171,6 +174,9 @@ fun DarmonNavHost(
             add(NavTab(Routes.POS, R.string.nav_pos, Icons.Filled.PointOfSale))
             add(NavTab(Routes.INVENTORY, R.string.nav_inventory, Icons.Filled.Inventory2))
             add(NavTab(Routes.RECEIPTS, R.string.nav_receipts, Icons.Filled.ReceiptLong))
+            if (PermissionMatrix.canReturnGoods(activeRole)) {
+                add(NavTab(Routes.RETURNS, R.string.nav_returns, Icons.Filled.KeyboardReturn))
+            }
         }
     }
 
@@ -251,6 +257,9 @@ fun DarmonNavHost(
                         }
                     },
                 )
+            }
+            composable(Routes.RETURNS) {
+                ReturnsScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.RECEIPTS) {
                 ReceiptsScreen(

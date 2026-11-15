@@ -83,6 +83,7 @@ import com.darmon.app.data.local.entity.StaffEntity
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.ui.pos.StatusBadge
+import com.darmon.app.ui.export.shareReportFile
 import com.darmon.app.ui.sync.SyncStatusHost
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
@@ -115,6 +116,10 @@ data class TopMedicineStat(
     val nameTg: String,
     val qtyMilli: Long,
     val revenueMinor: Long,
+    /** сколько упаковок — для отчёта, чтобы в Excel было числом, а не текстом */
+    val qtyUnits: String = Money.qtyToUnits(qtyMilli).stripTrailingZeros().toPlainString(),
+    /** выручка в сомани числом — Excel покажет как число и сможет суммировать */
+    val revenueAmount: String = Money.toAmount(revenueMinor).stripTrailingZeros().toPlainString(),
 )
 
 data class DirectorUiState(
@@ -263,7 +268,6 @@ class DirectorViewModel @Inject constructor(
                 )
             }
             .sortedByDescending { it.revenueMinor }
-            .take(5)
 
         val invRows = if (branchFilter == null) {
             inventoryDao.getAllNetwork()
@@ -371,17 +375,37 @@ fun DirectorScreen(
                 Text(reportText, style = MaterialTheme.typography.bodySmall)
             },
             confirmButton = {
-                Button(onClick = {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Дорухона — Налоговый отчёт")
-                        putExtra(Intent.EXTRA_TEXT, reportText)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 1) Настоящий файл: Excel открывает двойным щелчком
+                    Button(
+                        onClick = {
+                            shareReportFile(
+                                context = context,
+                                state = state,
+                                reportText = reportText,
+                                asExcel = true,
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Скачать Excel (.xls)")
                     }
-                    context.startActivity(Intent.createChooser(intent, null))
-                }) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.director_export_report))
+                    // 2) CSV: для 1С и бухгалтерских программ
+                    OutlinedButton(
+                        onClick = {
+                            shareReportFile(
+                                context = context,
+                                state = state,
+                                reportText = reportText,
+                                asExcel = false,
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Скачать CSV")
+                    }
                 }
             },
             dismissButton = {
@@ -701,7 +725,9 @@ private fun AnalyticsOverviewTab(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
-                        state.topMedicines.forEachIndexed { idx, stat ->
+                        // на экране — только первые пять (иначе простыня на весь экран),
+                        // в файл выгружаются ВСЕ позиции из state.topMedicines
+                        state.topMedicines.take(5).forEachIndexed { idx, stat ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -718,7 +744,7 @@ private fun AnalyticsOverviewTab(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            if (idx < state.topMedicines.lastIndex) HorizontalDivider()
+                            if (idx < minOf(5, state.topMedicines.size) - 1) HorizontalDivider()
                         }
                     }
                 }

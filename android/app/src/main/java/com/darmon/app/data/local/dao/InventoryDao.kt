@@ -72,6 +72,24 @@ interface InventoryDao {
     )
     suspend fun applySale(pharmacyId: String, medicineId: String, qtyMilli: Long, now: Long)
 
+    /**
+     * Возврат товара на склад (сторно). Остаток растёт, версия меняется,
+     * дата обновления — текущая, чтобы синхронизация увидела изменение.
+     */
+    @Query(
+        """
+        UPDATE inventory
+        SET quantity_milli = quantity_milli + :qtyMilli,
+            version = version + 1,
+            updated_at = :now
+        WHERE pharmacy_id = :pharmacyId AND medicine_id = :medicineId
+        """
+    )
+    suspend fun returnToStock(pharmacyId: String, medicineId: String, qtyMilli: Long, now: Long)
+
+    @Query("SELECT COUNT(*) FROM inventory WHERE pharmacy_id = :pharmacyId AND medicine_id = :medicineId")
+    suspend fun exists(pharmacyId: String, medicineId: String): Int
+
     @Query("DELETE FROM inventory WHERE pharmacy_id = :pharmacyId")
     suspend fun clearPharmacy(pharmacyId: String)
 

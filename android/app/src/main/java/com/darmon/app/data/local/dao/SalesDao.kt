@@ -38,6 +38,24 @@ interface SalesDao {
     @Query("SELECT * FROM sales WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun byClientUuid(clientUuid: String): SaleEntity?
 
+    @Query("SELECT * FROM sales WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): SaleEntity?
+
+    /** Поиск чека по номеру — кассир диктует номер с бумажного чека. */
+    @Query("SELECT * FROM sales WHERE pharmacy_id = :pharmacyId AND receipt_no = :receiptNo LIMIT 1")
+    suspend fun byReceiptNo(pharmacyId: String, receiptNo: String): SaleEntity?
+
+    /** Последние чеки для экрана возврата: свежие сверху. */
+    @Query(
+        """
+        SELECT * FROM sales
+        WHERE pharmacy_id = :pharmacyId
+        ORDER BY occurred_at DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun recent(pharmacyId: String, limit: Int = 50): List<SaleEntity>
+
     @Query("SELECT * FROM sale_items WHERE sale_id = :saleId")
     suspend fun items(saleId: String): List<SaleItemEntity>
 

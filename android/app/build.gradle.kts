@@ -10,6 +10,25 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
+//  Пуш-уведомления (Firebase Cloud Messaging) подключаются ТОЛЬКО если в
+//  проекте есть google-services.json.
+//
+//  Зачем так: плагин com.google.gms.google-services падает с непонятной
+//  ошибкой «File google-services.json is missing», если файла нет. Без этой
+//  проверки любая сборка без Firebase была бы сломана.
+//
+//  Как включить: положить google-services.json в android/app/ (или задать
+//  секрет GOOGLE_SERVICES_JSON в GitHub — тогда его создаст CI).
+// ---------------------------------------------------------------------------
+val hasFirebaseConfig = file("google-services.json").exists()
+if (hasFirebaseConfig) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+    logger.lifecycle("[Дорухона] Firebase подключён — пуш-уведомления включены")
+} else {
+    logger.lifecycle("[Дорухона] google-services.json не найден — сборка без пуш-уведомлений")
+}
+
+// ---------------------------------------------------------------------------
 //  Секреты читаются из local.properties (в .gitignore) или из переменных
 //  окружения (GitHub Actions). В BuildConfig попадают только публичные значения.
 // ---------------------------------------------------------------------------
@@ -157,6 +176,11 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // Библиотека FCM подключена всегда — она не требует google-services.json
+    // и весит немного. Сам плагин google-services включается только при
+    // наличии файла (см. выше). Без конфига код просто не активируется.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

@@ -154,4 +154,15 @@
     <string name="action_save">Нигоҳ доштан</string>
     <string name="action_close">Пӯшидан</string>
     <string name="unit_tjs">сом.</string>
+    <string name="nav_returns">Баргаштҳо</string>
+
+    <!-- Пуш-уведомления -->
+    <string name="push_channel_ops">Склад и продажи</string>
+    <string name="push_channel_ops_desc">Дефицит товара, сроки годности, важные события</string>
+    <string name="push_enable_title">Включить уведомления?</string>
+    <string name="push_enable_body">Мы сообщим, когда товара станет мало или истечёт срок годности. Без рекламы и лишних сообщений.</string>
+    <string name="push_enable_yes">Включить</string>
+    <string name="push_enable_later">Не сейчас</string>
+    <string name="push_low_stock_title">Мало товара</string>
+    <string name="push_expiry_title">Истекает срок годности</string>
 </resources>

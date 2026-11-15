@@ -43,6 +43,21 @@
             </intent-filter>
         </activity>
 
+        <!--
+            Firebase инициализируется ВРУЧНУЮ в PushTokens.initialize(),
+            и только если в сборке есть google-services.json.
+
+            Зачем убирать автозапуск: FirebaseInitProvider срабатывает при
+            старте процесса ДО любого нашего кода. Если конфигурации нет,
+            он пишет ошибку в лог — а в неудачных версиях библиотеки может
+            уронить приложение ещё до первого экрана. Для аптеки, где
+            стабильность важнее всего, такой риск недопустим.
+        -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:exported="false"
+            tools:node="remove" />
+
         <!-- WorkManager инициализируется вручную через Hilt (Configuration.Provider) -->
         <provider
             android:name="androidx.startup.InitializationProvider"
@@ -54,5 +69,42 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!--
+            FileProvider — чтобы отдавать файл отчёта в WhatsApp / Telegram / почту.
+            Без него Android 7+ падает с FileUriExposedException.
+            Разрешена только папка cache/reports (см. res/xml/file_paths.xml).
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+        <!--
+            Приём пуш-уведомлений Firebase.
+            Служба объявлена всегда, но система вызывает её только когда
+            Firebase настроен (есть google-services.json). Без конфигурации
+            она не мешает: приложение работает как обычно.
+        -->
+        <service
+            android:name=".core.push.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Иконка и канал уведомлений по умолчанию -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="dorukhona_ops" />
+
     </application>
 </manifest>

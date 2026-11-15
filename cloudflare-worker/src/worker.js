@@ -309,6 +309,67 @@ async function applyOperation(supabaseUrl, serviceKey, deviceId, op) {
     return;
   }
 
+  if (op.type === "sale_return") {
+    // Возврат покупателя: шапка → позиции → обратные движения склада.
+    // Без последнего шага остаток в облаке не вырастет, хотя локально вырос.
+    const returnId = p.return_id || op.client_uuid;
+    const items = Array.isArray(p.items) ? p.items : [];
+    if (!returnId) throw new Error("sale_return_without_id");
+
+    const headResp = await fetch(`${supabaseUrl}/rest/v1/sale_returns`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: returnId,
+        client_uuid: returnId,
+        sale_id: p.sale_id || null,
+        pharmacy_id: p.pharmacy_id,
+        cashier_id: p.cashier_id,
+        shift_id: p.shift_id || null,
+        total_amount: p.total_amount || "0",
+        payment_method: p.payment_method || "cash",
+        reason: p.reason || null,
+        occurred_at: p.occurred_at || op.occurred_at,
+      }),
+    });
+    if (!headResp.ok) {
+      const txt = await headResp.text();
+      throw new Error(`return_insert_failed: ${txt.slice(0, 140)}`);
+    }
+
+    if (items.length > 0) {
+      await fetch(`${supabaseUrl}/rest/v1/sale_return_items`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          items.map((it) => ({
+            return_id: returnId,
+            pharmacy_id: p.pharmacy_id,
+            medicine_id: it.medicine_id,
+            quantity: it.quantity,
+            price_at_sale: it.price_at_sale || "0",
+          }))
+        ),
+      });
+
+      await fetch(`${supabaseUrl}/rest/v1/stock_movements`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          items.map((it) => ({
+            pharmacy_id: p.pharmacy_id,
+            medicine_id: it.medicine_id,
+            movement_type: "return",
+            quantity_delta: it.quantity,
+            reference_id: returnId,
+            occurred_at: p.occurred_at || op.occurred_at,
+          }))
+        ),
+      });
+    }
+    return;
+  }
+
   if (op.type === "stock_receipt" || op.type === "write_off" || op.type === "stocktake") {
     const movType = op.type === "stock_receipt" ? "receipt" : op.type;
     await fetch(`${supabaseUrl}/rest/v1/stock_movements`, {

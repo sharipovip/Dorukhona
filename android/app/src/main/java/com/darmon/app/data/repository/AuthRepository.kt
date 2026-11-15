@@ -22,6 +22,7 @@ import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.sync.SyncScheduler
+import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.sync.SyncSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -30,6 +31,8 @@ import kotlinx.serialization.json.put
 import timber.log.Timber
 import java.security.MessageDigest
 import java.util.UUID
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,6 +55,7 @@ class AuthRepository @Inject constructor(
     private val supabaseApi: SupabaseCloudApi,
     private val syncSettings: SyncSettings,
     private val syncScheduler: SyncScheduler,
+    @ApplicationContext private val appContext: Context,
 ) {
 
     val sessionFlow: Flow<SessionInfo> = combine(
@@ -65,6 +69,29 @@ class AuthRepository @Inject constructor(
             ?: allPharmacies.firstOrNull { it.id == activeStaff?.pharmacyId }
             ?: allPharmacies.firstOrNull()
         SessionInfo(
+            staff = activeStaff,
+            pharmacy = activePharmacy,
+            pharmacies = allPharmacies,
+        )
+    }
+
+    /**
+     * Текущая сессия одним запросом — для мест, где нужна не подписка на
+     * изменения, а разовое значение (например, оформление возврата).
+     *
+     * Возвращает null, если не выбран ни сотрудник, ни аптека.
+     */
+    suspend fun currentSession(): SessionInfo? {
+        val staffId = syncSettings.staffIdValue()
+        val pharmacyId = syncSettings.pharmacyIdValue()
+        val allStaff = staffDao.getAll()
+        val allPharmacies = pharmacyDao.getAll()
+        val activeStaff = allStaff.firstOrNull { it.id == staffId && it.isActive }
+        val activePharmacy = allPharmacies.firstOrNull { it.id == pharmacyId }
+            ?: allPharmacies.firstOrNull { it.id == activeStaff?.pharmacyId }
+            ?: allPharmacies.firstOrNull()
+        if (activeStaff == null && activePharmacy == null) return null
+        return SessionInfo(
             staff = activeStaff,
             pharmacy = activePharmacy,
             pharmacies = allPharmacies,
@@ -202,19 +229,66 @@ class AuthRepository @Inject constructor(
         var userId = UUID.randomUUID().toString()
         var token: String? = null
 
-        if (supabaseApi.isConfigured) {
-            runCatching {
-                val resp = supabaseApi.signUp(cleanEmail, password, directorName.trim())
-                resp.user?.id?.let { userId = it }
-                token = resp.accessToken
-            }.onFailure {
-                Timber.w(it, "Онлайн-регистрация недоступна — сохраняем локально в очередь синхронизации")
-            }
-        }
-
         val orgId = UUID.randomUUID().toString()
         val pharmacyId = UUID.randomUUID().toString()
         val staffId = UUID.randomUUID().toString()
+
+        // Облако — ПЕРВЫМ. Если оно недоступно, локальную организацию не создаём:
+        // раньше приложение делало её только в SQLite, а в облако не отправляло,
+        // и директор после переустановки терял всё.
+        if (supabaseApi.isConfigured) {
+            val signUp = runCatching {
+                supabaseApi.signUp(cleanEmail, password, directorName.trim())
+            }.getOrElse { e ->
+                Timber.w(e, "Регистрация в Supabase не удалась")
+                throw IllegalStateException(
+                    "Нет связи с сервером — аптеку нельзя зарегистрировать офлайн.\n" +
+                        "Включите интернет и попробуйте снова.\n" +
+                        "Посмотреть приложение без регистрации можно через «Демо-вход».",
+                    e,
+                )
+            }
+
+            signUp.user?.id?.let { userId = it }
+            token = signUp.accessToken
+            val accessToken = token
+
+            if (accessToken.isNullOrBlank()) {
+                // Supabase не выдал токен — обычно потому, что в проекте включено
+                // подтверждение почты. Без токена создать организацию нельзя.
+                throw IllegalStateException(
+                    "Аккаунт создан, но вход не выполнен.\n\n" +
+                        "Скорее всего в Supabase включено подтверждение e-mail:\n" +
+                        "Authentication → Providers → Email → выключите «Confirm email»\n" +
+                        "либо подтвердите письмо и войдите обычным способом.",
+                )
+            }
+
+            // Организация + филиал + профиль директора одной транзакцией на сервере
+            runCatching {
+                supabaseApi.bootstrapOrganization(
+                    accessToken = accessToken,
+                    orgId = orgId,
+                    orgName = pharmacyName.trim().ifBlank { "Дорухона №1" },
+                    pharmacyId = pharmacyId,
+                    pharmacyName = pharmacyName.trim().ifBlank { "Дорухона №1" },
+                    address = pharmacyAddress.trim(),
+                    directorName = directorName.trim(),
+                )
+            }.getOrElse { e ->
+                Timber.e(e, "bootstrap_organization не сработала")
+                val hint = when {
+                    e.message?.contains("404") == true ->
+                        "На сервере нет функции регистрации.\n" +
+                            "Откройте Supabase → SQL Editor и выполните файл " +
+                            "РАСШИРЕНИЕ_РЕГИСТРАЦИИ.sql (это 10 секунд)."
+                    e.message?.contains("401") == true || e.message?.contains("403") == true ->
+                        "Сервер не принял токен. Выйдите и войдите заново."
+                    else -> "Не удалось создать аптеку на сервере: ${e.message}"
+                }
+                throw IllegalStateException(hint, e)
+            }
+        }
 
         val pharmacy = PharmacyEntity(
             id = pharmacyId,
@@ -237,27 +311,11 @@ class AuthRepository @Inject constructor(
             createdAt = now,
         )
 
+        // Локальный кэш. В облако уже ушло выше — очередь register_org больше
+        // не нужна: она всё равно не обрабатывалась и просто копилась в базе.
         appDatabase.withTransaction {
             pharmacyDao.upsert(pharmacy)
             staffDao.upsert(director)
-            syncQueueDao.enqueue(
-                SyncQueueEntity(
-                    clientUuid = UUID.randomUUID().toString(),
-                    type = "register_org",
-                    payloadJson = buildJsonObject {
-                        put("org_id", orgId)
-                        put("org_name", pharmacy.name)
-                        put("pharmacy_id", pharmacyId)
-                        put("pharmacy_name", pharmacy.name)
-                        put("address", pharmacy.address ?: "")
-                        put("director_name", director.fullName)
-                        put("email", cleanEmail)
-                    }.toString(),
-                    createdAt = now,
-                    occurredAt = now,
-                    status = SyncStatus.PENDING,
-                )
-            )
         }
 
         if (seedSampleStock) {
@@ -452,6 +510,9 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun signOut() {
+        // Сначала отписываемся: иначе на телефон бывшего сотрудника
+        // продолжат приходить уведомления аптеки, где он больше не работает.
+        PushTokens.unsubscribeFromAll(syncSettings.pharmacyIdValue())
         syncSettings.clearSession()
     }
 
@@ -477,6 +538,10 @@ class AuthRepository @Inject constructor(
         syncSettings.setStaff(staff.id)
         syncSettings.setPharmacy(pharmacyId)
         syncSettings.setAccessToken(token)
+
+        // Телефон подписывается на уведомления этой аптеки.
+        // Если Firebase не настроен — PushTokens просто ничего не делает.
+        PushTokens.subscribeTo(appContext, pharmacyId)
     }
 
     /**

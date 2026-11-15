@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.PharmacyDao
+import com.darmon.app.data.local.dao.ReturnsDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.dao.SyncQueueDao
@@ -17,6 +18,8 @@ import com.darmon.app.data.local.entity.SaleEntity
 import com.darmon.app.data.local.entity.SaleItemEntity
 import com.darmon.app.data.local.entity.ShiftEntity
 import com.darmon.app.data.local.entity.StaffEntity
+import com.darmon.app.data.local.entity.SaleReturnEntity
+import com.darmon.app.data.local.entity.SaleReturnItemEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
 
 /**
@@ -34,8 +37,10 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         StaffEntity::class,
         ShiftEntity::class,
         LowStockAlertEntity::class,
+        SaleReturnEntity::class,
+        SaleReturnItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,6 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun salesDao(): SalesDao
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun staffDao(): StaffDao
+    abstract fun returnsDao(): ReturnsDao
 
     companion object {
         const val NAME = "app.db"
@@ -69,6 +75,55 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `staff` ADD COLUMN `password_hash` TEXT")
                 db.execSQL("ALTER TABLE `staff` ADD COLUMN `created_at` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_staff_email` ON `staff` (`email`)")
+            }
+        }
+        /**
+         * Миграция 2 → 3: возвраты покупателей.
+         *
+         * Важно: старые данные НЕ удаляются. Неотправленные чеки из очереди
+         * синхронизации и локальная история остаются на месте — обновление APK
+         * не должно ничего терять.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sale_returns` (
+                        `id` TEXT NOT NULL,
+                        `sale_id` TEXT,
+                        `pharmacy_id` TEXT NOT NULL,
+                        `cashier_id` TEXT NOT NULL,
+                        `shift_id` TEXT,
+                        `total_minor` INTEGER NOT NULL DEFAULT 0,
+                        `payment_method` TEXT NOT NULL DEFAULT 'cash',
+                        `reason` TEXT,
+                        `device_uuid` TEXT,
+                        `occurred_at` INTEGER NOT NULL DEFAULT 0,
+                        `sync_status` TEXT NOT NULL DEFAULT 'PENDING',
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_returns_sale_id` ON `sale_returns` (`sale_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_returns_pharmacy_id_occurred_at` ON `sale_returns` (`pharmacy_id`, `occurred_at`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_returns_sync_status` ON `sale_returns` (`sync_status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sale_return_items` (
+                        `id` TEXT NOT NULL,
+                        `return_id` TEXT NOT NULL,
+                        `medicine_id` TEXT NOT NULL,
+                        `medicine_name_tg` TEXT NOT NULL,
+                        `quantity_milli` INTEGER NOT NULL,
+                        `price_minor` INTEGER NOT NULL,
+                        `total_minor` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_return_items_return_id` ON `sale_return_items` (`return_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_return_items_medicine_id` ON `sale_return_items` (`medicine_id`)")
             }
         }
     }

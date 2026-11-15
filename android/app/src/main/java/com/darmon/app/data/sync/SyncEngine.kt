@@ -256,7 +256,45 @@ class SyncEngine @Inject constructor(
                         }
                         supabaseApi.postRow(token, "stock_movements", body)
                     }
-                    else -> Unit
+                    "sale_return" -> {
+                        // Возврат покупателя. Пишем шапку, затем позиции.
+                        //
+                        // ВАЖНО: если тип операции неизвестен, SyncEngine раньше
+                        // помечал её как успешную (else -> Unit) и выбрасывал —
+                        // данные молча терялись. Теперь неизвестный тип считается
+                        // ОШИБКОЙ и повторяется, а не пропадает.
+                        val returnId = payload["return_id"]?.jsonPrimitive?.content
+                            ?: error("sale_return без return_id")
+                        val head = buildJsonObject {
+                            put("id", returnId)
+                            put("client_uuid", returnId)
+                            payload["sale_id"]?.let { put("sale_id", it.jsonPrimitive.content) }
+                            payload["pharmacy_id"]?.let { put("pharmacy_id", it.jsonPrimitive.content) }
+                            payload["cashier_id"]?.let { put("cashier_id", it.jsonPrimitive.content) }
+                            payload["shift_id"]?.let { put("shift_id", it.jsonPrimitive.content) }
+                            payload["total_amount"]?.let { put("total_amount", it.jsonPrimitive.content) }
+                            payload["payment_method"]?.let { put("payment_method", it.jsonPrimitive.content) }
+                            payload["reason"]?.let { put("reason", it.jsonPrimitive.content) }
+                            payload["occurred_at"]?.let { put("occurred_at", it.jsonPrimitive.content) }
+                        }
+                        supabaseApi.postRow(token, "sale_returns", head)
+
+                        payload["items"]?.jsonArray?.forEach { element ->
+                            val item = element.jsonObject
+                            val row = buildJsonObject {
+                                put("return_id", returnId)
+                                payload["pharmacy_id"]?.let { put("pharmacy_id", it.jsonPrimitive.content) }
+                                item["medicine_id"]?.let { put("medicine_id", it.jsonPrimitive.content) }
+                                item["quantity"]?.let { put("quantity", it.jsonPrimitive.content) }
+                                item["price_at_sale"]?.let { put("price_at_sale", it.jsonPrimitive.content) }
+                            }
+                            supabaseApi.postRow(token, "sale_return_items", row)
+                        }
+                    }
+                    // Неизвестный тип — это ОШИБКА, а не "успешно".
+                    // Раньше здесь стояло else -> Unit, из-за чего операции
+                    // (например, register_org) тихо пропадали.
+                    else -> error("Неизвестный тип операции синхронизации: ${item.type}")
                 }
             }.isSuccess
 

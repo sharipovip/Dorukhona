@@ -26,4 +26,14 @@ object PermissionMatrix {
 
     fun canManageStaffAndBranches(role: String?): Boolean =
         role == DIRECTOR
+
+    /**
+     * Оформлять возврат покупателя.
+     *
+     * Кассиру доступно — иначе он не закроет смену честно (сейчас единственный
+     * обходной путь — фиктивная продажа). Директору и заведующему тоже.
+     * Фармацевту — да: он стоит у окна и принимает возврат.
+     */
+    fun canReturnGoods(role: String?): Boolean =
+        role in allRoles
 }

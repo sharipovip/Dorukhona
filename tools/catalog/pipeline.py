@@ -107,8 +107,84 @@ def read_csv_rows(path: Path) -> list[dict[str, str]]:
         return [{clean_header(k): (v or "").strip() for k, v in row.items() if k} for row in reader]
 
 
+# Русские и таджикские заголовки, которые встречаются в реальных выгрузках
+# Минздрава РТ, ГРЛС и аптечных Excel-файлов. Ключ — как называется колонка
+# в файле, значение — как её ждёт пайплайн.
+HEADER_ALIASES: dict[str, str] = {
+    # --- название
+    "наименование": "name_ru",
+    "наименование_лс": "name_ru",
+    "торговое_наименование": "name_ru",
+    "название": "name_ru",
+    "препарат": "name_ru",
+    "номи_дорусоз": "name_tg",
+    "номи_тоҷикӣ": "name_tg",
+    "номи_точики": "name_tg",
+    "name": "name_ru",
+    # --- действующее вещество
+    "мнн": "active_ingredient_ru",
+    "мнн_рус": "active_ingredient_ru",
+    "действующее_вещество": "active_ingredient_ru",
+    "международное_непатентованное_наименование": "active_ingredient_ru",
+    "активное_вещество": "active_ingredient_ru",
+    "моддаи_фаъол": "active_ingredient_tg",
+    # --- дозировка / форма
+    "дозировка": "dosage",
+    "доза": "dosage",
+    "концентрация": "dosage",
+    "форма_выпуска": "dosage_form_ru",
+    "лекарственная_форма": "dosage_form_ru",
+    "формаи_барориш": "dosage_form_tg",
+    # --- производитель / страна
+    "производитель": "manufacturer",
+    "изготовитель": "manufacturer",
+    "страна": "country",
+    "страна_происхождения": "country",
+    # --- идентификаторы
+    "штрихкод": "barcode",
+    "штрих_код": "barcode",
+    "barcode_ean13": "barcode",
+    "регистрационный_номер": "registry_number",
+    "номер_регистрационного_удостоверения": "registry_number",
+    "ру": "registry_number",
+    "рu": "registry_number",
+    "код_атх": "atc_code",
+    "атх": "atc_code",
+    "atc": "atc_code",
+    # --- прочее
+    "единица_измерения": "unit",
+    "ед_изм": "unit",
+    "единица": "unit",
+    "рецептурный": "is_prescription",
+    "по_рецепту": "is_prescription",
+    "ө_рецепт": "is_prescription",
+}
+
+
 def clean_header(h: str) -> str:
-    return re.sub(r"\s+", "_", (h or "").strip().lower())
+    """
+    Приводит заголовок колонки к имени поля пайплайна.
+
+    Реальные выгрузки приходят с русскими и таджикскими заголовками:
+    «Наименование», «МНН», «Штрихкод». Без перевода колонок пайплайн
+    молча читает 0 строк — и каталог получается пустым без единой ошибки.
+    """
+    key = re.sub(r"\s+", "_", (h or "").strip().lower())
+    key = key.replace("ё", "е").replace("ҳ", "х").replace("ӣ", "и").replace("ӯ", "у").replace("ҷ", "ч")
+    key = re.sub(r"[^0-9a-zа-я_]", "", key)
+    return HEADER_ALIASES.get(key, key)
+
+
+def describe_headers(path: Path) -> list[str]:
+    """Заголовки файла как они есть — нужны для понятной ошибки."""
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as fh:
+            sample = fh.read(4096)
+            fh.seek(0)
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+            return [clean_header(h) for h in (csv.DictReader(fh, dialect=dialect).fieldnames or [])]
+    except Exception:
+        return []
 
 
 # ============================================================================
@@ -450,6 +526,18 @@ def cmd_build(args: argparse.Namespace) -> int:
     if tj.exists():
         got = load_tj_moh(tj)
         print(f"[tj_moh]   загружено записей: {len(got)}")
+        if not got:
+            # Файл есть, но из него не прочиталось ни строки.
+            # Раньше это проходило молча и получался пустой каталог.
+            headers = describe_headers(tj)
+            print(
+                "[FAIL] файл реестра есть, но ни одна строка не подошла.\n"
+                f"       прочитанные колонки: {', '.join(headers) or '(не удалось прочитать)'}\n"
+                "       нужны колонки хотя бы с названием: name_tg / name_ru,\n"
+                "       или русские: Наименование, Препарат, Торговое наименование.",
+                file=sys.stderr,
+            )
+            return 3
         records += got
     else:
         print(f"[warn] нет файла реестра: {tj}", file=sys.stderr)
@@ -476,6 +564,14 @@ def cmd_build(args: argparse.Namespace) -> int:
                 "term_tg": r.get("term_tg", ""),
             })
         print(f"[словарь]  терминов: {len(terms)}")
+
+    if not records:
+        print(
+            "[FAIL] не загружено ни одного препарата — собирать нечего.\n"
+            "       Положите файл реестра в tools/catalog/data/incoming/tj_moh.csv",
+            file=sys.stderr,
+        )
+        return 3
 
     merged = merge_records(records)
     filled, unverified = apply_dictionary(merged, terms)
@@ -857,7 +953,10 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     t0 = time.time()
     rc = args.func(args)
-    print(f"[done] {args.cmd} за {time.time() - t0:.1f} с")
+    if rc == 0:
+        print(f"[done] {args.cmd} за {time.time() - t0:.1f} с")
+    else:
+        print(f"[FAIL] {args.cmd} завершился с кодом {rc}", file=sys.stderr)
     return rc
 
 

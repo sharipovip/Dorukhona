@@ -15,6 +15,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -179,6 +181,42 @@ class SupabaseCloudApi @Inject constructor(
             }
             parameter("order", "server_updated_at.asc")
             parameter("limit", "500")
+        }.body()
+    }
+
+    /**
+     * Первичная регистрация аптеки: организация + филиал + профиль директора.
+     *
+     * Вызывает SQL-функцию public.bootstrap_organization (миграция 0006).
+     * Функция выполняется на сервере с SECURITY DEFINER, поэтому обходит RLS —
+     * иначе клиент не имеет права создать организацию (и это правильно:
+     * иначе любой залогиненный мог бы плодить их пачками).
+     *
+     * Повторный вызов безопасен: если профиль уже есть, вернётся
+     * created = false и существующие идентификаторы.
+     */
+    suspend fun bootstrapOrganization(
+        accessToken: String,
+        orgId: String,
+        orgName: String,
+        pharmacyId: String,
+        pharmacyName: String,
+        address: String?,
+        directorName: String?,
+    ): JsonObject {
+        val body = buildJsonObject {
+            put("p_org_id", orgId)
+            put("p_org_name", orgName)
+            put("p_pharmacy_id", pharmacyId)
+            put("p_pharmacy_name", pharmacyName)
+            put("p_address", address ?: "")
+            put("p_director_name", directorName ?: "")
+        }
+        return client.post("$url/rest/v1/rpc/bootstrap_organization") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(body)
         }.body()
     }
 

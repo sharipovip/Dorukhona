@@ -145,4 +145,15 @@
     <string name="action_save">Нигоҳ доштан</string>
     <string name="action_close">Пӯшидан</string>
     <string name="unit_tjs">сом.</string>
+    <string name="nav_returns">Баргаштҳо</string>
+
+    <!-- Огоҳиномаҳо -->
+    <string name="push_channel_ops">Анбор ва фурӯш</string>
+    <string name="push_channel_ops_desc">Камшавии мол, муҳлати истифода, рӯйдодҳои муҳим</string>
+    <string name="push_enable_title">Огоҳиномаҳоро фаъол кардан мехоҳед?</string>
+    <string name="push_enable_body">Вақте ки мол кам мешавад ё муҳлати истифода мегузарад, ба шумо хабар медиҳем. Бе таблиғ ва паёмҳои изофагӣ.</string>
+    <string name="push_enable_yes">Фаъол кардан</string>
+    <string name="push_enable_later">Ҳоло не</string>
+    <string name="push_low_stock_title">Мол кам шуд</string>
+    <string name="push_expiry_title">Муҳлати истифода мегузарад</string>
 </resources>

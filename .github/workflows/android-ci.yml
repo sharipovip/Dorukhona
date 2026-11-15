@@ -203,6 +203,30 @@ jobs:
             echo "KEY_ALIAS=$FOUND_ALIAS"
           } >> "$GITHUB_ENV"
 
+      - name: google-services.json (если задан секрет)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          # Файл Firebase нужен только для пуш-уведомлений.
+          # Он НИКОГДА не лежит в репозитории: храним его целиком в секрете
+          # GOOGLE_SERVICES_JSON (Settings → Secrets → Actions).
+          #
+          # Если секрет не задан — шаг просто предупреждает и идёт дальше:
+          # сборка без пушей должна оставаться рабочей.
+          TARGET=app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > "$TARGET"
+            if python3 -c "import json,sys; json.load(open('$TARGET'))" 2>/dev/null; then
+              echo "✅ google-services.json записан ($(wc -c < "$TARGET") байт) — пуши включены"
+            else
+              echo "::error::Секрет GOOGLE_SERVICES_JSON не является корректным JSON"
+              rm -f "$TARGET"
+              exit 1
+            fi
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON не задан — собираем без пуш-уведомлений"
+          fi
+
       - name: local.properties из секретов
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

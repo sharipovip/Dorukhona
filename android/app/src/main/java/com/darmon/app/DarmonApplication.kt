@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.darmon.app.core.CrashGuard
+import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.local.CatalogUpdater
 import com.darmon.app.data.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,11 @@ class DarmonApplication : Application(), Configuration.Provider {
 
         initCrashReporting()
         createNotificationChannels()
+
+        // Пуш-уведомления включаются только если Firebase настроен
+        // (в проекте есть google-services.json). Иначе — тихо пропускаем:
+        // отсутствие файла не должно мешать работе кассы.
+        PushTokens.initialize(this)
 
         // Фоновая синхронизация НЕ должна ронять старт: WorkManager может быть
         // недоступен (например, отключён оптимизатором батареи на Xiaomi/Huawei),
