@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ТАДЖИКСКИЙ — ОСНОВНОЙ ЯЗЫК -->
+<resources>
+    <string name="app_name">Дорухона</string>
+
+    <!-- Воридшавӣ -->
+    <string name="login_title">Воридшавӣ ба Дорухона</string>
+    <string name="login_subtitle">Ҳисоби корбарро директори дорухона медиҳад</string>
+    <string name="field_email">Почтаи электронӣ</string>
+    <string name="field_password">Рамз</string>
+    <string name="action_login">Даромадан</string>
+    <string name="action_forgot_password">Рамзро фаромӯш кардед?</string>
+    <string name="reset_hint">Истиноди барқарорсозӣ ба почтаи шумо фиристода мешавад.</string>
+    <string name="error_email_required">Почтаи электрониро ворид кунед</string>
+    <string name="error_password_short">Рамз на камтар аз 8 аломат бошад</string>
+
+    <!-- Хазина -->
+    <string name="pos_title">Хазина</string>
+    <string name="pos_search_hint">Ҷустуҷӯи дору ё рамзи штрихӣ</string>
+    <string name="pos_scan">Рамзи штрихиро скан кардан</string>
+    <string name="pos_cart_empty">Чек холӣ аст</string>
+    <string name="pos_total">Ҳамагӣ</string>
+    <string name="pos_pay_cash">Нақд</string>
+    <string name="pos_pay_card">Корт</string>
+    <string name="pos_action_pay">Пардохт кардан</string>
+    <string name="pos_out_of_stock">Дар анбор нест</string>
+    <string name="pos_analogs_title">Аналогҳо дар анбор мавҷуданд</string>
+    <string name="pos_analog_same_dosage">Ҳамон воя</string>
+    <string name="pos_quantity">Миқдор</string>
+
+    <!-- Анбор -->
+    <string name="inventory_title">Анбор</string>
+    <string name="inventory_low_stock">Камӣ</string>
+    <string name="inventory_expiring">Мӯҳлати истифода мебарояд</string>
+    <string name="inventory_stock_left">Боқимонда: %1$s</string>
+    <string name="inventory_receive">Қабули мол</string>
+    <string name="inventory_write_off">Ҳисоббарорӣ</string>
+    <string name="inventory_stocktake">Тафтиш</string>
+    <string name="inventory_purchase_list">Рӯйхати харид</string>
+
+    <!-- Директор -->
+    <string name="director_title">Директор</string>
+    <string name="director_revenue_today">Даромади имрӯз</string>
+    <string name="director_staff">Кормандон</string>
+    <string name="director_reports">Ҳисоботҳо</string>
+    <string name="director_pharmacies">Филиалҳо</string>
+
+    <!-- Ҳамоҳангсозӣ -->
+    <string name="sync_pending">Амалиётҳои фиристоданашуда: %1$d</string>
+    <string name="sync_in_progress">Ҳамоҳангсозӣ…</string>
+    <string name="sync_ok">Ҳамаи маълумот ҳамоҳанг шудааст</string>
+    <string name="sync_offline">Интернет нест — кор идома дорад</string>
+    <string name="sync_now">Ҳозир ҳамоҳанг кардан</string>
+
+    <!-- Умумӣ -->
+    <string name="action_back">Бозгашт</string>
+    <string name="action_cancel">Бекор кардан</string>
+    <string name="action_save">Нигоҳ доштан</string>
+    <string name="unit_tjs">сомонӣ</string>
+
+    <!-- Хазина: амалҳо -->
+    <string name="pos_add">Илова</string>
+    <string name="pos_remove">Нест кардан</string>
+    <string name="pos_clear_cart">Чекро тоза кардан</string>
+    <string name="pos_no_results">Ҳеҷ чиз ёфт нашуд</string>
+    <string name="pos_search_min">Ҳадди ақал 2 ҳарф ворид кунед</string>
+    <string name="pos_selected">Интихоб шудааст</string>
+    <string name="pos_stock">Дар анбор: %1$s</string>
+    <string name="pos_low_stock">Кам монд</string>
+    <string name="pos_items_count">%1$d номгӯй</string>
+    <string name="pos_paid_ok">Чек сабт шуд: %1$s сомонӣ</string>
+    <string name="pos_pay_error">Хатогӣ: %1$s</string>
+    <string name="pos_barcode_not_found">Ин дору дар каталог нест</string>
+    <string name="pos_scanner_hint">Рамзи штрихиро ба дохили чорчӯба нишон диҳед</string>
+    <string name="pos_camera_permission">Барои сканкунӣ иҷозати камера лозим аст</string>
+    <string name="pos_needs_setup">Филиал интихоб нашудааст</string>
+</resources>

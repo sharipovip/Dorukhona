@@ -1,0 +1,187 @@
+package com.darmon.app.data.local
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.darmon.app.data.local.dao.CatalogDao
+import com.darmon.app.data.local.entity.CatalogMetaEntity
+import com.darmon.app.data.local.entity.MedicineEntity
+import com.darmon.app.data.local.model.DeltaOperation
+import com.darmon.app.data.local.model.MedicineJson
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.json.Json
+import timber.log.Timber
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Загрузка каталога: полный снапшот при первом входе, дальше — только дельты.
+ *
+ * Гарантии:
+ *  * проверка sha256 ПЕРЕД применением (битый файл не испортит каталог);
+ *  * всё применяется одной транзакцией: либо новая версия целиком, либо старая;
+ *  * DTO с неизвестными полями не падает (ignoreUnknownKeys = true),
+ *    поэтому старый APK переживёт добавление новых колонок на сервере.
+ */
+@Singleton
+class CatalogUpdater @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val catalogDatabase: CatalogDatabase,
+    private val catalogDao: CatalogDao,
+    private val json: Json,
+) {
+
+    private val decoder = json.copy()
+
+    suspend fun currentVersion(): String? = catalogDao.meta(CatalogDatabase.META_VERSION)
+
+    /**
+     * Первый запуск без сервера: кладём в базу демо-справочник из APK
+     * (17 препаратов, собранных тем же пайплайном).
+     *
+     * Зачем: человек установил APK — и сразу может потрогать кассу, поиск и аналоги,
+     * не дожидаясь, пока заработает шлюз. Как только появится настоящий каталог,
+     * он заменит демо-версию целиком.
+     */
+    suspend fun seedDemoCatalogIfEmpty(): Boolean {
+        if (catalogDao.count() > 0) return false
+        val bytes = runCatching { context.assets.open(DEMO_ASSET).use { it.readBytes() } }
+            .getOrElse {
+                Timber.w(it, "Демо-каталог в APK не найден")
+                return false
+            }
+        return applySnapshot(bytes.inputStream(), DEMO_VERSION, null)
+            .onFailure { Timber.w(it, "Демо-каталог не загружен") }
+            .isSuccess
+    }
+
+    /** Применить полный снапшот (JSONL.gz). Перезаписывает каталог целиком. */
+    suspend fun applySnapshot(
+        input: InputStream,
+        version: String,
+        expectedSha256: String? = null,
+    ): Result<Int> = runCatching {
+        val bytes = input.readBytes()
+        verify(bytes, expectedSha256)
+
+        var applied = 0
+        catalogDatabase.withTransaction {
+            catalogDao.clearMedicines()
+            val buffer = ArrayList<MedicineEntity>(500)
+            readLines(bytes) { line ->
+                // В снапшоте каждая строка — сам препарат (без обёртки op/data).
+                buffer.add(decoder.decodeFromString<MedicineJson>(line).toEntity())
+                if (buffer.size >= 500) {
+                    catalogDao.upsertMedicines(buffer.toList())
+                    applied += buffer.size
+                    buffer.clear()
+                }
+            }
+            if (buffer.isNotEmpty()) {
+                catalogDao.upsertMedicines(buffer)
+                applied += buffer.size
+            }
+            writeMeta(version, expectedSha256)
+        }
+        Timber.i("Каталог: снапшот %s применён, позиций %d", version, applied)
+        applied
+    }
+
+    /** Применить недельную дельту (JSONL.gz с операциями upsert/delete). */
+    suspend fun applyDelta(
+        input: InputStream,
+        version: String,
+        expectedSha256: String? = null,
+    ): Result<Int> = runCatching {
+        val bytes = input.readBytes()
+        verify(bytes, expectedSha256)
+
+        var changed = 0
+        catalogDatabase.withTransaction {
+            val upserts = ArrayList<MedicineEntity>(200)
+            val deletes = ArrayList<String>(50)
+
+            readLines(bytes) { line ->
+                val op = decoder.decodeFromString<DeltaOperation>(line)
+                when (op.op) {
+                    "delete" -> deletes.add(op.id)
+                    else -> op.data?.let { upserts.add(it.toEntity()) }
+                }
+                if (upserts.size >= 200) {
+                    catalogDao.upsertMedicines(upserts.toList()); changed += upserts.size; upserts.clear()
+                }
+                if (deletes.size >= 50) {
+                    catalogDao.deleteMedicines(deletes.toList()); changed += deletes.size; deletes.clear()
+                }
+            }
+            if (upserts.isNotEmpty()) { catalogDao.upsertMedicines(upserts); changed += upserts.size }
+            if (deletes.isNotEmpty()) { catalogDao.deleteMedicines(deletes); changed += deletes.size }
+
+            writeMeta(version, expectedSha256)
+        }
+        Timber.i("Каталог: дельта к %s применена, изменений %d", version, changed)
+        changed
+    }
+
+    /** Нужен ли полный снапшот вместо дельты. */
+    fun requiresFullSnapshot(currentVersion: String?, manifestDeltaFrom: String?): Boolean =
+        currentVersion == null || manifestDeltaFrom == null || currentVersion != manifestDeltaFrom
+
+    // ------------------------------------------------------------------ utils
+    private suspend fun writeMeta(version: String, sha256: String?) {
+        catalogDao.putMeta(CatalogMetaEntity(CatalogDatabase.META_VERSION, version))
+        catalogDao.putMeta(
+            CatalogMetaEntity(CatalogDatabase.META_BUILT_AT, System.currentTimeMillis().toString())
+        )
+        if (sha256 != null) {
+            catalogDao.putMeta(CatalogMetaEntity(CatalogDatabase.META_CHECKSUM, sha256))
+        }
+    }
+
+    private fun verify(bytes: ByteArray, expected: String?) {
+        if (expected.isNullOrBlank()) return
+        val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        check(actual.equals(expected, ignoreCase = true)) {
+            "Контрольная сумма каталога не совпала: ожидалось $expected, получено $actual"
+        }
+    }
+
+    private inline fun readLines(bytes: ByteArray, onLine: (String) -> Unit) {
+        GZIPInputStream(bytes.inputStream()).bufferedReader(Charsets.UTF_8).useLines { seq ->
+            seq.forEach { line -> if (line.isNotBlank()) onLine(line) }
+        }
+    }
+
+    private companion object {
+        const val DEMO_ASSET = "catalog-demo.jsonl.gz"
+        const val DEMO_VERSION = "demo"
+    }
+}
+
+private fun MedicineJson.toEntity() = MedicineEntity(
+    id = id,
+    externalKey = externalKey,
+    nameTg = nameTg,
+    nameRu = nameRu,
+    nameEn = nameEn,
+    searchName = searchName,
+    activeIngredientTg = activeIngredientTg,
+    activeIngredientRu = activeIngredientRu,
+    dosage = dosage,
+    dosageFormTg = dosageFormTg,
+    dosageFormRu = dosageFormRu,
+    descriptionTg = descriptionTg,
+    descriptionRu = descriptionRu,
+    manufacturer = manufacturer,
+    country = country,
+    barcode = barcode,
+    registryNumber = registryNumber,
+    analogGroupId = analogGroupId,
+    unit = unit,
+    isPrescription = isPrescription,
+    isVerified = isVerified,
+    imageUrl = imageUrl,
+)

@@ -1,0 +1,22 @@
+# Секреты — никогда в git
+.env
+local.properties
+*.jks
+*.keystore
+google-services.json
+*-service-account*.json
+.netrc
+
+# Сборка
+build/
+.gradle/
+artifacts/
+captures/
+.idea/
+*.iml
+
+# Мок-состояние
+tools/mock-worker/.state.json
+
+# Служебные файлы Gradle
+.android/

@@ -1,0 +1,17 @@
+# Секреты: только локально, никогда в git
+local.properties
+*.jks
+*.keystore
+google-services.json
+.env
+
+# Сборка
+build/
+.gradle/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.iml
+.idea/
+.android/

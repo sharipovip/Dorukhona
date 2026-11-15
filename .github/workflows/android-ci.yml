@@ -1,0 +1,138 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    paths:
+      - "android/**"
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Сборка и тесты
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (кэш; сама сборка — через ./gradlew из репозитория)
+        uses: gradle/actions/setup-gradle@v4
+
+      # local.properties генерируется из секретов — в репозитории его нет.
+      # В CI годится и пустой: приложение уйдёт в offline/demo-режим.
+      - name: local.properties для сборки
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          cat > local.properties <<EOF
+          sdk.dir=$ANDROID_SDK_ROOT
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          API_KEY=${API_KEY:-${SUPABASE_ANON_KEY:-}}
+          EOF
+          echo "local.properties создан:"
+          sed 's/=.*/=<задано>/' local.properties
+
+      - name: Кэш Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Скомпилировать и прогнать юнит-тесты
+        run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
+
+      - name: Собрать debug APK (его ставим на телефон)
+        run: ./gradlew --no-daemon assembleDebug --stacktrace
+
+      - name: Собрать release AAB (только подпись из секретов)
+        if: github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::keystore не задан — release AAB пропущен"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          ./gradlew --no-daemon bundleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Положить APK в артефакты (скачивается кнопкой в браузере)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dorukhona-apk
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          retention-days: 30
+          if-no-files-found: warn
+
+  lint:
+    name: Lint и форматирование
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (кэш)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: local.properties
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Android Lint
+        run: ./gradlew --no-daemon lintDebug
+
+      - name: Отчёт Lint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: android/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore

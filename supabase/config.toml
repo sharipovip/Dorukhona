@@ -1,0 +1,40 @@
+# Минимальная конфигурация Supabase CLI для проекта Дорухона.
+# `supabase link --project-ref nfvduzoouqbgnzqqaupz` подтянет остальное.
+project_id = "dorukhona-prod"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "https://dorukhona.tj"
+additional_redirect_urls = [
+  "com.darmon.app://auth/reset",
+  "com.darmon.app://auth/confirm"
+]
+jwt_expiry = 3600
+enable_signup = false          # учётки создаёт директор, самозаписи нет
+enable_confirmations = false   # перед релизом включить: true
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+
+[storage]
+enabled = true
+file_size_limit = "100MiB"
+
+[edge_runtime]
+enabled = true

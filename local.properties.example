@@ -1,0 +1,31 @@
+# =====================================================================
+#  Шаблон. Скопируй в local.properties (он в .gitignore) и заполни.
+#  Эти значения попадают в BuildConfig при сборке.
+# =====================================================================
+
+sdk.dir=/Users/you/Library/Android/sdk
+
+# ---------- ТОЛЬКО ЭТИ ЗНАЧЕНИЯ ПОПАДАЮТ В APK ----------
+
+# Supabase -> Settings -> API Keys.
+# Новый формат: sb_publishable_... (legacy anon-JWT отключат в начале 2027)
+SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+SUPABASE_PROJECT_REF=xxxxxxxxxxxxxxxxxxxx
+
+# Шлюз (Cloudflare Worker) или локальный мок: http://10.0.2.2:8787
+API_BASE_URL=http://10.0.2.2:8787
+
+# Sentry
+SENTRY_DSN=
+
+# Опционально
+MAPS_API_KEY=
+CLOUDFLARE_ACCOUNT_ID=
+
+# ---------- ЧЕГО ЗДЕСЬ БЫТЬ НЕ ДОЛЖНО ----------
+# sb_secret_... / service_role    <-- полный доступ к данным всех аптек
+# SUPABASE_DB_PASSWORD            <-- прямой доступ к Postgres
+# CLOUDFLARE_API_TOKEN            <-- деплой Worker
+# FCM_SERVICE_ACCOUNT_JSON        <-- отправка пушей от твоего имени
+# google-services.json, *.jks     <-- файлами, не переменными

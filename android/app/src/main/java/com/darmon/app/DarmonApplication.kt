@@ -1,0 +1,105 @@
+package com.darmon.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.util.Log
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import com.darmon.app.data.local.CatalogUpdater
+import com.darmon.app.data.sync.SyncScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import dagger.hilt.android.HiltAndroidApp
+import io.sentry.android.core.SentryAndroid
+import timber.log.Timber
+import javax.inject.Inject
+
+@HiltAndroidApp
+class DarmonApplication : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
+    @Inject
+    lateinit var catalogUpdater: CatalogUpdater
+
+    /** Короткие фоновые задачи при старте — переживают уничтожение Activity. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.DEBUG else Log.INFO)
+            .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
+        initCrashReporting()
+        createNotificationChannels()
+
+        // Расписание фоновой синхронизации (KEEP: не сбрасывается при каждом запуске)
+        syncScheduler.ensurePeriodic()
+
+        // Первый запуск: загружаем демо-справочник из APK, чтобы касса работала
+        // сразу, даже без интернета. Настоящий каталог потом заменит его целиком.
+        appScope.launch {
+            runCatching { catalogUpdater.seedDemoCatalogIfEmpty() }
+                .onSuccess { if (it) Timber.i("Демо-каталог загружен из APK") }
+                .onFailure { Timber.w(it, "Демо-каталог не загружен") }
+        }
+    }
+
+    /**
+     * Sentry включается только если DSN задан (в local.properties или GitHub Secrets).
+     * В debug-сборках отправка ошибок выключена, чтобы не жечь квоту Free-тарифа.
+     */
+    private fun initCrashReporting() {
+        val dsn = BuildConfig.SENTRY_DSN
+        if (dsn.isBlank()) {
+            Timber.w("SENTRY_DSN не задан — крашлитика отключена")
+            return
+        }
+        SentryAndroid.init(this) { options ->
+            options.dsn = dsn
+            options.environment = if (BuildConfig.DEBUG) "debug" else "production"
+            options.release = "${BuildConfig.APPLICATION_ID}@${BuildConfig.VERSION_NAME}"
+            options.tracesSampleRate = if (BuildConfig.DEBUG) 0.0 else 0.1
+            options.isEnableAutoSessionTracking = true
+            options.isAttachScreenshot = false   // в кассе на экране могут быть данные покупателя
+            options.isSendDefaultPii = false
+        }
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_LOW_STOCK,
+                getString(R.string.inventory_low_stock),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = getString(R.string.inventory_purchase_list) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_SYNC,
+                getString(R.string.sync_in_progress),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+        )
+    }
+
+    companion object {
+        const val CHANNEL_LOW_STOCK = "low_stock"
+        const val CHANNEL_SYNC = "sync"
+    }
+}
