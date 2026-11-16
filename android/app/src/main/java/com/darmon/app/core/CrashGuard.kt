@@ -67,6 +67,29 @@ object CrashGuard {
         Timber.e(throwable, "Необработанное исключение")
     }
 
+    /**
+     * Сохранить отчёт вручную — для ошибок, которые мы перехватили сами
+     * (например, при построении первого экрана). Формат тот же, что у
+     * автоматического перехвата, поэтому экран показа читает его так же.
+     */
+    fun saveManual(context: Context, throwable: Throwable) {
+        runCatching {
+            val sw = StringWriter()
+            PrintWriter(sw).use { pw ->
+                pw.println("Время: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+                pw.println("Версия: ${appVersion(context)}")
+                pw.println("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
+                pw.println("Устройство: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                pw.println("---")
+                throwable.printStackTrace(pw)
+            }
+            val text = sw.toString()
+            File(context.filesDir, FILE_NAME).writeText(text)
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                .edit().putString(KEY_PENDING, text).commit()
+        }
+    }
+
     /** Текст последнего падения, если оно ещё не показано человеку. */
     fun consumePending(context: Context): String? {
         val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)

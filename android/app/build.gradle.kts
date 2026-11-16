@@ -84,11 +84,17 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        // Только реальные архитектуры телефонов. x86/x86_64 нужны лишь
+        // эмулятору — без них APK почти вдвое легче, на устройствах разницы нет.
         applicationId = "com.darmon.app"
         minSdk = 24
         targetSdk = 35
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("tg", "ru")

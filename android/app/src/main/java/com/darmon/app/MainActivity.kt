@@ -17,6 +17,7 @@ import com.darmon.app.core.AppLocale
 import com.darmon.app.core.CrashGuard
 import com.darmon.app.ui.navigation.DarmonNavHost
 import com.darmon.app.ui.screens.CrashReportScreen
+import com.darmon.app.ui.screens.StartupErrorScreen
 import com.darmon.app.ui.theme.DarmonTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -45,7 +46,12 @@ class MainActivity : ComponentActivity() {
         // приводит к тому, что экран не появляется вовсе.
         val pendingCrash = rememberPendingCrash()
 
-        setContent {
+        // ── Защита от «тихого» закрытия ───────────────────────────────────
+        // Если построение экрана упадёт, пользователь увидит текст ошибки,
+        // а не чёрный экран и «Приложение закрыто из-за ошибки».
+        // Такой отчёт можно скопировать и прислать — по нему видна причина.
+        val startupFailure = runCatching {
+            setContent {
             var crashReport by remember { mutableStateOf(pendingCrash) }
             val lang by AppLocale.localeFlow.collectAsState()
             val baseContext = LocalContext.current
@@ -69,6 +75,21 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+            }
+        }.exceptionOrNull()
+
+        if (startupFailure != null) {
+            // Показываем причину вместо падения. Экрана ещё нет — рисуем простой.
+            val text = buildString {
+                append("Приложение не смогло открыться.\n\n")
+                append(startupFailure.toString())
+                append("\n\n")
+                startupFailure.stackTraceToString().take(1500).lines().forEach { append(it).append('\n') }
+            }
+            CrashGuard.saveManual(this, startupFailure)
+            runCatching {
+                setContent { StartupErrorScreen(text) }
             }
         }
     }

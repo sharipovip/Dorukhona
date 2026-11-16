@@ -46,11 +46,20 @@ class CatalogUpdater @Inject constructor(
      */
     suspend fun seedDemoCatalogIfEmpty(): Boolean {
         if (catalogDao.count() > 0) return false
-        val bytes = runCatching { context.assets.open(DEMO_ASSET).use { it.readBytes() } }
-            .getOrElse {
-                Timber.w(it, "Демо-каталог в APK не найден")
-                return false
-            }
+
+        // ВАЖНО: Gradle при упаковке автоматически распаковывает файлы *.gz —
+        // в APK исходный «catalog-demo.jsonl.gz» лежит как «catalog-demo.jsonl».
+        // Поэтому пробуем оба имени: так сборка не сломается, даже если
+        // сжатие когда-нибудь отключат.
+        val bytes = runCatching {
+            val name = DEMO_ASSET_CANDIDATES.firstOrNull { candidate ->
+                runCatching { context.assets.open(candidate).close(); true }.getOrDefault(false)
+            } ?: DEMO_ASSET
+            context.assets.open(name).use { it.readBytes() }
+        }.getOrElse {
+            Timber.w(it, "Демо-каталог в APK не найден")
+            return false
+        }
         return applySnapshot(bytes.inputStream(), DEMO_VERSION, null)
             .onFailure { Timber.w(it, "Демо-каталог не загружен") }
             .isSuccess
@@ -166,6 +175,9 @@ class CatalogUpdater @Inject constructor(
 
     private companion object {
         const val DEMO_ASSET = "catalog-demo.jsonl.gz"
+
+        /** Порядок поиска: сначала как есть, потом распакованный Gradle-ом. */
+        val DEMO_ASSET_CANDIDATES = listOf("catalog-demo.jsonl.gz", "catalog-demo.jsonl")
         const val DEMO_VERSION = "demo"
     }
 }
