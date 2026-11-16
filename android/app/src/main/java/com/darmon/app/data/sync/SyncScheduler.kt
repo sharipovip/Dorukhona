@@ -54,7 +54,11 @@ class SyncScheduler @Inject constructor(@ApplicationContext context: Context) {
         )
     }
 
-    val isSyncing: Flow<Boolean> =
+    // by lazy: раньше WorkManager.getInstance() вызывался прямо при создании
+    // SyncScheduler — то есть внутри внедрения Hilt в Application, ДО CrashGuard
+    // и вне runCatching. Любая ошибка WorkManager тут убивала приложение молча.
+    val isSyncing: Flow<Boolean> by lazy {
         workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.UNIQUE_IMMEDIATE)
             .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED } }
+    }
 }

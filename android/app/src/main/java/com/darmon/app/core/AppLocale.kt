@@ -1,7 +1,9 @@
 package com.darmon.app.core
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.content.res.Resources
 import com.darmon.app.data.local.entity.MedicineEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,25 @@ object AppLocale {
     fun wrap(base: Context): Context {
         val tag = current(base)
         return contextFor(base, tag)
+    }
+
+    /**
+     * Контекст для Compose: ОБЯЗАТЕЛЬНО остаётся ContextWrapper поверх Activity.
+     *
+     * Раньше здесь вызывался base.createConfigurationContext(), который
+     * возвращает «голый» ContextImpl без Activity. hiltViewModel() ищет
+     * Activity, разворачивая цепочку ContextWrapper, не находит её и бросает
+     * IllegalStateException при первой же отрисовке — приложение закрывалось.
+     */
+    fun composeContextFor(base: Context, tag: String): Context {
+        val locale = Locale(tag)
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        val localized: Resources = base.createConfigurationContext(config).resources
+        return object : ContextWrapper(base) {
+            override fun getResources(): Resources = localized
+        }
     }
 
     fun contextFor(base: Context, tag: String): Context {

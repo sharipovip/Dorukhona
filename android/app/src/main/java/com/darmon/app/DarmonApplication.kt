@@ -1,6 +1,7 @@
 package com.darmon.app
 
 import android.app.Application
+import android.content.Context
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -26,11 +27,13 @@ class DarmonApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    // dagger.Lazy: объекты создаются при первом обращении внутри runCatching,
+    // а не во время внедрения Hilt (где любая ошибка убивает процесс молча).
     @Inject
-    lateinit var syncScheduler: SyncScheduler
+    lateinit var syncScheduler: dagger.Lazy<SyncScheduler>
 
     @Inject
-    lateinit var catalogUpdater: CatalogUpdater
+    lateinit var catalogUpdater: dagger.Lazy<CatalogUpdater>
 
     /** Короткие фоновые задачи при старте — переживают уничтожение Activity. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -41,13 +44,16 @@ class DarmonApplication : Application(), Configuration.Provider {
             .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.DEBUG else Log.INFO)
             .build()
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Раньше всего, ДО внедрения Hilt (Hilt_DarmonApplication.onCreate):
+        // иначе падение при сборке графа зависимостей не записывается.
+        runCatching { CrashGuard.install(this) }
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
-
-        // Первым делом: если приложение когда-нибудь упадёт, причина сохранится
-        // и будет показана при следующем запуске.
-        CrashGuard.install(this)
 
         // Sentry и каналы уведомлений тоже не должны ронять старт:
         // на некоторых прошивках getSystemService(NotificationManager) ведёт себя странно.
@@ -69,13 +75,13 @@ class DarmonApplication : Application(), Configuration.Provider {
         // Фоновая синхронизация НЕ должна ронять старт: WorkManager может быть
         // недоступен (например, отключён оптимизатором батареи на Xiaomi/Huawei),
         // и раньше это закрывало приложение ещё до первого экрана.
-        runCatching { syncScheduler.ensurePeriodic() }
+        runCatching { syncScheduler.get().ensurePeriodic() }
             .onFailure { Timber.w(it, "Расписание синхронизации не создано — работаем офлайн") }
 
         // Первый запуск: загружаем демо-справочник из APK, чтобы касса работала
         // сразу, даже без интернета. Настоящий каталог потом заменит его целиком.
         appScope.launch {
-            runCatching { catalogUpdater.seedDemoCatalogIfEmpty() }
+            runCatching { catalogUpdater.get().seedDemoCatalogIfEmpty() }
                 .onSuccess { if (it) Timber.i("Демо-каталог загружен из APK") }
                 .onFailure { Timber.w(it, "Демо-каталог не загружен") }
         }

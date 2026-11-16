@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
             val lang by AppLocale.localeFlow.collectAsState()
             val baseContext = LocalContext.current
             val localizedContext = remember(baseContext, lang) {
-                AppLocale.contextFor(baseContext, lang)
+                AppLocale.composeContextFor(baseContext, lang)
             }
 
             CompositionLocalProvider(LocalContext provides localizedContext) {
