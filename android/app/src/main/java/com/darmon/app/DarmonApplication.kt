@@ -49,13 +49,22 @@ class DarmonApplication : Application(), Configuration.Provider {
         // и будет показана при следующем запуске.
         CrashGuard.install(this)
 
-        initCrashReporting()
-        createNotificationChannels()
+        // Sentry и каналы уведомлений тоже не должны ронять старт:
+        // на некоторых прошивках getSystemService(NotificationManager) ведёт себя странно.
+        runCatching { initCrashReporting() }
+            .onFailure { Log.w("Darmon", "Крашлитика не включилась", it) }
+        runCatching { createNotificationChannels() }
+            .onFailure { Log.w("Darmon", "Каналы уведомлений не созданы", it) }
 
         // Пуш-уведомления включаются только если Firebase настроен
-        // (в проекте есть google-services.json). Иначе — тихо пропускаем:
-        // отсутствие файла не должно мешать работе кассы.
-        PushTokens.initialize(this)
+        // (в проекте есть google-services.json). Иначе — тихо пропускаем.
+        //
+        // runCatching обязателен: это единственный вызов в onCreate, который
+        // трогает стороннюю библиотеку. Любое исключение здесь — и приложение
+        // закрывается ещё до первого экрана, без единого сообщения на экране.
+        // Уведомления не стоят того, чтобы из-за них не открывалась касса.
+        runCatching { PushTokens.initialize(this) }
+            .onFailure { Timber.w(it, "Уведомления не запустились — работаем без них") }
 
         // Фоновая синхронизация НЕ должна ронять старт: WorkManager может быть
         // недоступен (например, отключён оптимизатором батареи на Xiaomi/Huawei),

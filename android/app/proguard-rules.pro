@@ -41,6 +41,12 @@
 -dontwarn io.sentry.**
 
 # --- ML Kit & CameraX ---
--keep class com.google.mlkit.** { *; }
 -keep class com.google.android.libraries.barhopper.** { *; }
--dontwarn com.google.mlkit.**
+
+# ---------------------------------------------------------------------------
+#  ZXing (сканер штрихкодов).
+#  Библиотека почти вся статическая, но часть декодеров подгружается по имени —
+#  без этих строк R8 может их выкинуть, и сканер перестанет видеть коды.
+# ---------------------------------------------------------------------------
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**

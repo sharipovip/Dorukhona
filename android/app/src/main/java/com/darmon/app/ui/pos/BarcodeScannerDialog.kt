@@ -11,7 +11,6 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -40,15 +38,25 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.darmon.app.R
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
 
 /**
- * Сканер штрихкодов: камера + ML Kit, работает офлайн (модель встроена в телефон).
+ * Сканер штрихкодов: камера + ZXing.
  *
- * Почему ML Kit, а не платный сервис: распознавание идёт на устройстве,
- * без интернета и без отправки изображений куда-либо.
+ * Почему ZXing, а не ML Kit:
+ *   · работает полностью офлайн — никаких загрузок моделей;
+ *   · весит около 500 КБ вместо ~30 МБ (ML Kit с встроенной моделью);
+ *   · собирается без нативных зависимостей, поэтому и сборка, и установка
+ *     проходят быстрее.
+ *
+ * Для аптеки этого достаточно: EAN-13, EAN-8, Code-128, QR — весь набор,
+ * который встречается на упаковках лекарств.
  */
 @Composable
 fun BarcodeScannerDialog(
@@ -111,17 +119,12 @@ fun BarcodeScannerDialog(
 
 @Composable
 private fun CameraPreview(onBarcode: (String) -> Unit) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
-    val scanner = remember { BarcodeScanning.getClient() }
     var handled by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose {
-            scanner.close()
-            executor.shutdown()
-        }
+        onDispose { executor.shutdown() }
     }
 
     AndroidView(
@@ -133,27 +136,34 @@ private fun CameraPreview(onBarcode: (String) -> Unit) {
 
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
-                val provider = providerFuture.get()
+                runCatching {
+                    val provider = providerFuture.get()
 
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
 
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                    .also { analyzer ->
-                        analyzer.setAnalyzer(executor) { imageProxy ->
-                            processImage(imageProxy, scanner) { code ->
-                                if (!handled) {
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        // YUV_420_888 — формат, который ZXing понимает напрямую,
+                        // без преобразования в Bitmap (это экономит память).
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                        .build()
+                        .also { analyzer ->
+                            analyzer.setAnalyzer(executor) { imageProxy ->
+                                if (handled) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
+                                }
+                                val code = decode(imageProxy)
+                                imageProxy.close()
+                                if (code != null) {
                                     handled = true
                                     previewView.post { onBarcode(code) }
                                 }
                             }
                         }
-                    }
 
-                runCatching {
                     provider.unbindAll()
                     provider.bindToLifecycle(
                         lifecycleOwner,
@@ -169,21 +179,83 @@ private fun CameraPreview(onBarcode: (String) -> Unit) {
     )
 }
 
-/** Кадр → цифры. ImageProxy обязательно закрывать, иначе камера «зависает». */
-private fun processImage(
-    imageProxy: ImageProxy,
-    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
-    onCode: (String) -> Unit,
-) {
-    val mediaImage = imageProxy.image
-    if (mediaImage == null) {
-        imageProxy.close()
-        return
-    }
-    val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-    scanner.process(image)
-        .addOnSuccessListener { barcodes ->
-            barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue?.let(onCode)
+/**
+ * Кадр камеры → строка штрихкода.
+ *
+ * Возвращает null, если в кадре ничего не распознано — это обычное дело,
+ * камера присылает 30 кадров в секунду, и код появляется не в каждом.
+ */
+private fun decode(imageProxy: ImageProxy): String? {
+    return runCatching {
+        val data = imageProxy.yuvToByteArray()
+        val width = imageProxy.width
+        val height = imageProxy.height
+
+        val source = PlanarYUVLuminanceSource(
+            data, width, height, 0, 0, width, height, false,
+        )
+        val bitmap = BinaryBitmap(HybridBinarizer(source))
+
+        val reader = MultiFormatReader().apply {
+            setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(
+                        BarcodeFormat.EAN_13,
+                        BarcodeFormat.EAN_8,
+                        BarcodeFormat.UPC_A,
+                        BarcodeFormat.UPC_E,
+                        BarcodeFormat.CODE_128,
+                        BarcodeFormat.CODE_39,
+                        BarcodeFormat.QR_CODE,
+                        BarcodeFormat.DATA_MATRIX,
+                        BarcodeFormat.ITF,
+                    ),
+                    DecodeHintType.TRY_HARDER to true,
+                )
+            )
         }
-        .addOnCompleteListener { imageProxy.close() }
+        reader.decode(bitmap).text
+    }.getOrNull()
+}
+
+/**
+ * Достаёт из кадра плоскость яркости (Y) ровно width×height байт.
+ *
+ * Тонкость, из-за которой сканеры «не видят» код:
+ * камера может выравнивать строки буфера (rowStride больше ширины).
+ * Если скопировать буфер целиком, картинка окажется перекошенной
+ * и ZXing не распознает ничего, хотя в кадре штрихкод крупным планом.
+ *
+ * Поэтому копируем построчно, отбрасывая выравнивание.
+ */
+private fun ImageProxy.yuvToByteArray(): ByteArray {
+    val plane = planes[0]
+    val buffer = plane.buffer
+    val rowStride = plane.rowStride
+    val pixelStride = plane.pixelStride
+    val w = width
+    val h = height
+
+    // Обычный случай: строки без выравнивания — копируем одним куском
+    if (rowStride == w * pixelStride && pixelStride == 1) {
+        val out = ByteArray(w * h)
+        buffer.rewind()
+        buffer.get(out, 0, minOf(out.size, buffer.remaining()))
+        return out
+    }
+
+    // С выравниванием: берём по строке нужной длины
+    val out = ByteArray(w * h)
+    buffer.rewind()
+    val row = ByteArray(rowStride)
+    var written = 0
+    for (y in 0 until h) {
+        val available = minOf(rowStride, buffer.remaining())
+        if (available <= 0) break
+        buffer.get(row, 0, available)
+        val copyLen = minOf(w, available)
+        System.arraycopy(row, 0, out, written, copyLen)
+        written += copyLen
+    }
+    return out
 }

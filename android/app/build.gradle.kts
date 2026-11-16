@@ -121,7 +121,15 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            // Суффикс ".debug" специально НЕ используется.
+            //
+            // Причина: Firebase сопоставляет приложение с google-services.json
+            // по имени пакета. В файле зарегистрирован ровно «com.darmon.app»,
+            // а с суффиксом получается «com.darmon.app.debug» — и сборка падает:
+            // «No matching client found for package name».
+            //
+            // Чтобы отличить отладочную сборку, достаточно versionNameSuffix:
+            // он виден в настройках телефона и при этом не меняет пакет.
             versionNameSuffix = "-debug"
             isMinifyEnabled = false
         }
@@ -225,7 +233,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     // Касса: сканер штрихкодов
-    implementation(libs.mlkit.barcode)
+    // ZXing вместо ML Kit: распознаёт те же штрихкоды офлайн, но весит
+    // ~500 КБ вместо ~30 МБ. ML Kit раздувал dex настолько, что сборка
+    // не проходила на слабых машинах и APK получался огромным.
+    implementation(libs.zxing.core)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)

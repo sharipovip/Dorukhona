@@ -38,9 +38,15 @@ class MainActivity : ComponentActivity() {
 
         // Если прошлый запуск закончился падением — показываем причину,
         // а не молча падаем снова.
-        var crashReport by mutableStateOf(CrashGuard.consumePending(this))
+        //
+        // ВАЖНО: состояние читаем ДО setContent и запоминаем как обычное
+        // значение. Создавать mutableStateOf вне области композиции нельзя —
+        // это ломает отслеживание изменений Compose и на части устройств
+        // приводит к тому, что экран не появляется вовсе.
+        val pendingCrash = rememberPendingCrash()
 
         setContent {
+            var crashReport by remember { mutableStateOf(pendingCrash) }
             val lang by AppLocale.localeFlow.collectAsState()
             val baseContext = LocalContext.current
             val localizedContext = remember(baseContext, lang) {
@@ -85,4 +91,14 @@ class MainActivity : ComponentActivity() {
             recoveryTokenState = token
         }
     }
+
+    /**
+     * Читает запись о прошлом падении ровно один раз.
+     *
+     * CrashGuard.consumePending() удаляет запись из хранилища при чтении,
+     * поэтому вызывать его внутри композиции нельзя: при любой рекомпозиции
+     * отчёт исчезнет сам собой.
+     */
+    private fun rememberPendingCrash(): String? =
+        runCatching { CrashGuard.consumePending(this) }.getOrNull()
 }

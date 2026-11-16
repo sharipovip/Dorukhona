@@ -206,6 +206,7 @@ jobs:
       - name: google-services.json (если задан секрет)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          APPLICATION_ID: com.darmon.app
         run: |
           # Файл Firebase нужен только для пуш-уведомлений.
           # Он НИКОГДА не лежит в репозитории: храним его целиком в секрете
@@ -216,10 +217,55 @@ jobs:
           TARGET=app/google-services.json
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > "$TARGET"
-            if python3 -c "import json,sys; json.load(open('$TARGET'))" 2>/dev/null; then
+
+            # Проверяем не просто «это JSON», а «это ТОТ файл».
+            # Самая частая ошибка: в секрет кладут ключ сервисного аккаунта
+            # (…-firebase-adminsdk-….json). Он тоже валидный JSON, но сборка
+            # с ним падает с непонятным «File google-services.json is missing
+            # api_key» — или, хуже, собирается и молча не работает.
+            python3 - "$TARGET" "$APPLICATION_ID" <<'PYEOF'
+          import json, sys
+
+          path, expected_pkg = sys.argv[1], sys.argv[2]
+
+          try:
+              data = json.load(open(path, encoding="utf-8"))
+          except Exception as e:
+              print(f"::error::Секрет GOOGLE_SERVICES_JSON — не корректный JSON ({e})")
+              sys.exit(1)
+
+          # Признаки ключа сервисного аккаунта
+          if data.get("type") == "service_account" or "private_key" in data:
+              print("::error::Это ключ сервисного аккаунта (adminsdk), а не google-services.json.")
+              print("::error::Нужен файл из Firebase Console → Project settings → "
+                    "Your apps → Android → google-services.json")
+              sys.exit(1)
+
+          # Признаки правильного файла
+          clients = data.get("client")
+          if not isinstance(clients, list) or not clients:
+              print("::error::В файле нет списка client[] — это не google-services.json.")
+              sys.exit(1)
+
+          app_id = clients[0].get("client_info", {}).get("mobilesdk_app_id", "")
+          if not app_id:
+              print("::error::В файле нет mobilesdk_app_id — это не google-services.json.")
+              sys.exit(1)
+
+          # Пакет должен совпадать, иначе Firebase не узнает приложение
+          pkg = clients[0].get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+          if pkg and pkg != expected_pkg:
+              print(f"::error::В файле пакет «{pkg}», а приложение собирается как «{expected_pkg}».")
+              print("::error::Скачайте google-services.json заново для пакета "
+                    f"«{expected_pkg}» в Firebase Console.")
+              sys.exit(1)
+
+          print(f"OK google-services.json: пакет {pkg or '(не указан)'}, app_id {app_id[:24]}…")
+          PYEOF
+
+            if [ $? -eq 0 ]; then
               echo "✅ google-services.json записан ($(wc -c < "$TARGET") байт) — пуши включены"
             else
-              echo "::error::Секрет GOOGLE_SERVICES_JSON не является корректным JSON"
               rm -f "$TARGET"
               exit 1
             fi
