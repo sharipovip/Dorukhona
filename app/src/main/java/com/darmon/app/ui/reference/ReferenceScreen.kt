@@ -178,7 +178,7 @@ class ReferenceViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _compareItems.value = if (_compareIds.value.isEmpty()) emptyList()
-            else catalogDao.byIds(_compareIds.value).sortedBy { id -> _compareIds.value.indexOf(id) }
+            else catalogDao.byIds(_compareIds.value).sortedBy { med -> _compareIds.value.indexOf(med.id) }
         }
     }
 

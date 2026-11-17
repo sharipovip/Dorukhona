@@ -60,6 +60,7 @@ class MedicinePhotoRepository @Inject constructor(
         val bytes = source.readBytes()
         saveBytes(medicineId, bytes)
         source.delete()
+        Unit
     }.onFailure { Timber.w(it, "Не удалось сохранить фото препарата") }
 
     private suspend fun saveBytes(medicineId: String, bytes: ByteArray) {
