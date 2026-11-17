@@ -65,7 +65,6 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val canSeeWarehouse: Boolean get() = role != UserRole.CASHIER
     val canSeeDirector: Boolean get() = role == UserRole.DIRECTOR
 
-    fun setLanguage(lang: Language) { language = lang }
     fun setPharmacy(id: Int) { currentPharmacyId = id }
     fun clearMessage() { message = null }
 

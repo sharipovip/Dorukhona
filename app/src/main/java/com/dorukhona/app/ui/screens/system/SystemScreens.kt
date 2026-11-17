@@ -208,7 +208,7 @@ fun SettingsScreen(
             }
             item {
                 SectionTitle(tr(lang, "language"))
-                LanguageToggle(current = lang, onChange = { vm.setLanguage(it) })
+                LanguageToggle(current = lang, onChange = { vm.language = it })
             }
             item {
                 SectionTitle(if (lang.name == "TG") "Система" else "Система")
