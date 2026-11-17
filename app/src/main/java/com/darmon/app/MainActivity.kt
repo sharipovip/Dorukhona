@@ -18,6 +18,7 @@ import com.darmon.app.core.CrashGuard
 import com.darmon.app.core.FallbackErrorView
 import com.darmon.app.ui.navigation.DarmonNavHost
 import com.darmon.app.ui.screens.CrashReportScreen
+import com.darmon.app.ui.screens.SplashScreen
 import com.darmon.app.ui.theme.DarmonTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
         val composeFailure = runCatching {
             setContent {
                 var crashReport by remember { mutableStateOf(pendingCrash) }
+                var splashDone by remember { mutableStateOf(false) }
 
                 // Язык: строки берутся через ресурсы (attachBaseContext), а
                 // при смене языка Activity перезапускается — иначе уже
@@ -92,14 +94,14 @@ class MainActivity : ComponentActivity() {
 
                 DarmonTheme {
                     val report = crashReport
-                    if (report != null) {
-                        CrashReportScreen(
+                    when {
+                        report != null -> CrashReportScreen(
                             report = report,
                             onCopy = { /* текст уже в буфере обмена */ },
                             onDismiss = { crashReport = null },
                         )
-                    } else {
-                        DarmonNavHost(
+                        !splashDone -> SplashScreen(onFinished = { splashDone = true })
+                        else -> DarmonNavHost(
                             recoveryAccessToken = recoveryTokenState,
                             onRecoveryHandled = { recoveryTokenState = null },
                         )

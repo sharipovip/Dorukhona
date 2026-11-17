@@ -34,9 +34,16 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,8 +85,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.localizedDescription
-import com.darmon.app.core.localizedForm
 import com.darmon.app.core.localizedIngredient
 import com.darmon.app.core.primaryName
 import com.darmon.app.core.secondaryName
@@ -105,6 +112,7 @@ fun PosScreen(
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
+    var showBuyerDialog by remember { mutableStateOf(false) }
     var scannerOpen by remember { mutableStateOf(false) }
 
     if (scannerOpen) {
@@ -145,6 +153,27 @@ fun PosScreen(
             },
             onDismiss = viewModel::dismissReceipt,
         )
+    }
+
+    if (showBuyerDialog) {
+        BuyerDialog(
+            currentName = state.customerName,
+            anonymousName = state.anonymousBuyerPreview,
+            recent = state.recentBuyers,
+            onSave = { name ->
+                viewModel.setCustomerName(name)
+                showBuyerDialog = false
+            },
+            onPickRecent = { name ->
+                viewModel.setCustomerName(name)
+                showBuyerDialog = false
+            },
+            onDismiss = { showBuyerDialog = false },
+        )
+    }
+
+    state.compatReport?.let { report ->
+        CompatibilityDialog(report = report, onDismiss = viewModel::dismissCompatReport)
     }
 
     Scaffold(
@@ -245,6 +274,9 @@ fun PosScreen(
                 onRemove = viewModel::removeFromCart,
                 onClear = viewModel::clearCart,
                 onPay = viewModel::checkout,
+                onEditBuyer = { showBuyerDialog = true },
+                onClearBuyer = viewModel::clearCustomer,
+                onCheckCompat = viewModel::checkCompatibility,
             )
         },
     ) { padding ->
@@ -331,6 +363,11 @@ fun PosScreen(
                     label = stringResource(R.string.pos_filter_rx),
                     onClick = { viewModel.onFilterChange(PosFilter.PRESCRIPTION) },
                 )
+                PosFilterChip(
+                    selected = state.activeFilter == PosFilter.FAVORITE,
+                    label = "★ Избранное",
+                    onClick = { viewModel.onFilterChange(PosFilter.FAVORITE) },
+                )
             }
 
             when {
@@ -349,6 +386,8 @@ fun PosScreen(
                             item = item,
                             lang = lang,
                             inCartMilli = state.cart.firstOrNull { it.medicineId == item.id }?.qtyMilli ?: 0,
+                            isFavorite = state.favorites.contains(item.id),
+                            onToggleFavorite = { viewModel.toggleFavorite(item.id) },
                             onAdd = { viewModel.addToCart(item) },
                             onInspect = { viewModel.openMedicineDetails(item) },
                         )
@@ -392,6 +431,8 @@ private fun SearchResultCard(
     item: PosItemUi,
     lang: String,
     inCartMilli: Long,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onAdd: () -> Unit,
     onInspect: () -> Unit,
 ) {
@@ -438,6 +479,17 @@ private fun SearchResultCard(
                             text = stringResource(R.string.pos_rx_badge),
                             bg = AccentRedSoft,
                             fg = AccentRed,
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = "Избранное",
+                            tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -724,6 +776,9 @@ private fun CartPanel(
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
     onPay: (String) -> Unit,
+    onEditBuyer: () -> Unit,
+    onClearBuyer: () -> Unit,
+    onCheckCompat: () -> Unit,
 ) {
     Surface(
         tonalElevation = 6.dp,
@@ -768,6 +823,59 @@ private fun CartPanel(
                         fontWeight = FontWeight.ExtraBold,
                         color = BrandGreenDark,
                     )
+                }
+            }
+
+            // Строка покупателя: «Покупатель №N» по умолчанию или выбор из журнала
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .clickable(onClick = onEditBuyer)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = BrandGreenDark,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = state.customerName ?: (state.anonymousBuyerPreview.ifBlank { "Покупатель" }),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (state.customerName != null) {
+                        IconButton(onClick = onClearBuyer, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Filled.Close, contentDescription = "Сбросить к анонимному", modifier = Modifier.size(16.dp))
+                        }
+                    } else {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (state.cart.size >= 2) {
+                    FilledTonalButton(
+                        onClick = onCheckCompat,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Filled.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Проверить", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
 
@@ -880,6 +988,8 @@ private fun ReceiptSummaryDialog(
         buildString {
             appendLine("ДОРУХОНА · ${receipt.pharmacyName}")
             appendLine("Чек №${receipt.receiptNo}")
+            receipt.customerName?.let { appendLine("Покупатель: $it") }
+            if (receipt.hasPrescription) appendLine("ОТПУЩЕНО ПО РЕЦЕПТУ")
             appendLine("--------------------------")
             receipt.lines.forEach { l ->
                 val n = if (lang == AppLocale.RUSSIAN && !l.nameRu.isNullOrBlank()) l.nameRu else l.nameTg
@@ -915,6 +1025,22 @@ private fun ReceiptSummaryDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                receipt.customerName?.let { name ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Покупатель", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (receipt.hasPrescription) {
+                    StatusBadge(
+                        text = "Рецептурный отпуск — фиксируется по закону",
+                        bg = AccentRedSoft,
+                        fg = AccentRed,
+                    )
+                }
                 receipt.lines.forEach { line ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1012,5 +1138,121 @@ private fun Hint(text: String) {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun BuyerDialog(
+    currentName: String?,
+    anonymousName: String,
+    recent: List<String>,
+    onSave: (String) -> Unit,
+    onPickRecent: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var input by remember { mutableStateOf(currentName.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(BrandGreenLight),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Person, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(24.dp))
+            }
+        },
+        title = { Text("Покупатель", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Оставьте поле пустым — чек уйдёт «$anonymousName». Имя необязательно, данные хранятся только на этом устройстве.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("Имя или телефон") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (recent.isNotEmpty()) {
+                    Text("Последние покупатели:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        recent.take(8).forEach { name ->
+                            AssistChip(
+                                onClick = { onPickRecent(name) },
+                                label = { Text(name) },
+                                leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(input) }) {
+                Text(if (input.isBlank()) "Применить «$anonymousName»" else "Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+    )
+}
+
+@Composable
+private fun CompatibilityDialog(
+    report: CompatibilityChecker.Report,
+    onDismiss: () -> Unit,
+) {
+    val (bg, fg) = when (report.level) {
+        CompatibilityChecker.Level.OK -> Color(0xFFDCFCE7) to Color(0xFF166534)
+        CompatibilityChecker.Level.WARN -> Color(0xFFFEF3C7) to Color(0xFF92400E)
+        CompatibilityChecker.Level.DANGER -> Color(0xFFFEE2E2) to Color(0xFF991B1B)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.FactCheck,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(32.dp),
+            )
+        },
+        title = {
+            Text(
+                text = report.title,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(shape = RoundedCornerShape(10.dp), color = bg) {
+                    Text(
+                        text = "Справочная проверка — решение принимает фармацевт или врач.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = fg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                report.details.forEach { line ->
+                    Text("• $line", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
     )
 }

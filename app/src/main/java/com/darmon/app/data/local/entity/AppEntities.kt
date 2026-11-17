@@ -86,6 +86,10 @@ data class SaleEntity(
     @ColumnInfo(name = "review_reason") val reviewReason: String? = null,
     @ColumnInfo(name = "occurred_at") val occurredAt: Long,
     @ColumnInfo(name = "sync_status") val syncStatus: String = SyncStatus.PENDING,
+    /** Имя покупателя или «Покупатель №N» — для журнала отпусков (рецептурные продажи). */
+    @ColumnInfo(name = "customer_name") val customerName: String? = null,
+    /** В чеке была хотя бы одна рецептурная позиция → отпуск фиксируется по закону. */
+    @ColumnInfo(name = "has_prescription") val hasPrescription: Boolean = false,
 )
 
 @Entity(

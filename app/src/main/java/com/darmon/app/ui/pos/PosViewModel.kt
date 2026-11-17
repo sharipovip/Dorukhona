@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.compat.CompatibilityChecker
+import com.darmon.app.core.customers.CustomerJournal
+import com.darmon.app.core.favorites.FavoritesStore
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.data.local.entity.ShiftEntity
@@ -27,7 +30,7 @@ import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
 
-enum class PosFilter { ALL, IN_STOCK, OUT_OF_STOCK, PRESCRIPTION }
+enum class PosFilter { ALL, IN_STOCK, OUT_OF_STOCK, PRESCRIPTION, FAVORITE }
 
 data class PosItemUi(
     val id: String,
@@ -66,6 +69,8 @@ data class CompletedReceiptUi(
     val lines: List<CartLineUi>,
     val discountMinor: Long,
     val totalMinor: Long,
+    val customerName: String? = null,
+    val hasPrescription: Boolean = false,
 )
 
 data class PosUiState(
@@ -93,6 +98,14 @@ data class PosUiState(
     val isPaying: Boolean = false,
     val message: String? = null,
     val messageIsError: Boolean = false,
+    /** Имя покупателя для текущей корзины; null = «Покупатель №N» по умолчанию. */
+    val customerName: String? = null,
+    /** Как будет показан анонимный покупатель («Покупатель №N»). */
+    val anonymousBuyerPreview: String = "",
+    val recentBuyers: List<String> = emptyList(),
+    /** Результат справочной проверки совместимости корзины (диалог). */
+    val compatReport: CompatibilityChecker.Report? = null,
+    val favorites: Set<String> = emptySet(),
 ) {
     val totalText: String get() = Money.format(totalMinor)
 }
@@ -105,6 +118,8 @@ class PosViewModel @Inject constructor(
     private val catalogRepository: CatalogRepository,
     private val salesRepository: SalesRepository,
     private val staffDao: StaffDao,
+    private val favoritesStore: FavoritesStore,
+    private val customerJournal: CustomerJournal,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PosUiState())
@@ -118,6 +133,13 @@ class PosViewModel @Inject constructor(
     private var knownItems = mutableMapOf<String, PosItemUi>()
 
     init {
+        _state.update {
+            it.copy(
+                favorites = favoritesStore.ids(),
+                anonymousBuyerPreview = customerJournal.anonymousName(),
+                recentBuyers = customerJournal.recentNamed(),
+            )
+        }
         viewModelScope.launch {
             authRepository.sessionFlow.collectLatest { session ->
                 val pharm = session.pharmacy
@@ -187,6 +209,7 @@ class PosViewModel @Inject constructor(
                 PosFilter.IN_STOCK -> !item.isOutOfStock
                 PosFilter.OUT_OF_STOCK -> item.isOutOfStock
                 PosFilter.PRESCRIPTION -> item.medicine.isPrescription
+                PosFilter.FAVORITE -> _state.value.favorites.contains(item.id)
             }
         }
 
@@ -361,6 +384,12 @@ class PosViewModel @Inject constructor(
         val snapshotLines = _state.value.cart
         val discountMinor = _state.value.discountMinor
         val pharmName = _state.value.pharmacyName
+        val buyer = _state.value.customerName?.trim()?.ifBlank { null }
+            ?: customerJournal.anonymousName()
+        val buyerIsAnonymous = _state.value.customerName.isNullOrBlank()
+        val hasRx = cart.lines.any { line ->
+            knownItems[line.medicineId]?.medicine?.isPrescription == true
+        }
 
         _state.update { it.copy(isPaying = true) }
         viewModelScope.launch {
@@ -373,15 +402,25 @@ class PosViewModel @Inject constructor(
                     paymentMethod = paymentMethod,
                     allowNegativeStock = false,
                     extraDiscountMinor = discountMinor,
+                    customerName = buyer,
+                    hasPrescription = hasRx,
                 )
             }
             result
                 .onSuccess { checkout ->
                     cart = cart.clear()
+                    if (buyerIsAnonymous) {
+                        customerJournal.saleClosedAnonymously()
+                    } else {
+                        customerJournal.rememberNamed(buyer)
+                    }
                     _state.update {
                         it.copy(
                             isPaying = false,
                             discountPercent = 0,
+                            customerName = null,
+                            anonymousBuyerPreview = customerJournal.anonymousName(),
+                            recentBuyers = customerJournal.recentNamed(),
                             lastReceipt = CompletedReceiptUi(
                                 receiptNo = checkout.receiptNo,
                                 pharmacyName = pharmName,
@@ -389,6 +428,8 @@ class PosViewModel @Inject constructor(
                                 lines = snapshotLines,
                                 discountMinor = discountMinor,
                                 totalMinor = checkout.totalMinor,
+                                customerName = buyer,
+                                hasPrescription = hasRx,
                             ),
                             message = context.getString(
                                 R.string.pos_paid_ok,
@@ -415,6 +456,52 @@ class PosViewModel @Inject constructor(
                 }
         }
     }
+
+    // ----------------------------------------------------------------- избранное
+    fun toggleFavorite(medicineId: String) {
+        val next = favoritesStore.toggle(medicineId)
+        _state.update { it.copy(favorites = next) }
+        if (_state.value.activeFilter == PosFilter.FAVORITE) {
+            viewModelScope.launch { refreshList(_state.value.query) }
+        }
+    }
+
+    // ----------------------------------------------------------------- покупатель
+    fun setCustomerName(rawName: String) {
+        val name = rawName.trim()
+        _state.update {
+            it.copy(
+                customerName = name.ifBlank { null },
+                recentBuyers = customerJournal.recentNamed(),
+            )
+        }
+    }
+
+    fun clearCustomer() {
+        _state.update { it.copy(customerName = null) }
+    }
+
+    // ------------------------------------------------------------- совместимость
+    /** Справочная проверка корзины (2+ препарата) против дублей МНН и общих групп. */
+    fun checkCompatibility() {
+        val lines = _state.value.cart
+        val medicines = lines.mapNotNull { knownItems[it.medicineId]?.medicine }
+        if (medicines.size < 2) {
+            _state.update {
+                it.copy(
+                    compatReport = CompatibilityChecker.Report(
+                        level = CompatibilityChecker.Level.OK,
+                        title = "В корзине меньше двух препаратов",
+                        details = emptyList(),
+                    ),
+                )
+            }
+            return
+        }
+        _state.update { it.copy(compatReport = CompatibilityChecker.analyze(medicines)) }
+    }
+
+    fun dismissCompatReport() = _state.update { it.copy(compatReport = null) }
 
     fun dismissReceipt() = _state.update { it.copy(lastReceipt = null) }
 

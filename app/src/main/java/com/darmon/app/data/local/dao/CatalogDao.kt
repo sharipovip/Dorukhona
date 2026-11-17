@@ -77,6 +77,9 @@ interface CatalogDao {
     @Query("SELECT * FROM translation_terms WHERE domain = :domain")
     suspend fun terms(domain: String): List<TranslationTermEntity>
 
+    @Query("SELECT * FROM translation_terms ORDER BY domain, term_tg")
+    suspend fun allTerms(): List<TranslationTermEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedicines(items: List<MedicineEntity>)
 

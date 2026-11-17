@@ -58,6 +58,8 @@ class AuthRepository @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) {
 
+    private val USERNAME_REGEX = Regex("^[a-z0-9._-]{3,32}$")
+
     val sessionFlow: Flow<SessionInfo> = combine(
         syncSettings.staffId,
         syncSettings.pharmacyId,
@@ -113,8 +115,11 @@ class AuthRepository @Inject constructor(
      *    подтягиваем профиль и филиалы и кэшируем учётные данные локально.
      * 2) Если интернета нет — проверяем локальный хэш пароля в SQLite (Offline-First).
      */
-    suspend fun signIn(email: String, password: String): Result<StaffEntity> = runCatching {
-        val cleanEmail = email.trim().lowercase()
+    suspend fun signIn(identifier: String, password: String): Result<StaffEntity> = runCatching {
+        val cleanIdentifier = identifier.trim().lowercase()
+        // Логин без email — внутренний «синтетический» адрес только для Supabase Auth:
+        // почта НЕ нужна и никуда не отправляется. Введённый текст с «@» считаем e-mail как раньше.
+        val cleanEmail = if (cleanIdentifier.contains("@")) cleanIdentifier else "$cleanIdentifier@darmon.local"
         catalogUpdater.seedDemoCatalogIfEmpty()
 
         if (supabaseApi.isConfigured) {
@@ -186,7 +191,7 @@ class AuthRepository @Inject constructor(
                         "Пользователь в Supabase есть, но профиль сотрудника не создан.\n" +
                         "Откройте Supabase → SQL Editor → выполните СОЗДАТЬ_ДИРЕКТОРА.sql\n" +
                         "(в первой строке — ваша почта).\n" +
-                        "Либо нажмите «Демо-вход», чтобы посмотреть приложение без базы."
+                        "Либо откройте «Справочник без регистрации» на экране входа."
                     )
                 }
             }
@@ -212,19 +217,28 @@ class AuthRepository @Inject constructor(
 
     /**
      * Регистрация новой аптеки (главный аккаунт Директора).
-     * Работает и онлайн (сразу в Supabase), и полностью офлайн (в SQLite + sync_queue).
+     * Логин обязателен; e-mail — НЕТ (он нужен только для восстановления пароля,
+     * и тогда его просим явно). Если e-mail не указан, Supabase создаётся на
+     * синтетический адрес login@darmon.local — письма ему не уходят никогда.
      */
     suspend fun registerOrganization(
         pharmacyName: String,
         pharmacyAddress: String,
         directorName: String,
-        email: String,
+        username: String,
         password: String,
+        optionalEmail: String,
         seedSampleStock: Boolean,
     ): Result<StaffEntity> = runCatching {
-        val cleanEmail = email.trim().lowercase()
+        val cleanUsername = username.trim().lowercase()
+        check(USERNAME_REGEX.matches(cleanUsername)) {
+            "Логин: 3–32 символа — латиница, цифры, точка, дефис, подчёркивание"
+        }
+        check(password.length >= 8) { "Пароль — минимум 8 символов" }
+        check(pharmacyName.isNotBlank()) { "Укажите название аптеки" }
         catalogUpdater.seedDemoCatalogIfEmpty()
 
+        val cleanEmail = optionalEmail.trim().lowercase().ifBlank { "$cleanUsername@darmon.local" }
         val now = System.currentTimeMillis()
         var userId = UUID.randomUUID().toString()
         var token: String? = null
@@ -241,10 +255,13 @@ class AuthRepository @Inject constructor(
                 supabaseApi.signUp(cleanEmail, password, directorName.trim())
             }.getOrElse { e ->
                 Timber.w(e, "Регистрация в Supabase не удалась")
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                 throw IllegalStateException(
-                    "Нет связи с сервером — аптеку нельзя зарегистрировать офлайн.\n" +
-                        "Включите интернет и попробуйте снова.\n" +
-                        "Посмотреть приложение без регистрации можно через «Демо-вход».",
+                    "Регистрация не выполнена.\n" +
+                        "Причина: $reason\n\n" +
+                        (if (supabaseApi.isConfigured) "Ключи сервера: подключены. ﹣ Проверьте интернет и откройте регистрацию ещё раз."
+                         else "Ключи сервера НЕ подключены. Обратитесь к разработчику или администратору сборки.") +
+                        "\n\nСправочник лекарств доступен без регистрации — кнопка «Открыть без регистрации».",
                     e,
                 )
             }
@@ -411,6 +428,12 @@ class AuthRepository @Inject constructor(
 
     /** Сброс пароля по e-mail (штатный механизм Supabase Auth + Resend SMTP). */
     suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        val precheck = email.trim().lowercase()
+        check(!precheck.endsWith("@darmon.local")) {
+            "К этой учётной записи не привязана почта. Обратитесь к директору."
+        }
+        check(precheck.contains("@")) { "Укажите e-mail, привязанный к аккаунту" }
+
         val cleanEmail = email.trim().lowercase()
         require(cleanEmail.contains("@")) { "Введите корректный e-mail" }
         if (supabaseApi.isConfigured) {
@@ -428,15 +451,17 @@ class AuthRepository @Inject constructor(
     /** Создание аккаунта сотрудника директором внутри своей аптеки. */
     suspend fun createStaffMember(
         fullName: String,
-        email: String,
+        username: String,
+        optionalEmail: String,
         password: String,
         role: String,
         pharmacyId: String,
     ): Result<StaffEntity> = runCatching {
         val current = currentStaff() ?: error("Не авторизован")
         check(PermissionMatrix.canManageStaffAndBranches(current.role)) { "Доступно только директору" }
-        val cleanEmail = email.trim().lowercase()
-        require(cleanEmail.contains("@")) { "Некорректный e-mail" }
+        val cleanUsername = username.trim().lowercase()
+        require(USERNAME_REGEX.matches(cleanUsername)) { "Логин: 3–32 символа — латиница, цифры, точка, дефис" }
+        val cleanEmail = optionalEmail.trim().lowercase().ifBlank { "$cleanUsername@darmon.local" }
         require(password.length >= 8) { "Пароль не короче 8 символов" }
 
         var remoteUserId = UUID.randomUUID().toString()

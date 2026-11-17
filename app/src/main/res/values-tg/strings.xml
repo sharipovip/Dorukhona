@@ -156,4 +156,23 @@
     <string name="push_enable_later">Ҳоло не</string>
     <string name="push_low_stock_title">Мол кам шуд</string>
     <string name="push_expiry_title">Муҳлати истифода мегузарад</string>
+    <!-- Универсальный режим «Маълумотнома» (бе қайдшавӣ) -->
+    <string name="reference_title">Дорухона · Маълумотнома</string>
+    <string name="button_open_reference">Кушадан бе қайдшавӣ</string>
+    <string name="reference_subtitle">Каталоги пурраи доруҳо бе қайдшавӣ: ҷустуҷӯ, аналогҳо, дозировка, муқоиса, штрихкод — бе интернет кор мекунад.</string>
+    <string name="reference_tab_catalog">Каталог</string>
+    <string name="reference_tab_favorites">Дӯстдошта</string>
+    <string name="reference_tab_compare">Муқоиса</string>
+    <string name="reference_search_hint">Ҷустуҷӯ: парацетамол, ибупрофен…</string>
+    <string name="reference_empty">Ёфт нашуд. Калимаи дигар ё штрихкодро санҷед.</string>
+    <string name="reference_disclaimer">Маълумоти маълумотномавӣ. Дозировка ва мутобиқатро духтур ё дорусоз муайян мекунад.</string>
+    <string name="reference_analogs">Аналогҳо</string>
+    <string name="reference_compare_empty">2–5 доруро бо тугмаи «⇄ Муқоиса» қайд кунед — ҷадвал ва мувофиқатҳоро нишон медиҳем.</string>
+    <string name="reference_favorites_empty">Доруҳоро бо ★ қайд кунед — онҳо дар ин ҷо пайдо мешаванд.</string>
+    <string name="field_login">Логин</string>
+    <string name="field_login_or_email">Логин ё e-mail</string>
+    <string name="field_email_optional">E-mail (ихтиёрӣ) — барои барқарор кардани парол</string>
+    <string name="error_login_invalid">Логин: 3–32 аломат, лотинӣ, рақам, нуқта, тире</string>
+    <string name="error_login_required">Логинро ворид кунед</string>
+    <string name="forgot_note">Агар аккаунт e-mail надошта бошад, барқароркунӣ дастрас нест — ба директор муроҷиат кунед.</string>
 </resources>

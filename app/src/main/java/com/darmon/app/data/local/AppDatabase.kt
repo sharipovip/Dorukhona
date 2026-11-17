@@ -40,7 +40,7 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +53,20 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "app.db"
+
+        /**
+         * Миграция 3 → 4: журнал покупателей на кассе.
+         *
+         * sales получает имя покупателя (по умолчанию «Покупатель №N») и флаг
+         * «в чеке был рецептурный препарат» — фиксация рецептурных отпусков.
+         * Данные не удаляются и никак не перезаписываются.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `customer_name` TEXT")
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `has_prescription` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

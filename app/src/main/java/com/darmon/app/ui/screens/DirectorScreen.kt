@@ -205,9 +205,9 @@ class DirectorViewModel @Inject constructor(
         }
     }
 
-    fun addStaff(fullName: String, email: String, password: String, role: String, pharmacyId: String) {
+    fun addStaff(fullName: String, username: String, optionalEmail: String, password: String, role: String, pharmacyId: String) {
         viewModelScope.launch {
-            authRepository.createStaffMember(fullName, email, password, role, pharmacyId)
+            authRepository.createStaffMember(fullName, username, optionalEmail, password, role, pharmacyId)
                 .onSuccess { _state.update { s -> s.copy(message = "✅ Сотрудник ${it.fullName} добавлен") } }
                 .onFailure { _state.update { s -> s.copy(message = "⚠️ ${it.message}") } }
         }
@@ -324,9 +324,9 @@ fun DirectorScreen(
         AddStaffDialog(
             pharmacies = state.pharmacies,
             defaultPharmacyId = state.activePharmacyId ?: state.pharmacies.firstOrNull()?.id.orEmpty(),
-            onSave = { name, email, pass, role, pharmId ->
+            onSave = { name, username, optEmail, pass, role, pharmId ->
                 showAddStaffDialog = false
-                viewModel.addStaff(name, email, pass, role, pharmId)
+                viewModel.addStaff(name, username, optEmail, pass, role, pharmId)
             },
             onDismiss = { showAddStaffDialog = false },
         )
@@ -818,8 +818,10 @@ private fun StaffManagementTab(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(member.fullName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            if (member.email.isNotBlank()) {
+                            if (member.email.isNotBlank() && !member.email.endsWith("@darmon.local")) {
                                 Text(member.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (member.email.isNotBlank()) {
+                                Text(member.email.substringBefore("@"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -924,11 +926,12 @@ private fun BranchesManagementTab(
 private fun AddStaffDialog(
     pharmacies: List<PharmacyEntity>,
     defaultPharmacyId: String,
-    onSave: (name: String, email: String, pass: String, role: String, pharmacyId: String) -> Unit,
+    onSave: (name: String, username: String, optionalEmail: String, pass: String, role: String, pharmacyId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var fullName by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var optionalEmail by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(PermissionMatrix.CASHIER) }
     var selectedPharmId by remember { mutableStateOf(defaultPharmacyId) }
@@ -946,9 +949,16 @@ private fun AddStaffDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it.trim() },
-                    label = { Text(stringResource(R.string.field_email)) },
+                    value = username,
+                    onValueChange = { username = it.trim() },
+                    label = { Text(stringResource(R.string.field_login)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = optionalEmail,
+                    onValueChange = { optionalEmail = it.trim() },
+                    label = { Text(stringResource(R.string.field_email_optional)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -993,7 +1003,7 @@ private fun AddStaffDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(fullName, email, password, role, selectedPharmId) }) {
+            Button(onClick = { onSave(fullName, username, optionalEmail, password, role, selectedPharmId) }) {
                 Text(stringResource(R.string.action_save))
             }
         },

@@ -47,10 +47,12 @@ import com.darmon.app.R
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.data.repository.SessionInfo
+import com.darmon.app.ui.dictionary.DictionaryScreen
 import com.darmon.app.ui.pos.PosScreen
 import com.darmon.app.ui.screens.DirectorScreen
 import com.darmon.app.ui.screens.InventoryScreen
 import com.darmon.app.ui.screens.LoginScreen
+import com.darmon.app.ui.reference.ReferenceScreen
 import com.darmon.app.ui.screens.ReceiptsScreen
 import com.darmon.app.ui.screens.ReturnsScreen
 import com.darmon.app.ui.theme.BrandGreen
@@ -69,6 +71,8 @@ object Routes {
     const val RECEIPTS = "receipts"
     const val RETURNS = "returns"
     const val DIRECTOR = "director"
+    const val REFERENCE = "reference"
+    const val DICTIONARY = "dictionary"
 }
 
 private data class NavTab(
@@ -226,6 +230,7 @@ fun DarmonNavHost(
         ) {
             composable(Routes.LOGIN) {
                 LoginScreen(
+                    onOpenReference = { navController.navigate(Routes.REFERENCE) },
                     onLoggedIn = { role ->
                         val target = if (PermissionMatrix.canViewDirectorDashboard(role)) {
                             Routes.DIRECTOR
@@ -236,6 +241,25 @@ fun DarmonNavHost(
                             popUpTo(Routes.LOGIN) { inclusive = true }
                         }
                     }
+                )
+            }
+            composable(Routes.REFERENCE) {
+                ReferenceScreen(
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(Routes.LOGIN) { popUpTo(0) }
+                        }
+                    },
+                    onOpenDictionary = { navController.navigate(Routes.DICTIONARY) },
+                )
+            }
+            composable(Routes.DICTIONARY) {
+                DictionaryScreen(
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(Routes.REFERENCE) { popUpTo(0) }
+                        }
+                    },
                 )
             }
             composable(Routes.POS) {

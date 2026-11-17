@@ -63,6 +63,8 @@ import com.darmon.app.ui.pos.StatusBadge
 import com.darmon.app.ui.sync.SyncStatusHost
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
+import com.darmon.app.ui.theme.AccentRed
+import com.darmon.app.ui.theme.AccentRedSoft
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenLight
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -120,6 +122,8 @@ fun ReceiptsScreen(
             buildString {
                 appendLine("ДОРУХОНА · Чек №${sale.receiptNo ?: sale.id.take(6)}")
                 appendLine("Дата: ${dateFormatter.format(Date(sale.occurredAt))}")
+                sale.customerName?.let { appendLine("Покупатель: $it") }
+                if (sale.hasPrescription) appendLine("ОТПУЩЕНО ПО РЕЦЕПТУ")
                 appendLine("--------------------------")
                 selectedItems.forEach {
                     appendLine("${it.medicineNameTg}: ${Money.formatQty(it.quantityMilli)} × ${Money.format(it.priceMinor)} = ${Money.format(it.totalMinor)}")
@@ -133,6 +137,19 @@ fun ReceiptsScreen(
             title = { Text(stringResource(R.string.pos_receipt_title, sale.receiptNo ?: sale.id.take(6)), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sale.customerName?.let { name ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Покупатель", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (sale.hasPrescription) {
+                        StatusBadge(
+                            text = "Рецептурный отпуск",
+                            bg = AccentRedSoft,
+                            fg = AccentRed,
+                        )
+                    }
                     selectedItems.forEach { line ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("${Money.formatQty(line.quantityMilli)}× ${line.medicineNameTg}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -237,9 +254,13 @@ fun ReceiptsScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = "${dateFormatter.format(Date(sale.occurredAt))} · ${sale.paymentMethod.uppercase()}",
+                                    text = buildString {
+                                        append("${dateFormatter.format(Date(sale.occurredAt))} · ${sale.paymentMethod.uppercase()}")
+                                        sale.customerName?.let { append(" · $it") }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {

@@ -20,14 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,7 +120,8 @@ class LoginViewModel @Inject constructor(
         pharmacyName: String,
         address: String,
         directorName: String,
-        email: String,
+        username: String,
+        optionalEmail: String,
         password: String,
         seedStock: Boolean,
         onSuccess: (String) -> Unit,
@@ -131,8 +132,9 @@ class LoginViewModel @Inject constructor(
                 pharmacyName = pharmacyName,
                 pharmacyAddress = address,
                 directorName = directorName,
-                email = email,
+                username = username,
                 password = password,
+                optionalEmail = optionalEmail,
                 seedSampleStock = seedStock,
             ).onSuccess { staff ->
                 _state.update { it.copy(loading = false) }
@@ -140,20 +142,6 @@ class LoginViewModel @Inject constructor(
             }.onFailure { err ->
                 _state.update { it.copy(loading = false, error = err.message) }
             }
-        }
-    }
-
-    fun signInDemo(role: String, onSuccess: (String) -> Unit) {
-        _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            authRepository.signInDemo(role)
-                .onSuccess { staff ->
-                    _state.update { it.copy(loading = false) }
-                    onSuccess(staff.role)
-                }
-                .onFailure { err ->
-                    _state.update { it.copy(loading = false, error = err.message) }
-                }
         }
     }
 
@@ -176,6 +164,7 @@ class LoginViewModel @Inject constructor(
 @Composable
 fun LoginScreen(
     onLoggedIn: (role: String) -> Unit,
+    onOpenReference: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
@@ -184,7 +173,8 @@ fun LoginScreen(
     val currentLang by AppLocale.localeFlow.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var email by remember { mutableStateOf("") }
+    var loginOrEmail by remember { mutableStateOf("") }
+    var optionalEmail by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
@@ -198,7 +188,8 @@ fun LoginScreen(
     var resetEmail by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    val emailErrorText = stringResource(R.string.error_email_required)
+    val loginRequiredText = stringResource(R.string.error_login_required)
+    val loginInvalidText = stringResource(R.string.error_login_invalid)
     val passwordErrorText = stringResource(R.string.error_password_short)
     val fieldsErrorText = stringResource(R.string.error_fields_required)
 
@@ -214,7 +205,13 @@ fun LoginScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.forgot_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = resetEmail,
                         onValueChange = { resetEmail = it.trim() },
@@ -407,15 +404,33 @@ fun LoginScreen(
                 }
 
                 OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it.trim(); localError = null; viewModel.clearError() },
-                    label = { Text(stringResource(R.string.field_email)) },
-                    leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                    value = loginOrEmail,
+                    onValueChange = { loginOrEmail = it.trim(); localError = null; viewModel.clearError() },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (selectedTab == 0) R.string.field_login_or_email else R.string.field_login
+                            )
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
+                if (selectedTab == 1) {
+                    OutlinedTextField(
+                        value = optionalEmail,
+                        onValueChange = { optionalEmail = it.trim(); localError = null },
+                        label = { Text(stringResource(R.string.field_email_optional)) },
+                        leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 OutlinedTextField(
                     value = password,
@@ -479,16 +494,19 @@ fun LoginScreen(
 
                 Button(
                     onClick = {
+                        val usernameOk = Regex("^[a-z0-9._-]{3,32}$").matches(loginOrEmail.lowercase())
                         when {
-                            !email.contains("@") -> localError = emailErrorText
+                            loginOrEmail.isBlank() -> localError = loginRequiredText
                             password.length < 8 -> localError = passwordErrorText
                             selectedTab == 1 && pharmacyName.isBlank() -> localError = fieldsErrorText
-                            selectedTab == 0 -> viewModel.signIn(email, password, onLoggedIn)
+                            selectedTab == 1 && !usernameOk -> localError = loginInvalidText
+                            selectedTab == 0 -> viewModel.signIn(loginOrEmail, password, onLoggedIn)
                             else -> viewModel.registerOrg(
                                 pharmacyName = pharmacyName,
                                 address = pharmacyAddress,
                                 directorName = directorName,
-                                email = email,
+                                username = loginOrEmail.lowercase(),
+                                optionalEmail = optionalEmail,
                                 password = password,
                                 seedStock = seedStarterStock,
                                 onSuccess = onLoggedIn,
@@ -522,7 +540,7 @@ fun LoginScreen(
                 if (selectedTab == 0) {
                     TextButton(
                         onClick = {
-                            resetEmail = email
+                            resetEmail = optionalEmail
                             showResetDialog = true
                         },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -533,83 +551,62 @@ fun LoginScreen(
             }
         }
 
-        // Быстрый демо-вход в 1 нажатие по ролям (Директор / Заведующий / Кассир)
+        // Универсальный режим: полный справочник лекарств без регистрации
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text(
-                text = stringResource(R.string.demo_section_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 10.dp, start = 4.dp),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                DemoRoleCard(
-                    title = stringResource(R.string.demo_role_director),
-                    icon = Icons.Filled.AdminPanelSettings,
-                    onClick = { viewModel.signInDemo(PermissionMatrix.DIRECTOR, onLoggedIn) },
-                    modifier = Modifier.weight(1f),
-                )
-                DemoRoleCard(
-                    title = stringResource(R.string.demo_role_manager),
-                    icon = Icons.Filled.Storefront,
-                    onClick = { viewModel.signInDemo(PermissionMatrix.MANAGER, onLoggedIn) },
-                    modifier = Modifier.weight(1f),
-                )
-                DemoRoleCard(
-                    title = stringResource(R.string.demo_role_cashier),
-                    icon = Icons.Filled.PointOfSale,
-                    onClick = { viewModel.signInDemo(PermissionMatrix.CASHIER, onLoggedIn) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DemoRoleCard(
-    title: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedCard(
-        onClick = onClick,
-        modifier = modifier,
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
+            Card(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(BrandGreenLight),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .clickable { onOpenReference() },
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = BrandGreenVibrant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             ) {
-                Icon(icon, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(20.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocalPharmacy,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.button_open_reference),
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(R.string.reference_subtitle),
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
         }
     }
 }

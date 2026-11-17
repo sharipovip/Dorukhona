@@ -97,6 +97,8 @@ class SalesRepository @Inject constructor(
         allowNegativeStock: Boolean,
         extraDiscountMinor: Long = 0,
         deviceId: String? = null,
+        customerName: String? = null,
+        hasPrescription: Boolean = false,
         now: Long = System.currentTimeMillis(),
     ): CheckoutResult {
         require(lines.isNotEmpty()) { "Корзина пуста" }
@@ -138,6 +140,8 @@ class SalesRepository @Inject constructor(
             reviewReason = if (needsReview) "продажа при недостатке остатка" else null,
             occurredAt = now,
             syncStatus = SyncStatus.PENDING,
+            customerName = customerName,
+            hasPrescription = hasPrescription,
         )
 
         val items = lines.map { line ->

@@ -165,4 +165,23 @@
     <string name="push_enable_later">Не сейчас</string>
     <string name="push_low_stock_title">Мало товара</string>
     <string name="push_expiry_title">Истекает срок годности</string>
+    <!-- Универсальный режим «Справочник» (без регистрации) -->
+    <string name="reference_title">Дорухона · Справочник</string>
+    <string name="button_open_reference">Открыть без регистрации</string>
+    <string name="reference_subtitle">Полный каталог лекарств без регистрации: поиск, аналоги, дозировки, сравнение, штрихкод — работает офлайн.</string>
+    <string name="reference_tab_catalog">Каталог</string>
+    <string name="reference_tab_favorites">Избранное</string>
+    <string name="reference_tab_compare">Сравнение</string>
+    <string name="reference_search_hint">Поиск: парацетамол, ибупрофен…</string>
+    <string name="reference_empty">Ничего не найдено. Попробуйте другое слово или отсканируйте штрихкод.</string>
+    <string name="reference_disclaimer">Справочная информация. Дозировку и совместимость назначает врач или фармацевт.</string>
+    <string name="reference_analogs">Аналоги</string>
+    <string name="reference_compare_empty">Отметьте 2–5 препаратов кнопкой «⇄ Сравнить» — покажем таблицу и совпадения.</string>
+    <string name="reference_favorites_empty">Отметьте ★ препараты — они появятся здесь.</string>
+    <string name="field_login">Логин</string>
+    <string name="field_login_or_email">Логин или e-mail</string>
+    <string name="field_email_optional">E-mail (необязательно) — для восстановления пароля</string>
+    <string name="error_login_invalid">Логин: 3–32 символа, латиница, цифры, точка, дефис</string>
+    <string name="error_login_required">Введите логин</string>
+    <string name="forgot_note">Если к аккаунту не привязана почта, восстановление недоступно — обратитесь к директору.</string>
 </resources>
