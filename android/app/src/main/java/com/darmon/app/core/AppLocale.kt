@@ -2,8 +2,9 @@ package com.darmon.app.core
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.Configuration
+import android.content.res.AssetManager
 import android.content.res.Resources
+import android.content.res.Configuration
 import com.darmon.app.data.local.entity.MedicineEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,24 +62,11 @@ object AppLocale {
     }
 
     /**
-     * Контекст для Compose: ОБЯЗАТЕЛЬНО остаётся ContextWrapper поверх Activity.
+     * Контекст с подменённой локалью — для attachBaseContext.
      *
-     * Раньше здесь вызывался base.createConfigurationContext(), который
-     * возвращает «голый» ContextImpl без Activity. hiltViewModel() ищет
-     * Activity, разворачивая цепочку ContextWrapper, не находит её и бросает
-     * IllegalStateException при первой же отрисовке — приложение закрывалось.
+     * Здесь createConfigurationContext безопасен: Activity остаётся тем же
+     * объектом, а этот контекст становится лишь его базой.
      */
-    fun composeContextFor(base: Context, tag: String): Context {
-        val locale = Locale(tag)
-        Locale.setDefault(locale)
-        val config = Configuration(base.resources.configuration)
-        config.setLocale(locale)
-        val localized: Resources = base.createConfigurationContext(config).resources
-        return object : ContextWrapper(base) {
-            override fun getResources(): Resources = localized
-        }
-    }
-
     fun contextFor(base: Context, tag: String): Context {
         val locale = Locale(tag)
         Locale.setDefault(locale)
@@ -86,6 +74,54 @@ object AppLocale {
         config.setLocale(locale)
         return base.createConfigurationContext(config)
     }
+
+    /**
+     * Контекст с подменённой локалью ДЛЯ Compose.
+     *
+     * Почему нель­зя просто вернуть createConfigurationContext(): этот метод
+     * отдаёт ContextImpl, который НЕ является ContextWrapper. Когда такой
+     * контекст попадает в LocalContext, цепочка «ContextWrapper → Activity»
+     * обрывается на первом шаге.
+     *
+     * А hiltViewModel() ищет Activity именно по этой цепочке:
+     *
+     *     while (context is ContextWrapper) {
+     *         if (context is ComponentActivity) return context
+     *         context = context.baseContext
+     *     }
+     *     throw IllegalStateException(...)
+     *
+     * ContextImpl под условие не подходит → Activity не найдена → исключение
+     * на первой же отрисовке. Это и был крах «приложение закрыто при запуске».
+     *
+     * Поэтому оборачиваем ИСХОДНЫЙ контекст (Activity) в ContextWrapper, а
+     * ресурсы берём из локализованного. Цепочка остаётся целой: обёртка →
+     * Activity → ... → hiltViewModel() находит нужное.
+     */
+    fun composeContextFor(base: Context, tag: String): Context {
+        val locale = Locale(tag)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        val localized = base.createConfigurationContext(config)
+        return LocaleContextWrapper(base, localized)
+    }
+}
+
+/**
+ * Обёртка, подменяющая только ресурсы.
+ *
+ * Всё остальное (в том числе baseContext, через который Hilt ищет Activity)
+ * делегируется исходному контексту. Никакой магии — только getResources()
+ * и getAssets().
+ */
+private class LocaleContextWrapper(
+    base: Context,
+    private val localized: Context,
+) : ContextWrapper(base) {
+
+    override fun getResources(): Resources = localized.resources
+
+    override fun getAssets(): AssetManager = localized.assets
 }
 
 fun MedicineEntity.primaryName(lang: String): String =

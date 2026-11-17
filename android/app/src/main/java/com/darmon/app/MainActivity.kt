@@ -55,6 +55,16 @@ class MainActivity : ComponentActivity() {
             var crashReport by remember { mutableStateOf(pendingCrash) }
             val lang by AppLocale.localeFlow.collectAsState()
             val baseContext = LocalContext.current
+            // ВАЖНО: именно composeContextFor, а не contextFor.
+            //
+            // contextFor() возвращает createConfigurationContext() — это
+            // ContextImpl, а не ContextWrapper. Попадая в LocalContext, он
+            // обрывает цепочку «ContextWrapper → Activity», по которой
+            // hiltViewModel() ищет Activity. Результат: IllegalStateException
+            // на первой отрисовке и «приложение закрыто из-за ошибки».
+            //
+            // composeContextFor() оборачивает исходную Activity в ContextWrapper
+            // и подменяет только ресурсы — цепочка остаётся целой.
             val localizedContext = remember(baseContext, lang) {
                 AppLocale.composeContextFor(baseContext, lang)
             }

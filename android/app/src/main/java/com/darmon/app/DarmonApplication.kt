@@ -1,7 +1,7 @@
 package com.darmon.app
 
-import android.app.Application
 import android.content.Context
+import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import io.sentry.android.core.SentryAndroid
 import timber.log.Timber
@@ -24,36 +25,46 @@ import javax.inject.Inject
 @HiltAndroidApp
 class DarmonApplication : Application(), Configuration.Provider {
 
+    // Тоже лениво: HiltWorkerFactory тянет за собой весь граф зависимостей
+    // WorkManager. Создавать его в момент внедрения — риск упасть до onCreate.
     @Inject
-    lateinit var workerFactory: HiltWorkerFactory
+    lateinit var workerFactoryProvider: Lazy<HiltWorkerFactory>
 
-    // dagger.Lazy: объекты создаются при первом обращении внутри runCatching,
-    // а не во время внедрения Hilt (где любая ошибка убивает процесс молча).
+    // dagger.Lazy: Hilt НЕ создаёт эти объекты в момент внедрения.
+    // Иначе конструктор SyncScheduler/CatalogUpdater выполнялся бы ещё до
+    // onCreate — вне любого runCatching, и любая ошибка там убивала процесс.
     @Inject
-    lateinit var syncScheduler: dagger.Lazy<SyncScheduler>
+    lateinit var syncScheduler: Lazy<SyncScheduler>
 
     @Inject
-    lateinit var catalogUpdater: dagger.Lazy<CatalogUpdater>
+    lateinit var catalogUpdater: Lazy<CatalogUpdater>
 
     /** Короткие фоновые задачи при старте — переживают уничтожение Activity. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
+            .setWorkerFactory(workerFactoryProvider.get())
             .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.DEBUG else Log.INFO)
             .build()
 
+    /**
+     * Ставим защиту от падений МАКСИМАЛЬНО РАНО — до Hilt.
+     *
+     * attachBaseContext вызывается раньше onCreate и раньше, чем Hilt
+     * создаст хоть один объект. Если упадёт инициализация зависимостей,
+     * причина уже будет записана и показана при следующем запуске.
+     */
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        // Раньше всего, ДО внедрения Hilt (Hilt_DarmonApplication.onCreate):
-        // иначе падение при сборке графа зависимостей не записывается.
-        runCatching { CrashGuard.install(this) }
+        runCatching { CrashGuard.install(base) }
     }
 
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
+
+        // CrashGuard уже установлен в attachBaseContext — раньше, чем здесь.
 
         // Sentry и каналы уведомлений тоже не должны ронять старт:
         // на некоторых прошивках getSystemService(NotificationManager) ведёт себя странно.
