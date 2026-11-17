@@ -1,0 +1,440 @@
+package com.darmon.app.ui.pos
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.darmon.app.R
+import com.darmon.app.data.local.dao.StaffDao
+import com.darmon.app.data.local.entity.MedicineEntity
+import com.darmon.app.data.local.entity.ShiftEntity
+import com.darmon.app.data.local.model.Money
+import com.darmon.app.data.repository.AuthRepository
+import com.darmon.app.data.repository.CartLine
+import com.darmon.app.data.repository.CatalogRepository
+import com.darmon.app.data.repository.PosItem
+import com.darmon.app.data.repository.SalesRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.util.UUID
+import javax.inject.Inject
+
+enum class PosFilter { ALL, IN_STOCK, OUT_OF_STOCK, PRESCRIPTION }
+
+data class PosItemUi(
+    val id: String,
+    val medicine: MedicineEntity,
+    val nameTg: String,
+    val nameRu: String?,
+    val dosage: String?,
+    val priceMinor: Long,
+    val purchasePriceMinor: Long,
+    val stockMilli: Long,
+    val nearestExpiry: Long?,
+    val isOutOfStock: Boolean,
+    val isLowStock: Boolean,
+) {
+    val priceText: String get() = Money.format(priceMinor)
+    val stockText: String get() = Money.formatQty(stockMilli)
+}
+
+data class CartLineUi(
+    val medicineId: String,
+    val nameTg: String,
+    val nameRu: String?,
+    val qtyMilli: Long,
+    val priceMinor: Long,
+    val stockMilli: Long,
+) {
+    val totalMinor: Long get() = Money.lineTotal(priceMinor, qtyMilli)
+    val totalText: String get() = Money.format(totalMinor)
+    val qtyText: String get() = Money.formatQty(qtyMilli)
+}
+
+data class CompletedReceiptUi(
+    val receiptNo: String,
+    val pharmacyName: String,
+    val paymentMethod: String,
+    val lines: List<CartLineUi>,
+    val discountMinor: Long,
+    val totalMinor: Long,
+)
+
+data class PosUiState(
+    val pharmacyName: String = "",
+    val staffName: String = "",
+    val query: String = "",
+    val activeFilter: PosFilter = PosFilter.ALL,
+    val results: List<PosItemUi> = emptyList(),
+    /** Автоматические аналоги для отсутствующих препаратов прямо в выдаче */
+    val autoAnalogsByMedId: Map<String, List<PosItemUi>> = emptyMap(),
+    val selectedDetailItem: PosItemUi? = null,
+    val selectedDetailAnalogs: List<PosItemUi> = emptyList(),
+    val cart: List<CartLineUi> = emptyList(),
+    val discountPercent: Int = 0,
+    val subtotalMinor: Long = 0,
+    val discountMinor: Long = 0,
+    val totalMinor: Long = 0,
+    val itemsCount: Int = 0,
+    val activeShift: ShiftEntity? = null,
+    val lastReceipt: CompletedReceiptUi? = null,
+    val isSearching: Boolean = false,
+    val searchTooShort: Boolean = false,
+    val notFound: Boolean = false,
+    val needsSetup: Boolean = false,
+    val isPaying: Boolean = false,
+    val message: String? = null,
+    val messageIsError: Boolean = false,
+) {
+    val totalText: String get() = Money.format(totalMinor)
+}
+
+@OptIn(FlowPreview::class)
+@HiltViewModel
+class PosViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val authRepository: AuthRepository,
+    private val catalogRepository: CatalogRepository,
+    private val salesRepository: SalesRepository,
+    private val staffDao: StaffDao,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(PosUiState())
+    val state: StateFlow<PosUiState> = _state.asStateFlow()
+
+    private val queryFlow = MutableStateFlow("")
+
+    private var pharmacyId: String? = null
+    private var cashierId: String = ""
+    private var cart = Cart()
+    private var knownItems = mutableMapOf<String, PosItemUi>()
+
+    init {
+        viewModelScope.launch {
+            authRepository.sessionFlow.collectLatest { session ->
+                val pharm = session.pharmacy
+                val staff = session.staff
+                pharmacyId = pharm?.id
+                cashierId = staff?.id.orEmpty()
+                val shift = if (pharm != null && staff != null) {
+                    staffDao.openShift(pharm.id, staff.id)
+                } else null
+
+                _state.update {
+                    it.copy(
+                        pharmacyName = pharm?.name.orEmpty(),
+                        staffName = staff?.fullName.orEmpty(),
+                        activeShift = shift,
+                        needsSetup = pharmacyId == null || cashierId.isBlank(),
+                    )
+                }
+                refreshList(_state.value.query)
+            }
+        }
+
+        viewModelScope.launch {
+            queryFlow.debounce(200).collectLatest { q -> refreshList(q) }
+        }
+    }
+
+    fun onQueryChange(value: String) {
+        _state.update { it.copy(query = value) }
+        queryFlow.value = value
+    }
+
+    fun onFilterChange(filter: PosFilter) {
+        _state.update { it.copy(activeFilter = filter) }
+        viewModelScope.launch { refreshList(_state.value.query) }
+    }
+
+    private suspend fun refreshList(rawQuery: String) {
+        val pharmacy = pharmacyId ?: return
+        val query = rawQuery.trim()
+
+        if (query.length == 1) {
+            _state.update { it.copy(searchTooShort = true, isSearching = false) }
+            return
+        }
+
+        _state.update { it.copy(isSearching = true, searchTooShort = false) }
+
+        val rawItems = runCatching {
+            if (query.isEmpty()) {
+                catalogRepository.browse(pharmacy, limit = 80)
+            } else {
+                catalogRepository.search(query, pharmacy, limit = 40)
+            }
+        }.getOrElse {
+            Timber.w(it, "Ошибка загрузки каталога кассы")
+            emptyList()
+        }
+
+        val mapped = rawItems.map(::toUi)
+        mapped.forEach { knownItems[it.id] = it }
+
+        val filter = _state.value.activeFilter
+        val filtered = mapped.filter { item ->
+            when (filter) {
+                PosFilter.ALL -> true
+                PosFilter.IN_STOCK -> !item.isOutOfStock
+                PosFilter.OUT_OF_STOCK -> item.isOutOfStock
+                PosFilter.PRESCRIPTION -> item.medicine.isPrescription
+            }
+        }
+
+        // Умный авто-подбор аналогов: для первых отсутствующих позиций (остаток = 0)
+        // мгновенно достаём из локального SQLite доступные заменители (stock > 0)!
+        val autoAnalogs = mutableMapOf<String, List<PosItemUi>>()
+        val outTargets = if (query.isNotEmpty() || filter == PosFilter.OUT_OF_STOCK) {
+            filtered.filter { it.isOutOfStock }.take(5)
+        } else {
+            emptyList()
+        }
+        for (outItem in outTargets) {
+            val substitutes = runCatching {
+                catalogRepository.analogsInStock(outItem.medicine, pharmacy, limit = 6)
+            }.getOrDefault(emptyList()).map(::toUi)
+            substitutes.forEach { knownItems[it.id] = it }
+            if (substitutes.isNotEmpty()) {
+                autoAnalogs[outItem.id] = substitutes
+            }
+        }
+
+        _state.update {
+            it.copy(
+                results = filtered,
+                autoAnalogsByMedId = autoAnalogs,
+                isSearching = false,
+                notFound = query.length >= 2 && filtered.isEmpty(),
+            )
+        }
+    }
+
+    fun openMedicineDetails(item: PosItemUi) {
+        val pharmacy = pharmacyId ?: return
+        viewModelScope.launch {
+            val analogs = runCatching {
+                catalogRepository.analogsInStock(item.medicine, pharmacy, limit = 10)
+            }.getOrDefault(emptyList()).map(::toUi)
+            analogs.forEach { knownItems[it.id] = it }
+            _state.update {
+                it.copy(
+                    selectedDetailItem = item,
+                    selectedDetailAnalogs = analogs,
+                )
+            }
+        }
+    }
+
+    fun closeMedicineDetails() {
+        _state.update { it.copy(selectedDetailItem = null, selectedDetailAnalogs = emptyList()) }
+    }
+
+    fun onBarcodeScanned(barcode: String) {
+        val pharmacy = pharmacyId ?: return
+        viewModelScope.launch {
+            val found = runCatching { catalogRepository.findByBarcode(barcode, pharmacy) }.getOrNull()
+            if (found == null) {
+                showMessage(context.getString(R.string.pos_barcode_not_found), isError = true)
+                return@launch
+            }
+            val ui = toUi(found)
+            knownItems[ui.id] = ui
+            _state.update { it.copy(query = ui.nameTg) }
+            if (ui.isOutOfStock) {
+                openMedicineDetails(ui)
+            } else {
+                addToCart(ui)
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------- смена
+    fun toggleShift() {
+        val pharm = pharmacyId ?: return
+        if (cashierId.isBlank()) return
+        viewModelScope.launch {
+            val current = _state.value.activeShift
+            val now = System.currentTimeMillis()
+            if (current == null) {
+                val opened = ShiftEntity(
+                    id = UUID.randomUUID().toString(),
+                    clientUuid = UUID.randomUUID().toString(),
+                    pharmacyId = pharm,
+                    cashierId = cashierId,
+                    openedAt = now,
+                    openingCashMinor = 0,
+                )
+                staffDao.upsertShift(opened)
+                _state.update { it.copy(activeShift = opened) }
+            } else {
+                staffDao.closeShift(current.id, now, 0)
+                _state.update { it.copy(activeShift = null) }
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------- корзина
+    fun addToCart(item: PosItemUi) {
+        if (item.isOutOfStock) {
+            openMedicineDetails(item)
+            return
+        }
+        knownItems[item.id] = item
+        val line = CartLine(
+            medicineId = item.id,
+            nameTg = item.nameTg,
+            qtyMilli = Cart.ONE_PACK_MILLI,
+            priceMinor = item.priceMinor,
+            purchasePriceMinor = item.purchasePriceMinor,
+        )
+        cart = cart.add(line, item.stockMilli)
+        publishCart()
+    }
+
+    fun changeQuantity(medicineId: String, deltaMilli: Long) {
+        val stock = knownItems[medicineId]?.stockMilli ?: Long.MAX_VALUE
+        cart = cart.changeQty(medicineId, deltaMilli, stock)
+        publishCart()
+    }
+
+    fun removeFromCart(medicineId: String) {
+        cart = cart.remove(medicineId)
+        publishCart()
+    }
+
+    fun setDiscountPercent(percent: Int) {
+        _state.update { it.copy(discountPercent = percent.coerceIn(0, 50)) }
+        publishCart()
+    }
+
+    fun clearCart() {
+        cart = cart.clear()
+        _state.update { it.copy(discountPercent = 0) }
+        publishCart()
+    }
+
+    private fun publishCart() {
+        val subtotal = cart.totalMinor
+        val pct = _state.value.discountPercent
+        val discount = (subtotal * pct) / 100L
+        val finalTotal = (subtotal - discount).coerceAtLeast(0L)
+
+        _state.update {
+            it.copy(
+                cart = cart.lines.map { line ->
+                    val known = knownItems[line.medicineId]
+                    CartLineUi(
+                        medicineId = line.medicineId,
+                        nameTg = line.nameTg,
+                        nameRu = known?.nameRu,
+                        qtyMilli = line.qtyMilli,
+                        priceMinor = line.priceMinor,
+                        stockMilli = known?.stockMilli ?: Long.MAX_VALUE,
+                    )
+                },
+                subtotalMinor = subtotal,
+                discountMinor = discount,
+                totalMinor = finalTotal,
+                itemsCount = cart.itemsCount,
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ оплата
+    fun checkout(paymentMethod: String) {
+        val pharmacy = pharmacyId
+        if (pharmacy == null || cashierId.isBlank()) {
+            showMessage(context.getString(R.string.pos_needs_setup), isError = true)
+            return
+        }
+        if (cart.isEmpty || _state.value.isPaying) return
+
+        val snapshotLines = _state.value.cart
+        val discountMinor = _state.value.discountMinor
+        val pharmName = _state.value.pharmacyName
+
+        _state.update { it.copy(isPaying = true) }
+        viewModelScope.launch {
+            val result = runCatching {
+                salesRepository.checkout(
+                    pharmacyId = pharmacy,
+                    cashierId = cashierId,
+                    shiftId = _state.value.activeShift?.id,
+                    lines = cart.toCheckoutLines(),
+                    paymentMethod = paymentMethod,
+                    allowNegativeStock = false,
+                    extraDiscountMinor = discountMinor,
+                )
+            }
+            result
+                .onSuccess { checkout ->
+                    cart = cart.clear()
+                    _state.update {
+                        it.copy(
+                            isPaying = false,
+                            discountPercent = 0,
+                            lastReceipt = CompletedReceiptUi(
+                                receiptNo = checkout.receiptNo,
+                                pharmacyName = pharmName,
+                                paymentMethod = paymentMethod,
+                                lines = snapshotLines,
+                                discountMinor = discountMinor,
+                                totalMinor = checkout.totalMinor,
+                            ),
+                            message = context.getString(
+                                R.string.pos_paid_ok,
+                                Money.format(checkout.totalMinor),
+                            ),
+                            messageIsError = false,
+                        )
+                    }
+                    publishCart()
+                    refreshList(_state.value.query)
+                }
+                .onFailure { error ->
+                    Timber.w(error, "Оплата не прошла")
+                    _state.update {
+                        it.copy(
+                            isPaying = false,
+                            message = context.getString(
+                                R.string.pos_pay_error,
+                                error.message ?: error.javaClass.simpleName,
+                            ),
+                            messageIsError = true,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun dismissReceipt() = _state.update { it.copy(lastReceipt = null) }
+
+    fun dismissMessage() = _state.update { it.copy(message = null) }
+
+    private fun showMessage(text: String, isError: Boolean) {
+        _state.update { it.copy(message = text, messageIsError = isError) }
+    }
+
+    private fun toUi(item: PosItem) = PosItemUi(
+        id = item.medicine.id,
+        medicine = item.medicine,
+        nameTg = item.medicine.nameTg,
+        nameRu = item.medicine.nameRu,
+        dosage = item.medicine.dosage,
+        priceMinor = item.priceMinor,
+        purchasePriceMinor = item.purchasePriceMinor,
+        stockMilli = item.stockMilli,
+        nearestExpiry = item.nearestExpiry,
+        isOutOfStock = item.isOutOfStock,
+        isLowStock = item.isLowStock,
+    )
+}

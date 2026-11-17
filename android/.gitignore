@@ -1,0 +1,28 @@
+# Секреты: только локально, никогда в git
+local.properties
+*.jks
+*.keystore
+google-services.json
+.env
+
+# Сборка
+build/
+.gradle/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.iml
+.idea/
+.android/
+
+# ---------------------------------------------------------------------------
+#  Ключи Firebase (админские) — НИКОГДА в репозиторий.
+#  Имя такого файла содержит «adminsdk» и случайный суффикс, поэтому
+#  перечисляем шаблоны, а не точные имена.
+# ---------------------------------------------------------------------------
+*-firebase-adminsdk-*.json
+*firebase-adminsdk*.json
+serviceAccountKey*.json
+service-account*.json
+*-adminsdk-*.json

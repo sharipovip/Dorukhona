@@ -1,0 +1,480 @@
+name: Android
+
+# ============================================================================
+#  Сборка подписанного APK и AAB «Дорухона» (com.darmon.app):
+#   * при пуше в main проверяются юнит-тесты;
+#   * по кнопке Run workflow (или при пуше тега v*) собирается ПОДПИСАННЫЙ
+#     Release APK (v1 + v2 + v3 подпись из GitHub Secrets KEYSTORE_*) + AAB
+#     и прикрепляется к GitHub Releases — такой APK ставится на любой телефон
+#     без блокировок Play Protect и обновляется поверх прошлых версий!
+# ============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      make_release:
+        description: "Прикрепить подписанный APK и AAB к GitHub Releases"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-ci.yml"
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    name: Тесты (быстро)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (кэш)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Сделать gradlew исполняемым
+        run: chmod +x gradlew
+
+      - name: local.properties
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          cat > local.properties <<PROPS
+          sdk.dir=$ANDROID_SDK_ROOT
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          PROPS
+
+      - name: Компиляция и юнит-тесты
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+  smoke:
+    name: Проверка запуска на эмуляторе
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    # ВАЖНО: gradlew и local.properties живут в android/, а не в корне репозитория.
+    # Без этой строки chmod +x gradlew падал с «No such file or directory»,
+    # хотя APK при этом собирался — падало только диагностическое задание.
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle (кэш)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Сделать gradlew исполняемым
+        run: chmod +x gradlew
+
+      - name: local.properties
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          cat > local.properties <<PROPS
+          sdk.dir=$ANDROID_SDK_ROOT
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          PROPS
+
+      - name: Собрать отладочный APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      # Включаем аппаратную виртуализацию — без неё эмулятор не поднимется
+      - name: Включить KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Запустить приложение и снять logcat
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # Почему x86_64: раннеры ubuntu-latest — это машины x86_64, поэтому
+          # эмулятор x86_64 работает через аппаратную виртуализацию (KVM) и
+          # загружается за 1–3 минуты. ARM-образ пришлось бы полностью
+          # эмулировать программно — это десятки минут и частые таймауты.
+          #
+          # Чтобы такой эмулятор мог поставить APK, отладочная сборка содержит
+          # x86_64 (см. abiFilters в android/app/build.gradle.kts). Release
+          # остаётся только под ARM — на телефонах разницы нет, APK легче.
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 1200
+          # Логи пишем в корень репозитория (в шаге эмулятора рабочая папка
+          # задаётся явно), APK берём из android/.
+          script: |
+            APK=android/app/build/outputs/apk/debug/app-debug.apk
+            if [ ! -f "$APK" ]; then
+              echo "::error title=Нет APK::Файл $APK не собран — шаг 'Собрать отладочный APK' упал раньше."
+              exit 1
+            fi
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -n com.darmon.app/.MainActivity
+            sleep 30
+            adb logcat -d > full-logcat.txt
+            # Ловим сразу три источника причины:
+            #  * DORUKHONA_CRASH — наша метка (пишется ДО системного обработчика
+            #    и уцелевает даже если «FATAL EXCEPTION» не успел попасть в лог);
+            #  * AndroidRuntime — стандартная метка падений;
+            #  * «Дорухона» — наш собственный лог с причиной ошибки старта.
+            adb logcat -d DORUKHONA_CRASH:E AndroidRuntime:E Дорухона:E '*:S' > crash.txt
+            echo "=== ЕСТЬ ЛИ СТРОКА ПРИЧИНЫ ==="
+            grep -c . crash.txt || true
+            echo "=== ПРИЛОЖЕНИЕ ЖИВО? ==="
+            if adb shell pidof com.darmon.app; then
+              echo "ЖИВО — процесса не упал"
+            else
+              echo "::error title=Приложение упало::Процесс com.darmon.app не найден. Стектрейс ниже и в артефакте logcat-i-stektreys."
+            fi
+            echo "=== ЭКРАН ==="
+            adb shell dumpsys activity activities | grep -i "mResumedActivity" || true
+            echo "=== СТЕКТРЕЙС ==="
+            cat crash.txt || true
+            # Снимок экрана — самое наглядное доказательство: видно, дошло ли
+            # приложение до экрана входа или показало экран ошибки.
+            adb exec-out screencap -p > screen.png || echo "снимок не снялся"
+            ls -la screen.png || true
+            echo "=== РАЗМЕР ЛОГОВ ==="
+            wc -l full-logcat.txt crash.txt || true
+
+      - name: Выложить логи
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat-i-stektreys
+          path: |
+            crash.txt
+            full-logcat.txt
+            screen.png
+            android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+
+  apk:
+    name: Сборка подписанного APK и AAB
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (кэш)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Сделать gradlew исполняемым
+        run: chmod +x gradlew
+
+      - name: Подготовка keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          # Убираем пробелы, переводы строк Windows (CRLF) и заголовки,
+          # иначе base64 -d падает на первом же неверном символе.
+          CLEAN=$(printf '%s' "$KEYSTORE_BASE64" | sed '/^-----/d' | tr -d ' \t\r\n')
+
+          if [ -z "$CLEAN" ]; then
+            echo "::error title=Нет ключа подписи::Секрет KEYSTORE_BASE64 не задан."
+            echo "Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "Имя: KEYSTORE_BASE64, значение: содержимое КЛЮЧ-ПОДПИСИ/KEYSTORE_BASE64.txt"
+            exit 1
+          fi
+
+          printf '%s' "$CLEAN" | base64 -d > release.keystore
+          SIZE=$(wc -c < release.keystore)
+          echo "Keystore декодирован: ${SIZE} байт"
+
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "::error title=Ключ повреждён::Файл слишком мал (${SIZE} байт)."
+            echo "Секрет KEYSTORE_BASE64 обрезан при вставке. Вставьте содержимое файла целиком."
+            exit 1
+          fi
+
+          # --- Диагностика: какие секреты забыты ---
+          MISSING=""
+          if [ -z "$KEYSTORE_PASSWORD" ]; then MISSING="${MISSING} KEYSTORE_PASSWORD"; fi
+          if [ -z "$KEY_ALIAS" ]; then MISSING="${MISSING} KEY_ALIAS"; fi
+
+          if [ -n "$MISSING" ]; then
+            echo "::warning title=Не все секреты заданы::Отсутствуют:${MISSING}."
+            echo "Задайте секреты правильно (Settings → Secrets and variables → Actions):"
+            echo "  KEYSTORE_PASSWORD = пароль от ключа"
+            echo "  KEY_ALIAS         = dorukhona"
+            echo "Без верных секретов подписанная сборка невозможна."
+          fi
+
+          # Секреты часто вставляют с лишним пробелом или переводом строки —
+          # обрезаем по краям, иначе пароль " W1tD... " с пробелом не подойдёт.
+          KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+          KS_PASS="${KEYSTORE_PASSWORD}"
+          K_ALIAS="${KEY_ALIAS:-dorukhona}"
+
+          # --- Подбор рабочей пары "пароль + алиас" ---
+          # Строгая проверка: только то, что реально задано в GitHub Secrets.
+          FOUND_PASS=""
+          FOUND_ALIAS=""
+          for P in "$KEYSTORE_PASSWORD"; do
+            [ -z "$P" ] && continue
+            for A in "$KEY_ALIAS" "dorukhona"; do
+              [ -z "$A" ] && continue
+              if keytool -list -keystore release.keystore \
+                   -storepass "$P" -alias "$A" >/dev/null 2>&1; then
+                FOUND_PASS="$P"
+                FOUND_ALIAS="$A"
+                break 2
+              fi
+            done
+          done
+
+          if [ -z "$FOUND_PASS" ]; then
+            echo "::error title=Ключ не открывается::Секреты не подходят к ключу из KEYSTORE_BASE64."
+            echo ""
+            echo "Что это значит: файл в секрете KEYSTORE_BASE64 подписан ДРУГИМ паролем,"
+            echo "чем вы указали в KEYSTORE_PASSWORD, либо алиас неверен."
+            echo ""
+            echo "Варианты решения:"
+            echo "  A) KEYSTORE_BASE64 могли заменить позже, чем KEYSTORE_PASSWORD, —"
+            echo "     обновите KEYSTORE_PASSWORD значением из файла ПАРОЛЬ_ПОДПИСИ.txt"
+            echo "     (личный пакет подписи, НЕ-ДЛЯ-РЕПОЗИТОРИЯ)."
+            echo "  B) Вы используете свой собственный ключ — укажите его настоящий пароль"
+            echo "     и алиас."
+            echo ""
+            echo "Секреты, которые сейчас видит workflow:"
+            echo "  KEYSTORE_BASE64   = задан (${SIZE} байт после декодирования)"
+            if [ -n "$KEYSTORE_PASSWORD" ]; then echo "  KEYSTORE_PASSWORD = задан, длина ${#KEYSTORE_PASSWORD} символов, но не подошёл"; else echo "  KEYSTORE_PASSWORD = не задан"; fi
+            if [ -n "$KEY_ALIAS" ]; then echo "  KEY_ALIAS         = '$KEY_ALIAS'"; else echo "  KEY_ALIAS         = не задан"; fi
+            echo ""
+            echo "Алиасы, которые есть внутри ключа (видно только с верным паролем):"
+            for P in "$KEYSTORE_PASSWORD"; do
+              [ -z "$P" ] && continue
+              keytool -list -keystore release.keystore -storepass "$P" 2>/dev/null \
+                | grep -iE "PrivateKeyEntry|SecretKeyEntry" && break
+            done
+            exit 1
+          fi
+
+          echo "Ключ подписи проверен, алиас: $FOUND_ALIAS"
+          {
+            echo "KEYSTORE_PASSWORD=$FOUND_PASS"
+            echo "KEY_ALIAS=$FOUND_ALIAS"
+          } >> "$GITHUB_ENV"
+
+      - name: google-services.json (если задан секрет)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          APPLICATION_ID: com.darmon.app
+        run: |
+          # Файл Firebase нужен только для пуш-уведомлений.
+          # Он НИКОГДА не лежит в репозитории: храним его целиком в секрете
+          # GOOGLE_SERVICES_JSON (Settings → Secrets → Actions).
+          #
+          # Если секрет не задан — шаг просто предупреждает и идёт дальше:
+          # сборка без пушей должна оставаться рабочей.
+          TARGET=app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > "$TARGET"
+
+            # Проверяем не просто «это JSON», а «это ТОТ файл».
+            # Самая частая ошибка: в секрет кладут ключ сервисного аккаунта
+            # (…-firebase-adminsdk-….json). Он тоже валидный JSON, но сборка
+            # с ним падает с непонятным «File google-services.json is missing
+            # api_key» — или, хуже, собирается и молча не работает.
+            python3 - "$TARGET" "$APPLICATION_ID" <<'PYEOF'
+          import json, sys
+
+          path, expected_pkg = sys.argv[1], sys.argv[2]
+
+          try:
+              data = json.load(open(path, encoding="utf-8"))
+          except Exception as e:
+              print(f"::error::Секрет GOOGLE_SERVICES_JSON — не корректный JSON ({e})")
+              sys.exit(1)
+
+          # Признаки ключа сервисного аккаунта
+          if data.get("type") == "service_account" or "private_key" in data:
+              print("::error::Это ключ сервисного аккаунта (adminsdk), а не google-services.json.")
+              print("::error::Нужен файл из Firebase Console → Project settings → "
+                    "Your apps → Android → google-services.json")
+              sys.exit(1)
+
+          # Признаки правильного файла
+          clients = data.get("client")
+          if not isinstance(clients, list) or not clients:
+              print("::error::В файле нет списка client[] — это не google-services.json.")
+              sys.exit(1)
+
+          app_id = clients[0].get("client_info", {}).get("mobilesdk_app_id", "")
+          if not app_id:
+              print("::error::В файле нет mobilesdk_app_id — это не google-services.json.")
+              sys.exit(1)
+
+          # Пакет должен совпадать, иначе Firebase не узнает приложение
+          pkg = clients[0].get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+          if pkg and pkg != expected_pkg:
+              print(f"::error::В файле пакет «{pkg}», а приложение собирается как «{expected_pkg}».")
+              print("::error::Скачайте google-services.json заново для пакета "
+                    f"«{expected_pkg}» в Firebase Console.")
+              sys.exit(1)
+
+          print(f"OK google-services.json: пакет {pkg or '(не указан)'}, app_id {app_id[:24]}…")
+          PYEOF
+
+            if [ $? -eq 0 ]; then
+              echo "✅ google-services.json записан ($(wc -c < "$TARGET") байт) — пуши включены"
+            else
+              rm -f "$TARGET"
+              exit 1
+            fi
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON не задан — собираем без пуш-уведомлений"
+          fi
+
+      - name: local.properties из секретов
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          R8_MINIFY: ${{ vars.R8_MINIFY }}
+        run: |
+          # versionCode обязан расти от сборки к сборке, иначе телефон
+          # откажется ставить APK поверх установленного.
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+
+          cat > local.properties <<PROPS
+          sdk.dir=$ANDROID_SDK_ROOT
+          VERSION_CODE=${VERSION_CODE}
+          VERSION_NAME=${VERSION_NAME}
+          SUPABASE_URL=${SUPABASE_URL:-}
+          SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+          API_BASE_URL=${API_BASE_URL:-}
+          SENTRY_DSN=${SENTRY_DSN:-}
+          KEYSTORE_FILE=release.keystore
+          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}
+          KEY_ALIAS=${KEY_ALIAS:-dorukhona}
+          KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}
+          R8_MINIFY=${R8_MINIFY:-false}
+          PROPS
+
+          echo "Версия: ${VERSION_NAME} (versionCode=${VERSION_CODE})"
+          sed 's/=.*/=<задано>/' local.properties
+
+      - name: Юнит-тесты
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Собрать подписанный Release APK (для установки на телефон)
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Собрать подписанный Release AAB (для Google Play)
+        run: ./gradlew --no-daemon bundleRelease
+
+      - name: Проверить подпись APK и подготовить файлы
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
+
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$APK_SRC"
+
+          cp "$APK_SRC" "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk"
+          if [ -f "$AAB_SRC" ]; then
+            cp "$AAB_SRC" "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.aab"
+          fi
+          ls -lh "$GITHUB_WORKSPACE/out"
+
+      - name: Опубликовать в GitHub Releases
+        if: ${{ inputs.make_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "Дорухона 1.0.${{ github.run_number }} (Подписанный APK)"
+          body: |
+            ### Дорухона 1.0.${{ github.run_number }} — Готовый подписанный APK
+
+            - **Для установки на телефон:** скачайте файл **`Dorukhona-1.0.${{ github.run_number }}.apk`** (подписан вашим ключом по схемам v1 + v2 + v3, не конфликтует и обновляется поверх прошлых версий).
+            - **Для Google Play Console:** файл `Dorukhona-1.0.${{ github.run_number }}.aab`.
+
+            > Если на телефоне раньше стояла старая тестовая debug-версия с другим пакетом — её можно удалить, а эту релизную версию ставить и обновлять напрямую.
+          files: |
+            out/Dorukhona-1.0.*.apk
+            out/Dorukhona-1.0.*.aab
+          prerelease: false
+          draft: false
+
+      - name: Итог в Summary
+        if: always()
+        run: |
+          {
+            echo "## Дорухона — релизная сборка 1.0.${GITHUB_RUN_NUMBER}"
+            echo ""
+            if [ -f "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" ]; then
+              SIZE=$(du -h "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" | cut -f1)
+              echo "✅ Подписанный Release APK собран и проверен: **${SIZE}**"
+              echo ""
+              echo "Скачать для телефона: вкладка **[Releases](https://github.com/${{ github.repository }}/releases)** → `Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk`"
+            else
+              echo "❌ APK не собран — проверьте лог выше"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

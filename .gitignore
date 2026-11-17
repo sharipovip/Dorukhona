@@ -1,12 +1,37 @@
-*.iml
+# Секреты — никогда в git
+.env
+local.properties
+*.jks
+*.keystore
+google-services.json
+*-service-account*.json
+.netrc
+
+# Сборка
+build/
 .gradle/
-/local.properties
-/.idea/
-.DS_Store
-/build/
-/app/build/
+artifacts/
 captures/
-.externalNativeBuild/
-.cxx/
-*.apk
-*.aab
+.idea/
+*.iml
+
+# Мок-состояние
+tools/mock-worker/.state.json
+
+# Служебные файлы Gradle
+.android/
+
+# Локальный ключ подписи — только в GitHub Secrets
+signing/
+release.keystore
+
+# ---------------------------------------------------------------------------
+#  Ключи Firebase (админские) — НИКОГДА в репозиторий.
+#  Имя такого файла содержит «adminsdk» и случайный суффикс, поэтому
+#  перечисляем шаблоны, а не точные имена.
+# ---------------------------------------------------------------------------
+*-firebase-adminsdk-*.json
+*firebase-adminsdk*.json
+serviceAccountKey*.json
+service-account*.json
+*-adminsdk-*.json
