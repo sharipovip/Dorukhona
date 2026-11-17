@@ -17,6 +17,7 @@ import com.darmon.app.core.AppLocale
 import com.darmon.app.core.CrashGuard
 import com.darmon.app.core.FallbackErrorView
 import com.darmon.app.ui.navigation.DarmonNavHost
+import com.darmon.app.ui.permissions.PermissionsGate
 import com.darmon.app.ui.screens.CrashReportScreen
 import com.darmon.app.ui.screens.SplashScreen
 import com.darmon.app.ui.theme.DarmonTheme
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
             setContent {
                 var crashReport by remember { mutableStateOf(pendingCrash) }
                 var splashDone by remember { mutableStateOf(false) }
+                var permissionsDone by remember { mutableStateOf(false) }
 
                 // Язык: строки берутся через ресурсы (attachBaseContext), а
                 // при смене языка Activity перезапускается — иначе уже
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { crashReport = null },
                         )
                         !splashDone -> SplashScreen(onFinished = { splashDone = true })
+                        !permissionsDone -> PermissionsGate(onDone = { permissionsDone = true })
                         else -> DarmonNavHost(
                             recoveryAccessToken = recoveryTokenState,
                             onRecoveryHandled = { recoveryTokenState = null },

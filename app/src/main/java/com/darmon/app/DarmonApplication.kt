@@ -91,12 +91,12 @@ class DarmonApplication : Application(), Configuration.Provider {
         runCatching { syncScheduler.get().ensurePeriodic() }
             .onFailure { Timber.w(it, "Расписание синхронизации не создано — работаем офлайн") }
 
-        // Первый запуск: загружаем демо-справочник из APK, чтобы касса работала
-        // сразу, даже без интернета. Настоящий каталог потом заменит его целиком.
+        // Первый запуск: загружаем стартовый справочник из APK, чтобы касса
+        // работала сразу, даже без интернета. Каталог с сервера потом заменит его целиком.
         appScope.launch {
-            runCatching { catalogUpdater.get().seedDemoCatalogIfEmpty() }
-                .onSuccess { if (it) Timber.i("Демо-каталог загружен из APK") }
-                .onFailure { Timber.w(it, "Демо-каталог не загружен") }
+            runCatching { catalogUpdater.get().seedCatalogIfEmpty() }
+                .onSuccess { if (it) Timber.i("Стартовый каталог загружен из APK") }
+                .onFailure { Timber.w(it, "Стартовый каталог не загружен") }
         }
     }
 

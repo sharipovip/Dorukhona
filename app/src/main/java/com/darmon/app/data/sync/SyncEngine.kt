@@ -55,7 +55,7 @@ class SyncEngine @Inject constructor(
 ) {
 
     suspend fun syncNow(): SyncReport {
-        runCatching { catalogUpdater.seedDemoCatalogIfEmpty() }
+        runCatching { catalogUpdater.seedCatalogIfEmpty() }
 
         val pharmacyId = settings.pharmacyIdValue()
             ?: return SyncReport(fatalError = "Филиал не выбран")

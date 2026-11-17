@@ -30,11 +30,9 @@
     <string name="error_fields_required">Заполните все обязательные поля</string>
     <string name="error_invalid_credentials">Неверная почта или пароль (либо аккаунт заблокирован)</string>
     <string name="offline_ready_badge">SQLite-кэш активен — работает даже без интернета</string>
-    <string name="demo_section_title">Быстрый демо-вход (с готовыми остатками)</string>
-    <string name="demo_role_director">Директор</string>
-    <string name="demo_role_manager">Заведующий</string>
-    <string name="demo_role_cashier">Кассир</string>
-    <string name="seed_starter_stock">Заполнить склад демо-остатками (24 препарата)</string>
+
+
+
 
     <string name="role_director">Директор</string>
     <string name="role_manager">Заведующий аптекой</string>

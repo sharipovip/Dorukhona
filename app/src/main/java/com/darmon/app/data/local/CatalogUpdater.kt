@@ -37,31 +37,31 @@ class CatalogUpdater @Inject constructor(
     suspend fun currentVersion(): String? = catalogDao.meta(CatalogDatabase.META_VERSION)
 
     /**
-     * Первый запуск без сервера: кладём в базу демо-справочник из APK
-     * (17 препаратов, собранных тем же пайплайном).
+     * Первый запуск без сервера: кладём в базу стартовый справочник из APK
+     * (24 реальных препарата из официальных реестров, тот же пайплайн).
      *
-     * Зачем: человек установил APK — и сразу может потрогать кассу, поиск и аналоги,
-     * не дожидаясь, пока заработает шлюз. Как только появится настоящий каталог,
-     * он заменит демо-версию целиком.
+     * Зачем: человек установил APK — и сразу может пользоваться кассой, поиском
+     * и аналогами, не дожидаясь шлюза. Как только появится настоящий каталог,
+     * он заменит стартовую версию целиком (версия «seed» ≠ версия снапшота).
      */
-    suspend fun seedDemoCatalogIfEmpty(): Boolean {
+    suspend fun seedCatalogIfEmpty(): Boolean {
         if (catalogDao.count() > 0) return false
 
         // ВАЖНО: Gradle при упаковке автоматически распаковывает файлы *.gz —
-        // в APK исходный «catalog-demo.jsonl.gz» лежит как «catalog-demo.jsonl».
+        // в APK исходный «catalog-seed.jsonl.gz» лежит как «catalog-seed.jsonl».
         // Поэтому пробуем оба имени: так сборка не сломается, даже если
         // сжатие когда-нибудь отключат.
         val bytes = runCatching {
-            val name = DEMO_ASSET_CANDIDATES.firstOrNull { candidate ->
+            val name = SEED_ASSET_CANDIDATES.firstOrNull { candidate ->
                 runCatching { context.assets.open(candidate).close(); true }.getOrDefault(false)
-            } ?: DEMO_ASSET
+            } ?: SEED_ASSET
             context.assets.open(name).use { it.readBytes() }
         }.getOrElse {
-            Timber.w(it, "Демо-каталог в APK не найден")
+            Timber.w(it, "Стартовый каталог в APK не найден")
             return false
         }
-        return applySnapshot(bytes.inputStream(), DEMO_VERSION, null)
-            .onFailure { Timber.w(it, "Демо-каталог не загружен") }
+        return applySnapshot(bytes.inputStream(), SEED_VERSION, null)
+            .onFailure { Timber.w(it, "Стартовый каталог не загружен") }
             .isSuccess
     }
 
@@ -174,11 +174,11 @@ class CatalogUpdater @Inject constructor(
     }
 
     private companion object {
-        const val DEMO_ASSET = "catalog-demo.jsonl.gz"
+        const val SEED_ASSET = "catalog-seed.jsonl.gz"
 
         /** Порядок поиска: сначала как есть, потом распакованный Gradle-ом. */
-        val DEMO_ASSET_CANDIDATES = listOf("catalog-demo.jsonl.gz", "catalog-demo.jsonl")
-        const val DEMO_VERSION = "demo"
+        val SEED_ASSET_CANDIDATES = listOf("catalog-seed.jsonl.gz", "catalog-seed.jsonl")
+        const val SEED_VERSION = "seed"
     }
 }
 

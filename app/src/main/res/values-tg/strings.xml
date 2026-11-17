@@ -30,11 +30,9 @@
     <string name="error_fields_required">Ҳамаи майдонҳои ҳатмиро пур кунед</string>
     <string name="error_invalid_credentials">Почта ё рамз нодуруст аст (ё ҳисоб баста шудааст)</string>
     <string name="offline_ready_badge">Кэши SQLite фаъол аст — бе интернет низ кор мекунад</string>
-    <string name="demo_section_title">Санҷиши фаврӣ (бо маълумоти намунавӣ)</string>
-    <string name="demo_role_director">Директор</string>
-    <string name="demo_role_manager">Мудир</string>
-    <string name="demo_role_cashier">Хазинадор</string>
-    <string name="seed_starter_stock">Пур кардани анбор бо бақияҳои намунавӣ (24 дору)</string>
+
+
+
 
     <string name="role_director">Директор</string>
     <string name="role_manager">Мудири дорухона</string>

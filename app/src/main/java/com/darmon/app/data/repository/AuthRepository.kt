@@ -10,16 +10,10 @@ import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.dao.SyncQueueDao
-import com.darmon.app.data.local.entity.InventoryBatchEntity
-import com.darmon.app.data.local.entity.InventoryEntity
-import com.darmon.app.data.local.entity.LowStockAlertEntity
 import com.darmon.app.data.local.entity.PharmacyEntity
-import com.darmon.app.data.local.entity.SaleEntity
-import com.darmon.app.data.local.entity.SaleItemEntity
 import com.darmon.app.data.local.entity.StaffEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
-import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.sync.SyncScheduler
 import com.darmon.app.core.push.PushTokens
@@ -120,7 +114,7 @@ class AuthRepository @Inject constructor(
         // Логин без email — внутренний «синтетический» адрес только для Supabase Auth:
         // почта НЕ нужна и никуда не отправляется. Введённый текст с «@» считаем e-mail как раньше.
         val cleanEmail = if (cleanIdentifier.contains("@")) cleanIdentifier else "$cleanIdentifier@darmon.local"
-        catalogUpdater.seedDemoCatalogIfEmpty()
+        catalogUpdater.seedCatalogIfEmpty()
 
         if (supabaseApi.isConfigured) {
             val onlineResult = runCatching {
@@ -228,7 +222,6 @@ class AuthRepository @Inject constructor(
         username: String,
         password: String,
         optionalEmail: String,
-        seedSampleStock: Boolean,
     ): Result<StaffEntity> = runCatching {
         val cleanUsername = username.trim().lowercase()
         check(USERNAME_REGEX.matches(cleanUsername)) {
@@ -236,7 +229,7 @@ class AuthRepository @Inject constructor(
         }
         check(password.length >= 8) { "Пароль — минимум 8 символов" }
         check(pharmacyName.isNotBlank()) { "Укажите название аптеки" }
-        catalogUpdater.seedDemoCatalogIfEmpty()
+        catalogUpdater.seedCatalogIfEmpty()
 
         val cleanEmail = optionalEmail.trim().lowercase().ifBlank { "$cleanUsername@darmon.local" }
         val now = System.currentTimeMillis()
@@ -335,95 +328,9 @@ class AuthRepository @Inject constructor(
             staffDao.upsert(director)
         }
 
-        if (seedSampleStock) {
-            seedRichInventoryIfEmpty(pharmacyId)
-        }
-
         activateSession(director, pharmacyId, token)
         syncScheduler.syncNow()
         director
-    }
-
-    /**
-     * Демо-вход в 1 нажатие (Директор / Заведующий / Кассир) с полным набором
-     * реалистичных остатков, аналогов, дефицита, сроков годности и чеков.
-     */
-    suspend fun signInDemo(role: String): Result<StaffEntity> = runCatching {
-        catalogUpdater.seedDemoCatalogIfEmpty()
-        val now = System.currentTimeMillis()
-        val orgId = "00000000-0000-0000-0000-0000000000a1"
-        val pharm1Id = "00000000-0000-0000-0000-0000000000b1"
-        val pharm2Id = "00000000-0000-0000-0000-0000000000b2"
-
-        val branches = listOf(
-            PharmacyEntity(
-                id = pharm1Id,
-                orgId = orgId,
-                name = "Дорухона №1 (Марказӣ)",
-                address = "ш. Бохтар, кӯч. Борбад 14",
-                phone = "+992 900 10 20 30",
-                isActive = true,
-                createdAt = now - 86_400_000L * 30,
-            ),
-            PharmacyEntity(
-                id = pharm2Id,
-                orgId = orgId,
-                name = "Дорухона №2 (Шоҳроҳ)",
-                address = "ш. Душанбе, х. Рӯдакӣ 85",
-                phone = "+992 900 40 50 60",
-                isActive = true,
-                createdAt = now - 86_400_000L * 15,
-            ),
-        )
-        pharmacyDao.upsertAll(branches)
-
-        val demoStaff = listOf(
-            StaffEntity(
-                id = "00000000-0000-0000-0000-0000000000c1",
-                userId = "demo-director",
-                orgId = orgId,
-                pharmacyId = pharm1Id,
-                fullName = "Шарипов Фирдавс (Директор)",
-                email = "director@dorukhona.tj",
-                role = PermissionMatrix.DIRECTOR,
-                passwordHash = hashPassword("director@dorukhona.tj", "12345678"),
-                isActive = true,
-                createdAt = now - 86_400_000L * 30,
-            ),
-            StaffEntity(
-                id = "00000000-0000-0000-0000-0000000000c2",
-                userId = "demo-manager",
-                orgId = orgId,
-                pharmacyId = pharm1Id,
-                fullName = "Раҳимова Мадина (Мудир)",
-                email = "manager@dorukhona.tj",
-                role = PermissionMatrix.MANAGER,
-                passwordHash = hashPassword("manager@dorukhona.tj", "12345678"),
-                isActive = true,
-                createdAt = now - 86_400_000L * 25,
-            ),
-            StaffEntity(
-                id = "00000000-0000-0000-0000-0000000000c3",
-                userId = "demo-cashier",
-                orgId = orgId,
-                pharmacyId = pharm1Id,
-                fullName = "Каримов Далер (Дорусоз-кассир)",
-                email = "cashier@dorukhona.tj",
-                role = PermissionMatrix.CASHIER,
-                passwordHash = hashPassword("cashier@dorukhona.tj", "12345678"),
-                isActive = true,
-                createdAt = now - 86_400_000L * 20,
-            ),
-        )
-        staffDao.upsertAll(demoStaff)
-
-        seedRichInventoryIfEmpty(pharm1Id)
-        seedRichInventoryIfEmpty(pharm2Id)
-        seedSampleSalesIfEmpty(pharm1Id, demoStaff.last().id)
-
-        val chosen = demoStaff.firstOrNull { it.role == role } ?: demoStaff.first()
-        activateSession(chosen, pharm1Id, null)
-        chosen
     }
 
     /** Сброс пароля по e-mail (штатный механизм Supabase Auth + Resend SMTP). */
@@ -526,7 +433,6 @@ class AuthRepository @Inject constructor(
             createdAt = now,
         )
         pharmacyDao.upsert(branch)
-        seedRichInventoryIfEmpty(branch.id)
         branch
     }
 
@@ -567,180 +473,6 @@ class AuthRepository @Inject constructor(
         // Телефон подписывается на уведомления этой аптеки.
         // Если Firebase не настроен — PushTokens просто ничего не делает.
         PushTokens.subscribeTo(appContext, pharmacyId)
-    }
-
-    /**
-     * Заполняет склад продуманными данными по всем препаратам каталога:
-     *  - часть препаратов с остатком 0 (например, Парацетамол 500, Амоксициллин, Но-шпа),
-     *    при этом их аналоги (Панадол, Флемоксин, Дротаверин) ЕСТЬ на полке — умный подбор
-     *    аналогов виден с первой секунды!
-     *  - часть препаратов в дефиците (остаток <= min_threshold) — для проверки автозаказа!
-     *  - часть препаратов с истекающим сроком (через 18–40 дней) — для контроля FEFO!
-     */
-    suspend fun seedRichInventoryIfEmpty(pharmacyId: String) {
-        if (inventoryDao.countForPharmacy(pharmacyId) > 0) return
-        val medicines = catalogDao.browseAll(limit = 100)
-        if (medicines.isEmpty()) return
-
-        val now = System.currentTimeMillis()
-        val dayMs = 86_400_000L
-
-        // Намеренно обнуляем 4 ходовых препарата, у которых есть точные аналоги в каталоге
-        val outOfStockNames = setOf(
-            "Парасетамол 500 мг №20",
-            "Амокситсиллин 500 мг №20",
-            "Ношпа 40 мг №6",
-            "Омепразол 20 мг №30",
-        )
-        val lowStockNames = setOf(
-            "Ибупрофен 400 мг №20",
-            "Азитромитсин 500 мг №3",
-            "Лоратадин 10 мг №10",
-        )
-
-        val invList = mutableListOf<InventoryEntity>()
-        val batches = mutableListOf<InventoryBatchEntity>()
-        val alerts = mutableListOf<LowStockAlertEntity>()
-
-        medicines.forEachIndexed { idx, med ->
-            val qtyUnits = when {
-                med.nameTg in outOfStockNames -> 0L
-                med.nameTg in lowStockNames -> 4L
-                else -> 25L + (idx * 7L) % 60L
-            }
-            val thresholdUnits = 10L
-            val retailSomoni = 8L + (idx * 5L) % 42L
-            val purchaseSomoni = (retailSomoni * 68L) / 100L
-            val daysLeft = when {
-                idx % 6 == 1 -> 22L      // скоро истекает
-                idx % 8 == 3 -> 45L      // внимание: меньше 60 дней
-                else -> 240L + (idx * 30L)
-            }
-            val expiryMillis = now + daysLeft * dayMs
-
-            val qtyMilli = qtyUnits * 1_000L
-            val thresholdMilli = thresholdUnits * 1_000L
-            val purchaseMinor = purchaseSomoni * 100L
-            val retailMinor = retailSomoni * 100L
-
-            invList += InventoryEntity(
-                id = UUID.nameUUIDFromBytes("inv:$pharmacyId:${med.id}".toByteArray()).toString(),
-                pharmacyId = pharmacyId,
-                medicineId = med.id,
-                quantityMilli = qtyMilli,
-                reservedMilli = 0,
-                minThresholdMilli = thresholdMilli,
-                purchasePriceMinor = purchaseMinor,
-                retailPriceMinor = retailMinor,
-                nearestExpiry = expiryMillis,
-                isActive = true,
-                version = 1,
-                updatedAt = now,
-            )
-
-            if (qtyMilli > 0) {
-                batches += InventoryBatchEntity(
-                    id = UUID.nameUUIDFromBytes("batch:$pharmacyId:${med.id}".toByteArray()).toString(),
-                    pharmacyId = pharmacyId,
-                    medicineId = med.id,
-                    batchNumber = "B-${2026}-${100 + idx}",
-                    expiryDate = expiryMillis,
-                    quantityMilli = qtyMilli,
-                    purchasePriceMinor = purchaseMinor,
-                    retailPriceMinor = retailMinor,
-                )
-            }
-
-            if (qtyMilli <= thresholdMilli) {
-                alerts += LowStockAlertEntity(
-                    id = UUID.nameUUIDFromBytes("alert:$pharmacyId:${med.id}".toByteArray()).toString(),
-                    pharmacyId = pharmacyId,
-                    medicineId = med.id,
-                    alertType = if (qtyMilli == 0L) "out_of_stock" else "low_stock",
-                    quantityMilli = qtyMilli,
-                    thresholdMilli = thresholdMilli,
-                    isResolved = false,
-                    createdAt = now,
-                )
-            }
-        }
-
-        appDatabase.withTransaction {
-            inventoryDao.upsertAll(invList)
-            if (batches.isNotEmpty()) inventoryDao.upsertBatches(batches)
-            alerts.forEach { inventoryDao.upsertAlert(it) }
-        }
-    }
-
-    private suspend fun seedSampleSalesIfEmpty(pharmacyId: String, cashierId: String) {
-        if (salesDao.totalCount() > 0) return
-        val medicines = catalogDao.browseAll(limit = 12)
-        if (medicines.size < 4) return
-
-        val now = System.currentTimeMillis()
-        val hourMs = 3_600_000L
-        val methods = listOf("cash", "card", "qr", "cash", "card")
-
-        appDatabase.withTransaction {
-            methods.forEachIndexed { idx, method ->
-                val medA = medicines[(idx * 2) % medicines.size]
-                val medB = medicines[(idx * 2 + 1) % medicines.size]
-                val invA = inventoryDao.get(pharmacyId, medA.id)
-                val invB = inventoryDao.get(pharmacyId, medB.id)
-                val priceA = invA?.retailPriceMinor ?: 1500L
-                val costA = invA?.purchasePriceMinor ?: 1000L
-                val priceB = invB?.retailPriceMinor ?: 2400L
-                val costB = invB?.purchasePriceMinor ?: 1600L
-
-                val qtyA = 2_000L
-                val qtyB = 1_000L
-                val totalA = Money.lineTotal(priceA, qtyA)
-                val totalB = Money.lineTotal(priceB, qtyB)
-                val total = totalA + totalB
-                val saleId = UUID.randomUUID().toString()
-                val occurredAt = now - idx * 3 * hourMs
-
-                salesDao.upsertSale(
-                    SaleEntity(
-                        id = saleId,
-                        clientUuid = UUID.randomUUID().toString(),
-                        pharmacyId = pharmacyId,
-                        cashierId = cashierId,
-                        receiptNo = "10${idx + 1}-DEMO",
-                        subtotalMinor = total,
-                        discountMinor = 0,
-                        totalMinor = total,
-                        paymentMethod = method,
-                        occurredAt = occurredAt,
-                        syncStatus = SyncStatus.DONE,
-                    )
-                )
-                salesDao.upsertItems(
-                    listOf(
-                        SaleItemEntity(
-                            id = UUID.randomUUID().toString(),
-                            saleId = saleId,
-                            medicineId = medA.id,
-                            medicineNameTg = medA.nameTg,
-                            quantityMilli = qtyA,
-                            priceMinor = priceA,
-                            purchasePriceMinor = costA,
-                            totalMinor = totalA,
-                        ),
-                        SaleItemEntity(
-                            id = UUID.randomUUID().toString(),
-                            saleId = saleId,
-                            medicineId = medB.id,
-                            medicineNameTg = medB.nameTg,
-                            quantityMilli = qtyB,
-                            priceMinor = priceB,
-                            purchasePriceMinor = costB,
-                            totalMinor = totalB,
-                        ),
-                    )
-                )
-            }
-        }
     }
 
     private fun hashPassword(email: String, password: String): String {

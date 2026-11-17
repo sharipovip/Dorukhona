@@ -32,15 +32,12 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -58,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,13 +68,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.darmon.app.BuildConfig
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
-import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
-import com.darmon.app.ui.theme.BrandGreenLight
 import com.darmon.app.ui.theme.BrandGreenVibrant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,7 +118,6 @@ class LoginViewModel @Inject constructor(
         username: String,
         optionalEmail: String,
         password: String,
-        seedStock: Boolean,
         onSuccess: (String) -> Unit,
     ) {
         _state.update { it.copy(loading = true, error = null, infoMessage = null) }
@@ -135,7 +129,6 @@ class LoginViewModel @Inject constructor(
                 username = username,
                 password = password,
                 optionalEmail = optionalEmail,
-                seedSampleStock = seedStock,
             ).onSuccess { staff ->
                 _state.update { it.copy(loading = false) }
                 onSuccess(staff.role)
@@ -182,7 +175,6 @@ fun LoginScreen(
     var pharmacyName by remember { mutableStateOf("") }
     var pharmacyAddress by remember { mutableStateOf("") }
     var directorName by remember { mutableStateOf("") }
-    var seedStarterStock by remember { mutableStateOf(true) }
 
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
@@ -451,25 +443,6 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (selectedTab == 1) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { seedStarterStock = !seedStarterStock },
-                    ) {
-                        Checkbox(
-                            checked = seedStarterStock,
-                            onCheckedChange = { seedStarterStock = it },
-                        )
-                        Text(
-                            text = stringResource(R.string.seed_starter_stock),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-
                 val shownError = localError ?: state.error
                 if (!shownError.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
@@ -508,7 +481,6 @@ fun LoginScreen(
                                 username = loginOrEmail.lowercase(),
                                 optionalEmail = optionalEmail,
                                 password = password,
-                                seedStock = seedStarterStock,
                                 onSuccess = onLoggedIn,
                             )
                         }
@@ -607,6 +579,15 @@ fun LoginScreen(
                     )
                 }
             }
+
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "Создатель: Парвиз Шарипов · SHARIPOV · v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }
