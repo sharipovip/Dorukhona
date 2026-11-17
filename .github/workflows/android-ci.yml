@@ -145,24 +145,17 @@ jobs:
           emulator-boot-timeout: 1200
           # Логи пишем в корень репозитория (в шаге эмулятора рабочая папка
           # задаётся явно), APK берём из android/.
+          # Каждая строка script запускается отдельно: не использовать переменные
+          # и многострочные shell-блоки, их состояние между строками теряется.
           script: |
-            APK=android/app/build/outputs/apk/debug/app-debug.apk
-            if [ ! -f "$APK" ]; then
-              echo "::error title=Нет APK::Файл $APK не собран — шаг 'Собрать отладочный APK' упал раньше."
-              exit 1
-            fi
-            adb install -r "$APK"
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am start -n com.darmon.app/.MainActivity
             sleep 30
             adb logcat -d > full-logcat.txt
             adb logcat -d AndroidRuntime:E '*:S' > crash.txt
             echo "=== ПРИЛОЖЕНИЕ ЖИВО? ==="
-            if adb shell pidof com.darmon.app; then
-              echo "ЖИВО — процесса не упал"
-            else
-              echo "::error title=Приложение упало::Процесс com.darmon.app не найден. Стектрейс ниже и в артефакте logcat-i-stektreys."
-            fi
+            adb shell pidof com.darmon.app || echo "::error title=Приложение упало::Процесс com.darmon.app не найден."
             echo "=== ЭКРАН ==="
             adb shell dumpsys activity activities | grep -i "mResumedActivity" || true
             echo "=== СТЕКТРЕЙС ==="
