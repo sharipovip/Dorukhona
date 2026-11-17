@@ -18,6 +18,9 @@ Offline-first Android-приложение для аптеки и аптечно
 | [`docs/08_УСТАНОВКА_APK_И_РЕЛИЗ.md`](docs/08_УСТАНОВКА_APK_И_РЕЛИЗ.md) | **Почему APK не ставился на телефон**: 4 корневые причины, что исправлено, как собрать и проверить подписанный релиз |
 | [`.env.example`](.env.example) | Шаблон серверных/CLI-переменных (Supabase, Cloudflare, R2, FCM, SMTP) |
 | [`local.properties.example`](local.properties.example) | Шаблон того, что попадает в APK (только 3 значения) |
+| [`docs/09_ПРОВЕРКА_НА_ТЕЛЕФОНЕ.md`](docs/09_ПРОВЕРКА_НА_ТЕЛЕФОНЕ.md) | **Чек-лист проверки на телефоне** (Samsung A15) + ручные шаги: Resend/SMTP, Firebase, каталог |
+| [`docs/10_GOOGLE_PLAY.md`](docs/10_GOOGLE_PLAY.md) | **Публикация в Play Console** шаг за шагом + `play/` (иконка 512, баннер, тексты RU/TG) |
+| [`docs/privacy-policy.md`](docs/privacy-policy.md) | **Политика конфиденциальности** (хостится через GitHub Pages) |
 
 ## Статус
 
