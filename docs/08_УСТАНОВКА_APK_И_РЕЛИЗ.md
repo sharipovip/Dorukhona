@@ -25,7 +25,7 @@
 
 ## 2. Что именно изменено
 
-### 2.1. Подпись (`android/app/build.gradle.kts`)
+### 2.1. Подпись (`app/build.gradle.kts`)
 
 Появился настоящий `signingConfigs.release`, который включается **только если найден keystore**:
 

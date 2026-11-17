@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dorukhona_primary">#0E7C7B</color>
-    <color name="dorukhona_bg">#F7FAFA</color>
+    <color name="brand_green">#FF1B7F5A</color>
+    <color name="brand_green_dark">#FF0F5138</color>
+    <color name="white">#FFFFFFFF</color>
 </resources>

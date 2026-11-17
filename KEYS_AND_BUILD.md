@@ -13,7 +13,7 @@ Dorukhona/                     <- это и есть ваш репозитори
 │   ├── android-ci.yml           тесты + подписанный APK + AAB + GitHub Release
 │   ├── catalog-weekly.yml       обновление каталога лекарств (каждый понедельник 03:00)
 │   └── cloudflare-worker.yml    деплой шлюза Cloudflare
-├── android/                   <- приложение (Kotlin + Compose)
+├── app/                        <- приложение (Kotlin + Compose), в корне — как в демо
 ├── supabase/                  <- 28 таблиц, 53 RLS-политики, тесты безопасности
 ├── tools/                     <- пайплайн каталога + локальный мок шлюза
 ├── cloudflare-worker/         <- Edge Gateway (кэш каталога, синхронизация)
@@ -67,7 +67,7 @@ git remote add origin https://github.com/ВАШ_ЛОГИН/dorukhona.git
 git push -u origin main
 ```
 
-Git сам сохранит права на файл `android/gradlew` (в архиве они уже выставлены).
+Git сам сохранит права на файл `gradlew` (в корне репозитория) (в архиве они уже выставлены).
 
 ### Вариант В — GitHub Desktop
 
