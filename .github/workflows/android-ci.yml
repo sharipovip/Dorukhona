@@ -77,7 +77,15 @@ jobs:
     name: Проверка запуска на эмуляторе
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
+
+    # ВАЖНО: gradlew и local.properties живут в android/, а не в корне репозитория.
+    # Без этой строки chmod +x gradlew падал с «No such file or directory»,
+    # хотя APK при этом собирался — падало только диагностическое задание.
+    defaults:
+      run:
+        working-directory: android
+
     steps:
       - uses: actions/checkout@v4
 
@@ -122,24 +130,49 @@ jobs:
       - name: Запустить приложение и снять logcat
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          # Почему x86_64: раннеры ubuntu-latest — это машины x86_64, поэтому
+          # эмулятор x86_64 работает через аппаратную виртуализацию (KVM) и
+          # загружается за 1–3 минуты. ARM-образ пришлось бы полностью
+          # эмулировать программно — это десятки минут и частые таймауты.
+          #
+          # Чтобы такой эмулятор мог поставить APK, отладочная сборка содержит
+          # x86_64 (см. abiFilters в android/app/build.gradle.kts). Release
+          # остаётся только под ARM — на телефонах разницы нет, APK легче.
           api-level: 30
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1200
+          # Логи пишем в корень репозитория (в шаге эмулятора рабочая папка
+          # задаётся явно), APK берём из android/.
           script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            APK=android/app/build/outputs/apk/debug/app-debug.apk
+            if [ ! -f "$APK" ]; then
+              echo "::error title=Нет APK::Файл $APK не собран — шаг 'Собрать отладочный APK' упал раньше."
+              exit 1
+            fi
+            adb install -r "$APK"
             adb logcat -c
             adb shell am start -n com.darmon.app/.MainActivity
-            sleep 25
+            sleep 30
             adb logcat -d > full-logcat.txt
             adb logcat -d AndroidRuntime:E '*:S' > crash.txt
             echo "=== ПРИЛОЖЕНИЕ ЖИВО? ==="
-            adb shell pidof com.darmon.app || echo "ПРОЦЕСС НЕ НАЙДЕН — УПАЛО"
+            if adb shell pidof com.darmon.app; then
+              echo "ЖИВО — процесса не упал"
+            else
+              echo "::error title=Приложение упало::Процесс com.darmon.app не найден. Стектрейс ниже и в артефакте logcat-i-stektreys."
+            fi
             echo "=== ЭКРАН ==="
             adb shell dumpsys activity activities | grep -i "mResumedActivity" || true
             echo "=== СТЕКТРЕЙС ==="
             cat crash.txt || true
+            # Снимок экрана — самое наглядное доказательство: видно, дошло ли
+            # приложение до экрана входа или показало экран ошибки.
+            adb exec-out screencap -p > screen.png || echo "снимок не снялся"
+            ls -la screen.png || true
+            echo "=== РАЗМЕР ЛОГОВ ==="
+            wc -l full-logcat.txt crash.txt || true
 
       - name: Выложить логи
         if: always()
@@ -149,6 +182,7 @@ jobs:
           path: |
             crash.txt
             full-logcat.txt
+            screen.png
           if-no-files-found: warn
 
   apk:
