@@ -75,7 +75,8 @@ jobs:
 
   smoke:
     name: Проверка запуска на эмуляторе
-    if: github.event_name == 'workflow_dispatch'
+    # Автозапуск: при каждом push в main (и по кнопке Run workflow)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 55
 
@@ -127,71 +128,44 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Подготовить smoke-скрипт
+        run: |
+          cat > smoke.sh <<'SMOKE'
+          #!/bin/sh
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error title=Нет APK::Файл $APK не собран — шаг 'Собрать отладочный APK' упал раньше."
+            exit 1
+          fi
+          adb install -r "$APK"
+          adb logcat -c
+          adb shell am start -n com.darmon.app/.MainActivity
+          sleep 30
+          echo "===== ЕСТЬ ЛИ СТРОКА ПРИЧИНЫ (DORUKHONA_CRASH / AndroidRuntime) ====="
+          adb logcat -d DORUKHONA_CRASH:E AndroidRuntime:E Дорухона:E '*:S' || true
+          echo "===== ПРИЛОЖЕНИЕ ЖИВО? ====="
+          if adb shell pidof com.darmon.app >/dev/null 2>&1; then
+            echo "ЖИВО — процесс не упал"
+            exit 0
+          else
+            echo "::error title=Приложение упало::Процесс com.darmon.app не найден. Стектрейс выше."
+            exit 1
+          fi
+          SMOKE
+          chmod +x smoke.sh
+
       - name: Запустить приложение и снять logcat
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Почему x86_64: раннеры ubuntu-latest — это машины x86_64, поэтому
-          # эмулятор x86_64 работает через аппаратную виртуализацию (KVM) и
-          # загружается за 1–3 минуты. ARM-образ пришлось бы полностью
-          # эмулировать программно — это десятки минут и частые таймауты.
-          #
-          # Чтобы такой эмулятор мог поставить APK, отладочная сборка содержит
-          # x86_64 (см. abiFilters в android/app/build.gradle.kts). Release
-          # остаётся только под ARM — на телефонах разницы нет, APK легче.
           api-level: 30
           arch: x86_64
           target: google_apis
           disable-animations: true
           emulator-boot-timeout: 1200
-          # Логи пишем в корень репозитория (в шаге эмулятора рабочая папка
-          # задаётся явно), APK берём из android/.
-          script: |
-            APK=android/app/build/outputs/apk/debug/app-debug.apk
-            if [ ! -f "$APK" ]; then
-              echo "::error title=Нет APK::Файл $APK не собран — шаг 'Собрать отладочный APK' упал раньше."
-              exit 1
-            fi
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -n com.darmon.app/.MainActivity
-            sleep 30
-            adb logcat -d > full-logcat.txt
-            # Ловим сразу три источника причины:
-            #  * DORUKHONA_CRASH — наша метка (пишется ДО системного обработчика
-            #    и уцелевает даже если «FATAL EXCEPTION» не успел попасть в лог);
-            #  * AndroidRuntime — стандартная метка падений;
-            #  * «Дорухона» — наш собственный лог с причиной ошибки старта.
-            adb logcat -d DORUKHONA_CRASH:E AndroidRuntime:E Дорухона:E '*:S' > crash.txt
-            echo "=== ЕСТЬ ЛИ СТРОКА ПРИЧИНЫ ==="
-            grep -c . crash.txt || true
-            echo "=== ПРИЛОЖЕНИЕ ЖИВО? ==="
-            if adb shell pidof com.darmon.app; then
-              echo "ЖИВО — процесса не упал"
-            else
-              echo "::error title=Приложение упало::Процесс com.darmon.app не найден. Стектрейс ниже и в артефакте logcat-i-stektreys."
-            fi
-            echo "=== ЭКРАН ==="
-            adb shell dumpsys activity activities | grep -i "mResumedActivity" || true
-            echo "=== СТЕКТРЕЙС ==="
-            cat crash.txt || true
-            # Снимок экрана — самое наглядное доказательство: видно, дошло ли
-            # приложение до экрана входа или показало экран ошибки.
-            adb exec-out screencap -p > screen.png || echo "снимок не снялся"
-            ls -la screen.png || true
-            echo "=== РАЗМЕР ЛОГОВ ==="
-            wc -l full-logcat.txt crash.txt || true
-
-      - name: Выложить логи
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logcat-i-stektreys
-          path: |
-            crash.txt
-            full-logcat.txt
-            screen.png
-            android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: warn
+          # Скрипт — одним файлом, чтобы не зависеть от разбиения строк раннером.
+          # Лог выводится прямо в вывод задания (артефакты не используем:
+          # квота Actions исчерпана, лимит 6–12 часов).
+          script: sh android/smoke.sh
 
   apk:
     name: Сборка подписанного APK и AAB
