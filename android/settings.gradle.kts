@@ -21,8 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Dorukhona"
-
-// Пока один модуль. Модульная нарезка (:core:database, :core:domain, :core:data,
-// :core:sync, :feature:pos, :feature:inventory, :feature:director, ...) добавляется
-// вместе со слоями данных — иначе получится 16 пустых модулей без кода.
 include(":app")
