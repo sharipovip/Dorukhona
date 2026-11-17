@@ -6,6 +6,7 @@ import com.darmon.app.data.local.AppDatabase
 import com.darmon.app.data.local.CatalogDatabase
 import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.InventoryDao
+import com.darmon.app.data.local.dao.MedicinePhotoDao
 import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.ReturnsDao
@@ -34,7 +35,7 @@ object DatabaseModule {
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .build()
 
     @Provides fun catalogDao(db: CatalogDatabase): CatalogDao = db.catalogDao()
@@ -44,6 +45,7 @@ object DatabaseModule {
     @Provides fun syncQueueDao(db: AppDatabase): SyncQueueDao = db.syncQueueDao()
     @Provides fun staffDao(db: AppDatabase): StaffDao = db.staffDao()
     @Provides fun returnsDao(db: AppDatabase): ReturnsDao = db.returnsDao()
+    @Provides fun medicinePhotoDao(db: AppDatabase): MedicinePhotoDao = db.medicinePhotoDao()
 
     @Provides
     @Singleton

@@ -52,11 +52,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +115,12 @@ enum class AnalyticsPeriod(val days: Int?) {
     ALL(null),
 }
 
+data class DayPoint(
+    val label: String,
+    val revenueMinor: Long,
+    val profitMinor: Long,
+)
+
 data class TopMedicineStat(
     val nameTg: String,
     val qtyMilli: Long,
@@ -141,6 +150,8 @@ data class DirectorUiState(
     val stockRetailMinor: Long = 0,
     val deficitCount: Int = 0,
     val topMedicines: List<TopMedicineStat> = emptyList(),
+    /** Дневная (или почасовая для «Сегодня») разбивка для графика. */
+    val dailyPoints: List<DayPoint> = emptyList(),
     val message: String? = null,
 )
 
@@ -269,6 +280,50 @@ class DirectorViewModel @Inject constructor(
             }
             .sortedByDescending { it.revenueMinor }
 
+        // ------------- разбивка по дням (или часам для «Сегодня»)
+        val zone = java.time.ZoneId.systemDefault()
+        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM")
+        val localDate: (Long) -> java.time.LocalDate =
+            { t -> java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate() }
+        val itemsBySaleId = items.groupBy { it.saleId }
+
+        val dailyPoints: List<DayPoint> = if (period == AnalyticsPeriod.TODAY) {
+            val today = java.time.LocalDate.now(zone)
+            val todaySales = sales.filter { localDate(it.occurredAt) == today }
+            val byHour = todaySales.groupBy { java.time.Instant.ofEpochMilli(it.occurredAt).atZone(zone).hour }
+            (0 until 24).map { hour ->
+                val hourSales = byHour[hour].orEmpty()
+                val hourRevenue = hourSales.sumOf { it.totalMinor }
+                val hourCost = hourSales.sumOf { sale ->
+                    itemsBySaleId[sale.id].orEmpty()
+                        .sumOf { Money.lineTotal(it.purchasePriceMinor, it.quantityMilli) }
+                }
+                DayPoint(
+                    label = "%02d:00".format(hour),
+                    revenueMinor = hourRevenue,
+                    profitMinor = (hourRevenue - hourCost).coerceAtLeast(0L),
+                )
+            }
+        } else {
+            val chartDays = if (period == AnalyticsPeriod.DAYS_7) 7 else 30
+            val start = java.time.LocalDate.now(zone).minusDays((chartDays - 1).toLong())
+            val salesByDay = sales.groupBy { localDate(it.occurredAt) }
+            (0 until chartDays).map { offset ->
+                val day = start.plusDays(offset.toLong())
+                val daySales = salesByDay[day].orEmpty()
+                val dayRevenue = daySales.sumOf { it.totalMinor }
+                val dayCost = daySales.sumOf { sale ->
+                    itemsBySaleId[sale.id].orEmpty()
+                        .sumOf { Money.lineTotal(it.purchasePriceMinor, it.quantityMilli) }
+                }
+                DayPoint(
+                    label = day.format(dayFmt),
+                    revenueMinor = dayRevenue,
+                    profitMinor = (dayRevenue - dayCost).coerceAtLeast(0L),
+                )
+            }
+        }
+
         val invRows = if (branchFilter == null) {
             inventoryDao.getAllNetwork()
         } else {
@@ -298,6 +353,7 @@ class DirectorViewModel @Inject constructor(
                 stockRetailMinor = stockRetail,
                 deficitCount = deficit,
                 topMedicines = top,
+                dailyPoints = dailyPoints,
             )
         }
     }
@@ -681,6 +737,16 @@ private fun AnalyticsOverviewTab(
             }
         }
 
+        // Анимированный график продаж и прибыли
+        if (state.dailyPoints.isNotEmpty() && state.dailyPoints.any { it.revenueMinor > 0 }) {
+            item {
+                SalesProfitChartCard(
+                    points = state.dailyPoints,
+                    isHourly = state.period == AnalyticsPeriod.TODAY,
+                )
+            }
+        }
+
         // Сводка оценки склада и прогноза закупок
         item {
             Card(
@@ -776,6 +842,109 @@ private fun PaymentBarRow(
                 .height(7.dp)
                 .clip(RoundedCornerShape(4.dp)),
         )
+    }
+}
+
+@Composable
+private fun SalesProfitChartCard(
+    points: List<DayPoint>,
+    isHourly: Boolean,
+) {
+    // Плавная анимация столбиков при смене периода/данных (0 → 1).
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(points, isHourly) {
+        anim.snapTo(0f)
+        anim.animateTo(1f, animationSpec = tween(durationMillis = 700))
+    }
+    val maxRevenue = (points.maxOfOrNull { it.revenueMinor } ?: 0L).coerceAtLeast(1L)
+    val barMaxHeight = 120.dp
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.director_chart_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            // легенда
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(BrandGreenDark),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.director_chart_revenue), style = MaterialTheme.typography.labelSmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(AccentAmber),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.director_chart_profit), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(if (isHourly) 4.dp else 6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                points.forEach { point ->
+                    val revenueFraction = point.revenueMinor.toFloat() / maxRevenue.toFloat()
+                    val profitFraction = point.profitMinor.toFloat() / maxRevenue.toFloat()
+                    val revenueHeight = (barMaxHeight * revenueFraction * anim.value).coerceAtLeast(2.dp)
+                    val profitHeight = (barMaxHeight * profitFraction * anim.value).coerceAtLeast(1.dp)
+                    Column(
+                        modifier = Modifier.width(if (isHourly) 30.dp else 42.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // выручка (зелёный) с вложенной прибылью (янтарный)
+                        Box(
+                            modifier = Modifier
+                                .width(if (isHourly) 18.dp else 26.dp)
+                                .height(barMaxHeight),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(revenueHeight)
+                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                    .background(BrandGreenVibrant),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(if (isHourly) 10.dp else 14.dp)
+                                    .height(profitHeight)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(AccentAmber),
+                            )
+                        }
+                        Text(
+                            text = if (isHourly) point.label.take(2) else point.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

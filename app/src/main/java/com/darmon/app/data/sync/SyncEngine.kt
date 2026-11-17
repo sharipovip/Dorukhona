@@ -6,6 +6,7 @@ import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.remote.SupabaseCloudApi
+import com.darmon.app.data.repository.MedicinePhotoRepository
 import com.darmon.app.data.remote.SyncApi
 import com.darmon.app.data.remote.dto.PushRequest
 import com.darmon.app.data.remote.dto.SyncOperationDto
@@ -49,6 +50,7 @@ class SyncEngine @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val salesDao: SalesDao,
     private val catalogUpdater: CatalogUpdater,
+    private val photoRepository: MedicinePhotoRepository,
     private val settings: SyncSettings,
     private val json: Json,
     @AppVersion private val appVersion: String,
@@ -108,6 +110,10 @@ class SyncEngine @Inject constructor(
                     report = report.copy(networkError = true)
                 }
         }
+
+        // Фото упаковок, сохранённые офлайн, догружаем в Storage в фоне.
+        runCatching { photoRepository.syncPendingPhotos() }
+            .onFailure { Timber.w(it, "Фото пока не выгрузились") }
 
         if (report.isOk) {
             settings.setLastSync(System.currentTimeMillis())

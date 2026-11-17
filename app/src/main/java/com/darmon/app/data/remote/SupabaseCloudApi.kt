@@ -220,6 +220,32 @@ class SupabaseCloudApi @Inject constructor(
         }.body()
     }
 
+    /**
+     * Загрузка файла в Supabase Storage (PUT, идемпотентно — x-upsert).
+     * Путь и права контролирует политика storage.objects (пишет только org_id из JWT).
+     * Возвращает публичный URL объекта.
+     */
+    suspend fun uploadToStorage(
+        accessToken: String,
+        bucket: String,
+        path: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): String {
+        client.put("$url/storage/v1/object/$bucket/$path") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            header("x-upsert", "true")
+            contentType(ContentType.parse(mimeType))
+            setBody(bytes)
+        }
+        return publicUrl(bucket, path)
+    }
+
+    /** Публичная ссылка на объект в бакете media (читают все, запись — менеджеры). */
+    fun publicUrl(bucket: String, path: String): String =
+        "$url/storage/v1/object/public/$bucket/$path"
+
     suspend fun postRow(accessToken: String?, table: String, payload: JsonObject) {
         val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
         client.post("$url/rest/v1/$table") {

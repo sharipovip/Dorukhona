@@ -137,6 +137,9 @@
     <string name="director_add_staff">Иловаи корманд</string>
     <string name="director_add_branch">Иловаи филиал</string>
     <string name="director_top_medicines">Доруҳои серхаридор</string>
+    <string name="director_chart_title">Графики фурӯш ва фоида</string>
+    <string name="director_chart_revenue">Даромад</string>
+    <string name="director_chart_profit">Фоида</string>
     <string name="director_stock_value">Арзиши анбор</string>
 
     <!-- Ҳамоҳангсозӣ -->
@@ -182,4 +185,13 @@
     <string name="error_login_invalid">Логин: 3–32 символа, латиница, цифры, точка, дефис</string>
     <string name="error_login_required">Введите логин</string>
     <string name="forgot_note">Если к аккаунту не привязана почта, восстановление недоступно — обратитесь к директору.</string>
+    <string name="photo_add">Иловаи расм</string>
+    <string name="photo_change">Иваз кардани расм</string>
+    <string name="photo_delete">Нест кардани расм</string>
+    <string name="photo_take">Сурат гирифтан</string>
+    <string name="photo_choose">Аз галерея</string>
+    <string name="photo_offline_saved">Расм дар дастгоҳ нигоҳ дошта шуд ва бо пайвастшавӣ бор карда мешавад</string>
+    <string name="photo_failed">Расм нигоҳ дошта нашуд</string>
+    <string name="photo_title">Расми бастабандӣ</string>
+    <string name="pos_dosage">Шакл ва воя</string>
 </resources>

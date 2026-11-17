@@ -281,6 +281,7 @@ fun InventoryScreen(
             2 -> state.items.filter { val d = it.daysToExpiry(); d != null && d <= 60 }
                 .sortedBy { it.daysToExpiry() ?: Int.MAX_VALUE }
             3 -> state.items.filter { it.suggestedOrderMilli > 0 }
+                .sortedWith(compareByDescending<WarehouseItem> { it.suggestedOrderMilli }.thenByDescending { it.demand60dMilli })
             else -> state.items
         }
     }
@@ -487,8 +488,9 @@ fun InventoryScreen(
                         appendLine("📦 ЗАЯВКА ПОСТАВЩИКУ · ${state.pharmacyName}")
                         appendLine("--------------------------")
                         visibleItems.forEachIndexed { idx, item ->
+                            val demand = if (item.demand60dMilli > 0) " · спрос ${Money.formatQty(item.demand60dMilli)} уп./60 дн." else ""
                             appendLine(
-                                "${idx + 1}. ${item.medicine.primaryName(lang)} — заказать ${Money.formatQty(item.suggestedOrderMilli)} уп. (остаток: ${Money.formatQty(item.availableMilli)})"
+                                "${idx + 1}. ${item.medicine.primaryName(lang)} — заказать ${Money.formatQty(item.suggestedOrderMilli)} уп. (остаток: ${Money.formatQty(item.availableMilli)}$demand)"
                             )
                         }
                     }
@@ -654,6 +656,16 @@ private fun WarehouseItemCard(
                         fg = AccentBlue,
                     )
                 }
+            }
+
+            if (showOrderSuggestion && item.demand60dMilli > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "📈 Спрос за 60 дней: ${Money.formatQty(item.demand60dMilli)} уп. — выгоднее закупить с запасом",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AccentBlue,
+                    fontWeight = FontWeight.Medium,
+                )
             }
 
             if (canManage) {

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.darmon.app.data.local.AppDatabase
 import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.InventoryDao
+import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.InventoryBatchEntity
 import com.darmon.app.data.local.entity.InventoryEntity
@@ -15,6 +16,8 @@ import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncMappers
 import com.darmon.app.data.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -25,6 +28,8 @@ import javax.inject.Singleton
 data class WarehouseItem(
     val medicine: MedicineEntity,
     val inventory: InventoryEntity?,
+    /** Суммарное количество, проданное за последние 60 дней (милли) — спрос для рекомендаций. */
+    val demand60dMilli: Long = 0,
 ) {
     val availableMilli: Long get() = inventory?.availableMilli ?: 0L
     val minThresholdMilli: Long get() = inventory?.minThresholdMilli ?: 10_000L
@@ -39,11 +44,18 @@ data class WarehouseItem(
         return ((exp - nowMillis) / 86_400_000L).toInt()
     }
 
-    /** Рекомендуемое количество для автосписка закупок (до 3× порога, минимум 20 уп.) */
+    /**
+     * Рекомендуемое количество для автосписка закупок.
+     *
+     * Спрос за 60 дней делим пополам (месяц) и стараемся держать на полке
+     * хотя бы месячный спрос; всегда не ниже 3× мин. порога и 20 упаковок.
+     */
     val suggestedOrderMilli: Long
         get() {
-            if (availableMilli > minThresholdMilli) return 0L
-            val target = maxOf(minThresholdMilli * 3, 20_000L)
+            val monthlyDemand = demand60dMilli / 2
+            val enoughForMonth = availableMilli >= monthlyDemand
+            if (availableMilli > minThresholdMilli && enoughForMonth) return 0L
+            val target = maxOf(minThresholdMilli * 3, monthlyDemand, 20_000L)
             return (target - availableMilli).coerceAtLeast(10_000L)
         }
 }
@@ -55,16 +67,35 @@ class InventoryRepository @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val syncQueueDao: SyncQueueDao,
     private val syncScheduler: SyncScheduler,
+    private val salesDao: SalesDao,
 ) {
 
     fun observeWarehouse(pharmacyId: String): Flow<List<WarehouseItem>> =
-        inventoryDao.observeInventory(pharmacyId).map { invRows ->
+        combine(
+            inventoryDao.observeInventory(pharmacyId),
+            flow {
+                // Спрос за 60 дней считаем на подписку (данные мелкие, офлайн).
+                val from = System.currentTimeMillis() - 60L * 86_400_000L
+                val sales = runCatching { salesDao.salesForPharmacySince(pharmacyId, from) }
+                    .getOrDefault(emptyList())
+                val demand: Map<String, Long> = if (sales.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val ids = sales.map { it.id }
+                    val items = runCatching { salesDao.itemsForSales(ids) }.getOrDefault(emptyList())
+                    items.groupBy { it.medicineId }
+                        .mapValues { (_, rows) -> rows.sumOf { it.quantityMilli } }
+                }
+                emit(demand)
+            },
+        ) { invRows, demand ->
             val allMeds = catalogDao.browseAll(limit = 500)
             val byMedId = invRows.associateBy { it.medicineId }
             allMeds.map { med ->
                 WarehouseItem(
                     medicine = med,
                     inventory = byMedId[med.id],
+                    demand60dMilli = demand[med.id] ?: 0L,
                 )
             }
         }

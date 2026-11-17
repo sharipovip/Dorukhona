@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.darmon.app.core.CrashGuard
+import com.darmon.app.core.alerts.ExpiryScheduler
 import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.local.CatalogUpdater
 import com.darmon.app.data.sync.SyncScheduler
@@ -38,6 +39,9 @@ class DarmonApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var catalogUpdater: Lazy<CatalogUpdater>
+
+    @Inject
+    lateinit var expiryScheduler: Lazy<ExpiryScheduler>
 
     /** Короткие фоновые задачи при старте — переживают уничтожение Activity. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -90,6 +94,14 @@ class DarmonApplication : Application(), Configuration.Provider {
         // и раньше это закрывало приложение ещё до первого экрана.
         runCatching { syncScheduler.get().ensurePeriodic() }
             .onFailure { Timber.w(it, "Расписание синхронизации не создано — работаем офлайн") }
+
+        // Фоновый дозор склада: сроки годности и ноль остатка. Как только
+        // проблема появляется (партия истекает / остаток нулевой), появляется
+        // постоянное предупреждение и не исчезает, пока причина не устранена.
+        runCatching {
+            expiryScheduler.get().ensurePeriodic()
+            expiryScheduler.get().checkNow()
+        }.onFailure { Timber.w(it, "Дозор склада не запланирован") }
 
         // Первый запуск: загружаем стартовый справочник из APK, чтобы касса
         // работала сразу, даже без интернета. Каталог с сервера потом заменит его целиком.

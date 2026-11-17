@@ -52,6 +52,40 @@ interface InventoryDao {
     )
     fun observeExpiring(pharmacyId: String, beforeMillis: Long): Flow<List<InventoryEntity>>
 
+    /** Для фонового дозора: сколько позиций в дефиците (в т.ч. ноль). */
+    @Query(
+        """
+        SELECT COUNT(*) FROM inventory
+        WHERE pharmacy_id = :pharmacyId AND is_active = 1
+          AND (quantity_milli - reserved_milli) <= min_threshold_milli
+        """
+    )
+    suspend fun countLowStock(pharmacyId: String): Int
+
+    /** Для фонового дозора: сколько позиций с истекающим/истёкшим сроком. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM inventory
+        WHERE pharmacy_id = :pharmacyId AND is_active = 1
+          AND nearest_expiry IS NOT NULL
+          AND nearest_expiry <= :beforeMillis
+        """
+    )
+    suspend fun countExpiring(pharmacyId: String, beforeMillis: Long): Int
+
+    /** Имена проблемных позиций (до 3) — чтобы уведомление было осмысленным. */
+    @Query(
+        """
+        SELECT medicine_id FROM inventory
+        WHERE pharmacy_id = :pharmacyId AND is_active = 1
+          AND nearest_expiry IS NOT NULL
+          AND nearest_expiry <= :beforeMillis
+        ORDER BY nearest_expiry ASC
+        LIMIT 3
+        """
+    )
+    suspend fun expiringMedicineIds(pharmacyId: String, beforeMillis: Long): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<InventoryEntity>)
 

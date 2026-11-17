@@ -108,6 +108,7 @@ fun DarmonNavHost(
     startDestination: String = Routes.LOGIN,
     recoveryAccessToken: String? = null,
     onRecoveryHandled: () -> Unit = {},
+    openInventoryOnStart: Boolean = false,
     sessionViewModel: SessionViewModel = hiltViewModel(),
 ) {
     val navController = rememberNavController()
@@ -121,10 +122,10 @@ fun DarmonNavHost(
     // Автоматический вход, если сессия уже сохранена на устройстве
     LaunchedEffect(isLoggedIn, activeRole) {
         if (isLoggedIn && currentRoute == Routes.LOGIN) {
-            val target = if (PermissionMatrix.canViewDirectorDashboard(activeRole)) {
-                Routes.DIRECTOR
-            } else {
-                Routes.POS
+            val target = when {
+                openInventoryOnStart -> Routes.INVENTORY
+                PermissionMatrix.canViewDirectorDashboard(activeRole) -> Routes.DIRECTOR
+                else -> Routes.POS
             }
             navController.navigate(target) {
                 popUpTo(Routes.LOGIN) { inclusive = true }

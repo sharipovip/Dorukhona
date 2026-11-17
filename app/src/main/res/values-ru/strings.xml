@@ -130,6 +130,9 @@
     <string name="director_add_staff">Добавить сотрудника</string>
     <string name="director_add_branch">Добавить филиал</string>
     <string name="director_top_medicines">Топ продаж</string>
+    <string name="director_chart_title">График продаж и прибыли</string>
+    <string name="director_chart_revenue">Выручка</string>
+    <string name="director_chart_profit">Прибыль</string>
     <string name="director_stock_value">Стоимость склада</string>
 
     <string name="sync_pending">В очереди: %1$d операций</string>
@@ -173,4 +176,13 @@
     <string name="error_login_invalid">Логин: 3–32 символа, латиница, цифры, точка, дефис</string>
     <string name="error_login_required">Введите логин</string>
     <string name="forgot_note">Если к аккаунту не привязана почта, восстановление недоступно — обратитесь к директору.</string>
+    <string name="photo_add">Добавить фото</string>
+    <string name="photo_change">Заменить фото</string>
+    <string name="photo_delete">Удалить фото</string>
+    <string name="photo_take">Снять на камеру</string>
+    <string name="photo_choose">Из галереи</string>
+    <string name="photo_offline_saved">Фото сохранено на устройстве и загрузится в сеть при появлении интернета</string>
+    <string name="photo_failed">Фото не удалось сохранить</string>
+    <string name="photo_title">Фото упаковки</string>
+    <string name="pos_dosage">Форма и дозировка</string>
 </resources>

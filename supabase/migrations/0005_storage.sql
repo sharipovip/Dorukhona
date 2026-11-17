@@ -10,10 +10,12 @@
 --    docs               — сканы накладных, акты, прочие документы. Приватный.
 --    snapshots          — снапшоты и недельные дельты каталога. Приватный, только сервер.
 --
---  Соглашение о путях (важно: по нему строятся политики доступа):
---    medicine-images/{org_id}/{medicine_id}.webp
---    documents/{org_id}/{pharmacy_id}/{yyyy}/{mm}/{uuid}.pdf
---    snapshots/v{version}/catalog-{version}.jsonl.gz
+--  Соглашение о путях (важно: по нему строятся политики доступа).
+--  Первый сегмент пути ВСЕГДА org_id — public.storage_org_id() берёт split_part(name, '/', 1),
+--  второй сегмент — pharmacy_id (только для документов):
+--    {org_id}/medicine-images/{medicine_id}.jpg
+--    {org_id}/{pharmacy_id}/documents/{yyyy}/{mm}/{uuid}.pdf
+--    snapshots/v{version}/catalog-{version}.jsonl.gz   (бакет snapshots, доступ service_role)
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------

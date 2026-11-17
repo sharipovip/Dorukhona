@@ -20,6 +20,8 @@ import com.darmon.app.data.local.entity.ShiftEntity
 import com.darmon.app.data.local.entity.StaffEntity
 import com.darmon.app.data.local.entity.SaleReturnEntity
 import com.darmon.app.data.local.entity.SaleReturnItemEntity
+import com.darmon.app.data.local.entity.MedicinePhotoEntity
+import com.darmon.app.data.local.dao.MedicinePhotoDao
 import com.darmon.app.data.local.entity.SyncQueueEntity
 
 /**
@@ -39,8 +41,9 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         LowStockAlertEntity::class,
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
+        MedicinePhotoEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun staffDao(): StaffDao
     abstract fun returnsDao(): ReturnsDao
+    abstract fun medicinePhotoDao(): MedicinePhotoDao
 
     companion object {
         const val NAME = "app.db"
@@ -65,6 +69,28 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `sales` ADD COLUMN `customer_name` TEXT")
                 db.execSQL("ALTER TABLE `sales` ADD COLUMN `has_prescription` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Миграция 4 → 5: локальная карта фото упаковок.
+         *
+         * Сама таблица — просто привязка medicine_id → файл/ссылка.
+         * Изображения лежат в Storage; ничего не удаляется.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `medicine_photos` (
+                        `medicine_id` TEXT NOT NULL,
+                        `local_path` TEXT,
+                        `remote_url` TEXT,
+                        `updated_at` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`medicine_id`)
+                    )
+                    """.trimIndent()
+                )
             }
         }
 

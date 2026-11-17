@@ -53,6 +53,7 @@ data class CartLineUi(
     val medicineId: String,
     val nameTg: String,
     val nameRu: String?,
+    val dosage: String?,
     val qtyMilli: Long,
     val priceMinor: Long,
     val stockMilli: Long,
@@ -106,6 +107,8 @@ data class PosUiState(
     /** Результат справочной проверки совместимости корзины (диалог). */
     val compatReport: CompatibilityChecker.Report? = null,
     val favorites: Set<String> = emptySet(),
+    /** Может ли сотрудник менять фото упаковки (директор/заведующий). */
+    val canManagePhotos: Boolean = false,
 ) {
     val totalText: String get() = Money.format(totalMinor)
 }
@@ -156,6 +159,7 @@ class PosViewModel @Inject constructor(
                         staffName = staff?.fullName.orEmpty(),
                         activeShift = shift,
                         needsSetup = pharmacyId == null || cashierId.isBlank(),
+                        canManagePhotos = com.darmon.app.core.PermissionMatrix.canManageInventory(staff?.role),
                     )
                 }
                 refreshList(_state.value.query)
@@ -359,6 +363,7 @@ class PosViewModel @Inject constructor(
                         medicineId = line.medicineId,
                         nameTg = line.nameTg,
                         nameRu = known?.nameRu,
+                        dosage = known?.medicine?.dosage?.takeIf { it.isNotBlank() },
                         qtyMilli = line.qtyMilli,
                         priceMinor = line.priceMinor,
                         stockMilli = known?.stockMilli ?: Long.MAX_VALUE,

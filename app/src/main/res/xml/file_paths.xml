@@ -5,4 +5,6 @@
 -->
 <paths>
     <cache-path name="reports" path="reports/" />
+    <!-- Временный файл для снимка упаковки (только файлы, которые сделала камера) -->
+    <cache-path name="photos" path="photos/" />
 </paths>

@@ -78,7 +78,7 @@
         <!--
             FileProvider — чтобы отдавать файл отчёта в WhatsApp / Telegram / почту.
             Без него Android 7+ падает с FileUriExposedException.
-            Разрешена только папка cache/reports (см. res/xml/file_paths.xml).
+            Разрешены только папки cache/reports и cache/photos (см. res/xml/file_paths.xml).
         -->
         <provider
             android:name="androidx.core.content.FileProvider"

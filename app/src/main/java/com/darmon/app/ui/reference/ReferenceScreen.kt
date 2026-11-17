@@ -78,6 +78,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -93,6 +94,7 @@ import javax.inject.Inject
 class ReferenceViewModel @Inject constructor(
     private val catalogDao: CatalogDao,
     private val favoritesStore: FavoritesStore,
+    private val authRepository: com.darmon.app.data.repository.AuthRepository,
 ) : ViewModel() {
 
     val query: StateFlow<String> get() = _query.asStateFlow()
@@ -106,6 +108,18 @@ class ReferenceViewModel @Inject constructor(
 
     val message: StateFlow<String?> get() = _message.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
+
+    /** Может ли сотрудник менять фото упаковки (директор/заведующий). */
+    val canManagePhotos: StateFlow<Boolean> get() = _canManagePhotos.asStateFlow()
+    private val _canManagePhotos = MutableStateFlow(false)
+
+    init {
+        viewModelScope.launch {
+            authRepository.sessionFlow.collectLatest { session ->
+                _canManagePhotos.value = com.darmon.app.core.PermissionMatrix.canManageInventory(session.staff?.role)
+            }
+        }
+    }
 
     val favorites: StateFlow<Set<String>> get() = _favorites.asStateFlow()
     private val _favorites = MutableStateFlow(favoritesStore.ids())
@@ -234,6 +248,7 @@ fun ReferenceScreen(
     val detail by viewModel.detail.collectAsStateWithLifecycle()
     val detailAnalogs by viewModel.detailAnalogs.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val canManagePhotos by viewModel.canManagePhotos.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showScanner by remember { mutableStateOf(false) }
@@ -356,6 +371,7 @@ fun ReferenceScreen(
             analogs = detailAnalogs,
             isFavorite = favorites.contains(currentDetail.id),
             inCompare = compareIds.contains(currentDetail.id),
+            canManagePhotos = canManagePhotos,
             onToggleFavorite = { viewModel.toggleFavorite(currentDetail) },
             onToggleCompare = { viewModel.toggleCompare(currentDetail) },
             onOpenAnalog = viewModel::openDetail,
@@ -497,6 +513,7 @@ private fun MedicineDetailDialog(
     analogs: List<MedicineEntity>,
     isFavorite: Boolean,
     inCompare: Boolean,
+    canManagePhotos: Boolean,
     onToggleFavorite: () -> Unit,
     onToggleCompare: () -> Unit,
     onOpenAnalog: (MedicineEntity) -> Unit,
@@ -531,6 +548,11 @@ private fun MedicineDetailDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                com.darmon.app.ui.photos.MedicinePhotoSection(
+                    medicineId = medicine.id,
+                    canManage = canManagePhotos,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                )
                 DetailLine("Действующее вещество", medicine.activeIngredientRu ?: medicine.activeIngredientTg)
                 DetailLine("Форма и дозировка", listOfNotNull(medicine.dosageFormRu ?: medicine.dosageFormTg, medicine.dosage).joinToString(" · "))
                 DetailLine("Производитель", listOfNotNull(medicine.manufacturer, medicine.country).joinToString(" · "))

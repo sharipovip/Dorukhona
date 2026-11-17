@@ -131,6 +131,7 @@ fun PosScreen(
             item = selected,
             analogs = state.selectedDetailAnalogs,
             lang = lang,
+            canManagePhotos = state.canManagePhotos,
             onAdd = {
                 viewModel.addToCart(it)
                 viewModel.closeMedicineDetails()
@@ -671,6 +672,7 @@ private fun MedicineDetailSheet(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
+    canManagePhotos: Boolean,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -703,9 +705,21 @@ private fun MedicineDetailSheet(
 
             HorizontalDivider()
 
+            com.darmon.app.ui.photos.MedicinePhotoSection(
+                medicineId = item.medicine.id,
+                canManage = canManagePhotos,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             InfoRow(
                 label = stringResource(R.string.pos_active_ingredient),
                 value = item.medicine.localizedIngredient(lang) ?: "—",
+            )
+            InfoRow(
+                label = stringResource(R.string.pos_dosage),
+                value = listOfNotNull(item.medicine.dosageFormRu ?: item.medicine.dosageFormTg, item.medicine.dosage)
+                    .joinToString(" · ")
+                    .ifBlank { "—" },
             )
             InfoRow(
                 label = stringResource(R.string.pos_manufacturer),
@@ -920,7 +934,10 @@ private fun CartPanel(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${line.qtyText} × ${Money.format(line.priceMinor)}",
+                                    text = buildString {
+                                        append("${line.qtyText} × ${Money.format(line.priceMinor)}")
+                                        line.dosage?.let { append("  ·  $it") }
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

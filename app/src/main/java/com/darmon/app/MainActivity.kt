@@ -85,6 +85,10 @@ class MainActivity : ComponentActivity() {
                 var crashReport by remember { mutableStateOf(pendingCrash) }
                 var splashDone by remember { mutableStateOf(false) }
                 var permissionsDone by remember { mutableStateOf(false) }
+                // Тап по дозор-уведомлению склада → открыть склад после старта
+                val openInventoryRequested = remember {
+                    intent?.getBooleanExtra(com.darmon.app.core.alerts.ExpiryStockWorker.EXTRA_OPEN_INVENTORY, false) == true
+                }
 
                 // Язык: строки берутся через ресурсы (attachBaseContext), а
                 // при смене языка Activity перезапускается — иначе уже
@@ -107,6 +111,7 @@ class MainActivity : ComponentActivity() {
                         else -> DarmonNavHost(
                             recoveryAccessToken = recoveryTokenState,
                             onRecoveryHandled = { recoveryTokenState = null },
+                            openInventoryOnStart = openInventoryRequested,
                         )
                     }
                 }
