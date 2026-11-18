@@ -12,7 +12,10 @@ import com.darmon.app.data.remote.dto.PushRequest
 import com.darmon.app.data.remote.dto.SyncOperationDto
 import com.darmon.app.di.AppVersion
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -220,7 +223,7 @@ class SyncEngine @Inject constructor(
 
     private suspend fun pullViaGateway(pharmacyId: String): Int {
         val since = settings.cursorValue()
-        val response = api.pull(since)
+        val response = api.pull(since, pharmacyId)
         val now = System.currentTimeMillis()
 
         val entities = response.tables.inventory.mapNotNull { row ->
@@ -245,10 +248,97 @@ class SyncEngine @Inject constructor(
                 val payload = parsePayload(item.payloadJson)
                 when (item.type) {
                     "sale" -> {
-                        val head = payload["sale"]?.jsonObject
-                        if (head != null) {
-                            supabaseApi.postRow(token, "sales", head)
+                        val head = payload["sale"]?.jsonObject ?: error("sale без шапки")
+                        val items = payload["items"]?.jsonArray ?: JsonArray(emptyList())
+                        if (items.isEmpty()) error("sale без позиций")
+
+                        fun str(key: String): String? =
+                            head[key]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                        fun decOr(key: String, fallback: java.math.BigDecimal?): java.math.BigDecimal =
+                            str(key)?.replace(',', '.')?.toBigDecimalOrNull()
+                                ?: fallback
+                                ?: error("нет/не число: $key")
+
+                        val total = decOr("total_amount", null)
+                        val discount = decOr("discount_amount", java.math.BigDecimal.ZERO)
+                        val subtotal = decOr("subtotal", total.add(discount))
+                        val pharmacyId = str("pharmacy_id") ?: error("нет pharmacy_id")
+                        val cashierId = str("cashier_id") ?: error("нет cashier_id")
+                        val occurredAt = str("occurred_at") ?: error("нет occurred_at")
+                        val saleRowId = str("id") ?: java.util.UUID.randomUUID().toString()
+                        val deviceId = str("device_id") ?: settings.deviceId
+
+                        // upsert по стабильному id — повтор не задваивает чек
+                        supabaseApi.postRow(token, "sales", buildJsonObject {
+                            put("id", saleRowId)
+                            put("client_uuid", item.clientUuid)
+                            put("pharmacy_id", pharmacyId)
+                            put("cashier_id", cashierId)
+                            str("shift_id")?.let { put("shift_id", it) }
+                            str("receipt_no")?.let { put("receipt_no", it) }
+                            put("subtotal", subtotal)
+                            put("total_discount", discount)
+                            put("total_amount", total)
+                            put("payment_method", str("payment_method")?.lowercase() ?: "cash")
+                            put("occurred_at", occurredAt)
+                            put("device_uuid", deviceId)
+                        })
+
+                        val itemRows = buildJsonArray {
+                            items.forEach { element ->
+                                val it = element.jsonObject
+                                val itemId = it["id"]?.jsonPrimitive?.content?.takeIf { v -> v.isNotBlank() }
+                                    ?: java.util.UUID.randomUUID().toString()
+                                val quantity = it["quantity"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                    ?: error("qty отсутствует в позиции чека")
+                                val price = it["price_at_sale"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                    ?: error("price_at_sale отсутствует в позиции чека")
+                                add(buildJsonObject {
+                                    put("id", itemId)
+                                    put("sale_id", saleRowId)
+                                    put("pharmacy_id", pharmacyId)
+                                    put("occurred_at", occurredAt)
+                                    put("medicine_id", it["medicine_id"]?.jsonPrimitive?.content
+                                        ?: error("medicine_id отсутствует в позиции чека"))
+                                    put("medicine_name",
+                                        it["medicine_name"]?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
+                                            ?: (it["medicine_id"]?.jsonPrimitive?.content ?: ""))
+                                    put("quantity", quantity)
+                                    put("price_at_sale", price)
+                                    put("purchase_price",
+                                        it["purchase_price"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                            ?: java.math.BigDecimal.ZERO)
+                                    put("discount",
+                                        it["discount"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                            ?: java.math.BigDecimal.ZERO)
+                                })
+                            }
                         }
+                        supabaseApi.postRows(token, "sale_items", itemRows)
+
+                        // продажа = отрицательное движение: триггер пересчитает остаток на сервере
+                        val movementRows = buildJsonArray {
+                            items.forEach { element ->
+                                val it = element.jsonObject
+                                val quantity = it["quantity"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                    ?: java.math.BigDecimal.ZERO
+                                add(buildJsonObject {
+                                    put("client_uuid", item.clientUuid)
+                                    put("pharmacy_id", pharmacyId)
+                                    put("medicine_id", it["medicine_id"]?.jsonPrimitive?.content ?: "")
+                                    put("movement_type", "sale")
+                                    put("qty_delta", quantity.negate())
+                                    it["purchase_price"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                        ?.let { v -> put("unit_cost", v) }
+                                    it["price_at_sale"]?.jsonPrimitive?.content?.replace(',', '.')?.toBigDecimalOrNull()
+                                        ?.let { v -> put("retail_price", v) }
+                                    put("ref_type", "sale")
+                                    put("reason", "продажа")
+                                    put("device_uuid", deviceId)
+                                })
+                            }
+                        }
+                        supabaseApi.postRows(token, "stock_movements", movementRows)
                     }
                     "stock_receipt", "write_off", "stocktake" -> {
                         val movType = if (item.type == "stock_receipt") "receipt" else item.type
@@ -285,7 +375,24 @@ class SyncEngine @Inject constructor(
                         }
                         supabaseApi.postRow(token, "sale_returns", head)
 
-                        payload["items"]?.jsonArray?.forEach { element ->
+                        // позиции возврата + движения склада; без suspend-вызовов внутри билдера
+                        val itemPayload = payload["items"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                        val movementRowsJson = buildJsonArray {
+                            itemPayload.forEach { element ->
+                                val item = element.jsonObject
+                                add(buildJsonObject {
+                                    put("client_uuid", returnId)
+                                    payload["pharmacy_id"]?.let { put("pharmacy_id", it.jsonPrimitive.content) }
+                                    item["medicine_id"]?.let { put("medicine_id", it.jsonPrimitive.content) }
+                                    put("movement_type", "return")
+                                    item["quantity"]?.let { put("qty_delta", it.jsonPrimitive.content) }
+                                    put("ref_type", "return")
+                                    put("ref_id", returnId)
+                                    put("reason", "возврат покупателя")
+                                })
+                            }
+                        }
+                        itemPayload.forEach { element ->
                             val item = element.jsonObject
                             val row = buildJsonObject {
                                 put("return_id", returnId)
@@ -296,6 +403,21 @@ class SyncEngine @Inject constructor(
                             }
                             supabaseApi.postRow(token, "sale_return_items", row)
                         }
+                        if (movementRowsJson.size > 0) {
+                            supabaseApi.postRows(token, "stock_movements", movementRowsJson)
+                        }
+                    }
+                    "staff_upsert" -> {
+                        supabaseApi.postRow(token, "staff_profiles", buildJsonObject {
+                            payload["id"]?.jsonPrimitive?.content?.let { put("id", it) }
+                            put("user_id", payload["user_id"]?.jsonPrimitive?.content
+                                ?: error("staff_upsert: нет user_id"))
+                            put("org_id", payload["org_id"]?.jsonPrimitive?.content
+                                ?: error("staff_upsert: нет org_id"))
+                            payload["pharmacy_id"]?.jsonPrimitive?.content?.let { put("pharmacy_id", it) }
+                            put("full_name", payload["full_name"]?.jsonPrimitive?.content ?: "Сотрудник")
+                            put("role", (payload["role"]?.jsonPrimitive?.content ?: "cashier").lowercase())
+                        })
                     }
                     // Неизвестный тип — это ОШИБКА, а не "успешно".
                     // Раньше здесь стояло else -> Unit, из-за чего операции

@@ -51,9 +51,14 @@ class SyncApi @Inject constructor(
         }.body()
     }
 
-    suspend fun pull(since: String?): PullResponse {
+    /**
+     * Дельта остатков для КОНКРЕТНОГО филиала (сервер не угадывает, какой филиал у устройства).
+     * Раньше параметр не передавался — и шлюз не мог безопасно обслуживать несколько аптек.
+     */
+    suspend fun pull(since: String?, pharmacyId: String): PullResponse {
         requireConfigured()
         return client.get("$base/v1/sync/pull") {
+            parameter("pharmacy_id", pharmacyId)
             if (!since.isNullOrBlank()) parameter("since", since)
         }.body()
     }

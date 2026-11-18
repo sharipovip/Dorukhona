@@ -1,0 +1,14 @@
+# Дорухона — шлюз к Supabase (см. README.md в этой папке)
+name = "dorukhona-gateway"
+main = "src/index.js"
+compatibility_date = "2024-09-25"
+
+# Не содержит секретов. SUPABASE_SERVICE_ROLE_KEY задаётся только через
+#   wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+# (или CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID используются GitHub Action'ом)
+
+[vars]
+SUPABASE_URL = "https://nfvduzoouqbgnzqqaupz.supabase.co"
+
+[observability]
+enabled = true

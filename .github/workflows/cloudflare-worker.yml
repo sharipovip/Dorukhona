@@ -1,0 +1,29 @@
+name: Cloudflare Worker (deploy)
+
+# Выкатывает шлюз dorukhona-gateway при изменении кода воркера.
+# Одна кнопка: Actions → «Cloudflare Worker (deploy)» → Run workflow.
+#
+# Нужны секреты: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+# и секрет самого воркера SUPABASE_SERVICE_ROLE_KEY (см. cloudflare-worker/README.md).
+on:
+  push:
+    paths:
+      - "cloudflare-worker/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy with wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare-worker
+          command: deploy

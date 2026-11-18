@@ -246,6 +246,18 @@ class SupabaseCloudApi @Inject constructor(
     fun publicUrl(bucket: String, path: String): String =
         "$url/storage/v1/object/public/$bucket/$path"
 
+    /** Вставка массива строк за один запрос (check constraints и схемы — на сервере). */
+    suspend fun postRows(accessToken: String?, table: String, payload: kotlinx.serialization.json.JsonArray) {
+        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
+        client.post("$url/rest/v1/$table") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }
+    }
+
     suspend fun postRow(accessToken: String?, table: String, payload: JsonObject) {
         val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
         client.post("$url/rest/v1/$table") {

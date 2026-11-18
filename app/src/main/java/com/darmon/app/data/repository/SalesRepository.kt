@@ -61,8 +61,12 @@ internal data class SalePayloadHead(
     val cashier_id: String,
     val shift_id: String? = null,
     val receipt_no: String? = null,
+    /** id строки продаж на сервере (uuid) — нужен для FK sale_items; генерируется при постановке в очередь. */
+    val id: String? = null,
     val total_amount: String,
     val discount_amount: String,
+    /** промежуточный итог (до скидки); если null — сервер посчитает total + discount */
+    val subtotal: String? = null,
     val payment_method: String,
     val occurred_at: String,
     val device_id: String? = null,
@@ -70,11 +74,15 @@ internal data class SalePayloadHead(
 
 @Serializable
 internal data class SalePayloadItem(
+    /** стабильный uuid строки — повторная отправка не задваивает sale_items */
+    val id: String? = null,
     val medicine_id: String,
     val quantity: String,
     val price_at_sale: String,
     val purchase_price: String,
     val discount: String,
+    /** снимок названия для sale_items.medicine_name (NOT NULL на сервере) */
+    val medicine_name: String? = null,
 )
 
 @Singleton
@@ -206,19 +214,23 @@ class SalesRepository @Inject constructor(
                                 cashier_id = cashierId,
                                 shift_id = shiftId,
                                 receipt_no = receiptNo,
+                                id = saleId,
                                 total_amount = Money.format(total),
                                 discount_amount = Money.format(discount),
+                                subtotal = Money.format(subtotal),
                                 payment_method = paymentMethod,
                                 occurred_at = java.time.Instant.ofEpochMilli(now).toString(),
                                 device_id = deviceId,
                             ),
                             items = items.map {
                                 SalePayloadItem(
+                                    id = UUID.randomUUID().toString(),
                                     medicine_id = it.medicineId,
                                     quantity = Money.formatQty(it.quantityMilli),
                                     price_at_sale = Money.format(it.priceMinor),
                                     purchase_price = Money.format(it.purchasePriceMinor),
                                     discount = Money.format(it.discountMinor),
+                                    medicine_name = it.medicineNameTg.takeIf { n -> n.isNotBlank() },
                                 )
                             },
                         )
