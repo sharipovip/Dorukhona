@@ -1,0 +1,365 @@
+package com.darmon.app.data.repository
+
+import androidx.room.withTransaction
+import com.darmon.app.data.local.AppDatabase
+import com.darmon.app.data.local.dao.CatalogDao
+import com.darmon.app.data.local.dao.InventoryDao
+import com.darmon.app.data.local.dao.SalesDao
+import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.entity.InventoryBatchEntity
+import com.darmon.app.data.local.entity.InventoryEntity
+import com.darmon.app.data.local.entity.LowStockAlertEntity
+import com.darmon.app.data.local.entity.MedicineEntity
+import com.darmon.app.data.local.entity.SyncQueueEntity
+import com.darmon.app.data.local.entity.SyncStatus
+import com.darmon.app.data.local.model.Money
+import com.darmon.app.data.sync.SyncMappers
+import com.darmon.app.data.sync.SyncScheduler
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class WarehouseItem(
+    val medicine: MedicineEntity,
+    val inventory: InventoryEntity?,
+    /** Суммарное количество, проданное за последние 60 дней (милли) — спрос для рекомендаций. */
+    val demand60dMilli: Long = 0,
+) {
+    val availableMilli: Long get() = inventory?.availableMilli ?: 0L
+    val minThresholdMilli: Long get() = inventory?.minThresholdMilli ?: 10_000L
+    val purchasePriceMinor: Long get() = inventory?.purchasePriceMinor ?: 0L
+    val retailPriceMinor: Long get() = inventory?.retailPriceMinor ?: 0L
+    val nearestExpiry: Long? get() = inventory?.nearestExpiry
+    val isOutOfStock: Boolean get() = availableMilli <= 0L
+    val isLowStock: Boolean get() = !isOutOfStock && availableMilli <= minThresholdMilli
+
+    fun daysToExpiry(nowMillis: Long = System.currentTimeMillis()): Int? {
+        val exp = nearestExpiry ?: return null
+        return ((exp - nowMillis) / 86_400_000L).toInt()
+    }
+
+    /**
+     * Рекомендуемое количество для автосписка закупок.
+     *
+     * Спрос за 60 дней делим пополам (месяц) и стараемся держать на полке
+     * хотя бы месячный спрос; всегда не ниже 3× мин. порога и 20 упаковок.
+     */
+    val suggestedOrderMilli: Long
+        get() {
+            val monthlyDemand = demand60dMilli / 2
+            val enoughForMonth = availableMilli >= monthlyDemand
+            if (availableMilli > minThresholdMilli && enoughForMonth) return 0L
+            val target = maxOf(minThresholdMilli * 3, monthlyDemand, 20_000L)
+            return (target - availableMilli).coerceAtLeast(10_000L)
+        }
+}
+
+@Singleton
+class InventoryRepository @Inject constructor(
+    private val appDatabase: AppDatabase,
+    private val catalogDao: CatalogDao,
+    private val inventoryDao: InventoryDao,
+    private val syncQueueDao: SyncQueueDao,
+    private val syncScheduler: SyncScheduler,
+    private val salesDao: SalesDao,
+) {
+
+    fun observeWarehouse(pharmacyId: String): Flow<List<WarehouseItem>> =
+        combine(
+            inventoryDao.observeInventory(pharmacyId),
+            flow {
+                // Спрос за 60 дней считаем на подписку (данные мелкие, офлайн).
+                val from = System.currentTimeMillis() - 60L * 86_400_000L
+                val sales = runCatching { salesDao.salesForPharmacySince(pharmacyId, from) }
+                    .getOrDefault(emptyList())
+                val demand: Map<String, Long> = if (sales.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val ids = sales.map { it.id }
+                    val items = runCatching { salesDao.itemsForSales(ids) }.getOrDefault(emptyList())
+                    items.groupBy { it.medicineId }
+                        .mapValues { (_, rows) -> rows.sumOf { it.quantityMilli } }
+                }
+                emit(demand)
+            },
+        ) { invRows, demand ->
+            val allMeds = catalogDao.browseAll(limit = 500)
+            val byMedId = invRows.associateBy { it.medicineId }
+            allMeds.map { med ->
+                WarehouseItem(
+                    medicine = med,
+                    inventory = byMedId[med.id],
+                    demand60dMilli = demand[med.id] ?: 0L,
+                )
+            }
+        }
+
+    /** Приёмка товара (Приход партии на склад). */
+    suspend fun receiveStock(
+        pharmacyId: String,
+        medicineId: String,
+        quantityMilli: Long,
+        purchasePriceMinor: Long,
+        retailPriceMinor: Long,
+        minThresholdMilli: Long,
+        batchNumber: String,
+        expiryDaysFromNow: Int,
+    ) {
+        require(quantityMilli > 0) { "Количество должно быть больше 0" }
+        val now = System.currentTimeMillis()
+        val expiryMillis = now + expiryDaysFromNow.coerceAtLeast(1) * 86_400_000L
+
+        appDatabase.withTransaction {
+            val current = inventoryDao.get(pharmacyId, medicineId)
+            val newQty = (current?.quantityMilli ?: 0L) + quantityMilli
+            val nearestExp = listOfNotNull(current?.nearestExpiry?.takeIf { (current.quantityMilli) > 0 }, expiryMillis).minOrNull()
+
+            val updated = InventoryEntity(
+                id = current?.id ?: UUID.nameUUIDFromBytes("inv:$pharmacyId:$medicineId".toByteArray()).toString(),
+                pharmacyId = pharmacyId,
+                medicineId = medicineId,
+                quantityMilli = newQty,
+                reservedMilli = current?.reservedMilli ?: 0L,
+                minThresholdMilli = if (minThresholdMilli > 0) minThresholdMilli else (current?.minThresholdMilli ?: 10_000L),
+                purchasePriceMinor = if (purchasePriceMinor > 0) purchasePriceMinor else (current?.purchasePriceMinor ?: 0L),
+                retailPriceMinor = if (retailPriceMinor > 0) retailPriceMinor else (current?.retailPriceMinor ?: 0L),
+                nearestExpiry = nearestExp,
+                isActive = true,
+                version = (current?.version ?: 0L) + 1L,
+                updatedAt = now,
+            )
+            inventoryDao.upsert(updated)
+            inventoryDao.upsertBatches(
+                listOf(
+                    InventoryBatchEntity(
+                        id = UUID.randomUUID().toString(),
+                        pharmacyId = pharmacyId,
+                        medicineId = medicineId,
+                        batchNumber = batchNumber.ifBlank { "B-${now % 10000}" },
+                        expiryDate = expiryMillis,
+                        quantityMilli = quantityMilli,
+                        purchasePriceMinor = updated.purchasePriceMinor,
+                        retailPriceMinor = updated.retailPriceMinor,
+                    )
+                )
+            )
+            if (newQty > updated.minThresholdMilli) {
+                inventoryDao.resolveAlertsForMedicine(pharmacyId, medicineId)
+            }
+
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    clientUuid = UUID.randomUUID().toString(),
+                    type = "stock_receipt",
+                    payloadJson = buildJsonObject {
+                        put("pharmacy_id", pharmacyId)
+                        put("medicine_id", medicineId)
+                        put("quantity_delta", Money.formatQty(quantityMilli))
+                        put("purchase_price", Money.format(updated.purchasePriceMinor))
+                        put("retail_price", Money.format(updated.retailPriceMinor))
+                        put("batch_number", batchNumber)
+                    }.toString(),
+                    createdAt = now,
+                    occurredAt = now,
+                    status = SyncStatus.PENDING,
+                )
+            )
+        }
+        syncScheduler.syncNow()
+    }
+
+    /** Списание брака / истёкшего срока. */
+    suspend fun writeOff(
+        pharmacyId: String,
+        medicineId: String,
+        quantityMilli: Long,
+        reason: String,
+    ) {
+        require(quantityMilli > 0) { "Количество должно быть больше 0" }
+        val now = System.currentTimeMillis()
+
+        appDatabase.withTransaction {
+            val current = inventoryDao.get(pharmacyId, medicineId)
+                ?: error("Препарат отсутствует на складе")
+            val deduct = minOf(quantityMilli, current.quantityMilli)
+            val newQty = (current.quantityMilli - deduct).coerceAtLeast(0L)
+
+            val updated = current.copy(
+                quantityMilli = newQty,
+                version = current.version + 1L,
+                updatedAt = now,
+            )
+            inventoryDao.upsert(updated)
+
+            if (newQty <= updated.minThresholdMilli) {
+                inventoryDao.upsertAlert(
+                    LowStockAlertEntity(
+                        id = UUID.nameUUIDFromBytes("alert:$pharmacyId:$medicineId".toByteArray()).toString(),
+                        pharmacyId = pharmacyId,
+                        medicineId = medicineId,
+                        alertType = if (newQty == 0L) "out_of_stock" else "low_stock",
+                        quantityMilli = newQty,
+                        thresholdMilli = updated.minThresholdMilli,
+                        isResolved = false,
+                        createdAt = now,
+                    )
+                )
+            }
+
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    clientUuid = UUID.randomUUID().toString(),
+                    type = "write_off",
+                    payloadJson = buildJsonObject {
+                        put("pharmacy_id", pharmacyId)
+                        put("medicine_id", medicineId)
+                        put("quantity_delta", "-${Money.formatQty(deduct)}")
+                        put("reason", reason.ifBlank { "списание" })
+                    }.toString(),
+                    createdAt = now,
+                    occurredAt = now,
+                    status = SyncStatus.PENDING,
+                )
+            )
+        }
+        syncScheduler.syncNow()
+    }
+
+    /** Ревизия (инвентаризация): фиксируем фактический остаток на полке и дельту. */
+    suspend fun applyStocktake(
+        pharmacyId: String,
+        medicineId: String,
+        countedMilli: Long,
+        minThresholdMilli: Long? = null,
+        retailPriceMinor: Long? = null,
+    ) {
+        require(countedMilli >= 0) { "Остаток не может быть отрицательным" }
+        val now = System.currentTimeMillis()
+
+        appDatabase.withTransaction {
+            val current = inventoryDao.get(pharmacyId, medicineId)
+            val prevQty = current?.quantityMilli ?: 0L
+            val deltaMilli = countedMilli - prevQty
+            val threshold = minThresholdMilli ?: current?.minThresholdMilli ?: 10_000L
+
+            val updated = InventoryEntity(
+                id = current?.id ?: UUID.nameUUIDFromBytes("inv:$pharmacyId:$medicineId".toByteArray()).toString(),
+                pharmacyId = pharmacyId,
+                medicineId = medicineId,
+                quantityMilli = countedMilli,
+                reservedMilli = current?.reservedMilli ?: 0L,
+                minThresholdMilli = threshold,
+                purchasePriceMinor = current?.purchasePriceMinor ?: 0L,
+                retailPriceMinor = retailPriceMinor ?: current?.retailPriceMinor ?: 0L,
+                nearestExpiry = current?.nearestExpiry,
+                isActive = true,
+                version = (current?.version ?: 0L) + 1L,
+                updatedAt = now,
+            )
+            inventoryDao.upsert(updated)
+
+            if (countedMilli <= threshold) {
+                inventoryDao.upsertAlert(
+                    LowStockAlertEntity(
+                        id = UUID.nameUUIDFromBytes("alert:$pharmacyId:$medicineId".toByteArray()).toString(),
+                        pharmacyId = pharmacyId,
+                        medicineId = medicineId,
+                        alertType = if (countedMilli == 0L) "out_of_stock" else "low_stock",
+                        quantityMilli = countedMilli,
+                        thresholdMilli = threshold,
+                        isResolved = false,
+                        createdAt = now,
+                    )
+                )
+            } else {
+                inventoryDao.resolveAlertsForMedicine(pharmacyId, medicineId)
+            }
+
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    clientUuid = UUID.randomUUID().toString(),
+                    type = "stocktake",
+                    payloadJson = buildJsonObject {
+                        put("pharmacy_id", pharmacyId)
+                        put("medicine_id", medicineId)
+                        put("counted_qty", Money.formatQty(countedMilli))
+                        put("quantity_delta", Money.formatQty(deltaMilli))
+                        put("reason", "ревизия")
+                    }.toString(),
+                    createdAt = now,
+                    occurredAt = now,
+                    status = SyncStatus.PENDING,
+                )
+            )
+        }
+        syncScheduler.syncNow()
+    }
+
+    /** Добавление нового препарата в локальный справочник + первичный приход. */
+    suspend fun addCustomMedicine(
+        pharmacyId: String,
+        nameTg: String,
+        nameRu: String,
+        ingredient: String,
+        dosage: String,
+        barcode: String,
+        initialQtyMilli: Long,
+        purchasePriceMinor: Long,
+        retailPriceMinor: Long,
+        minThresholdMilli: Long,
+    ): MedicineEntity {
+        val cleanTg = nameTg.trim()
+        val cleanRu = nameRu.trim().ifBlank { cleanTg }
+        val cleanIng = ingredient.trim()
+        val medId = UUID.randomUUID().toString()
+        val groupId = if (cleanIng.isNotBlank()) {
+            SyncMappers.catalogId("ing:", cleanIng.lowercase())
+        } else null
+
+        val searchRaw = "$cleanTg $cleanRu $cleanIng $dosage $barcode".lowercase()
+            .replace('ё', 'е')
+            .replace('ӣ', 'и')
+            .replace('ӯ', 'у')
+            .replace('қ', 'к')
+            .replace('ҳ', 'х')
+            .replace('ҷ', 'ч')
+            .replace('ғ', 'г')
+
+        val entity = MedicineEntity(
+            id = medId,
+            externalKey = "custom-$medId",
+            nameTg = cleanTg,
+            nameRu = cleanRu,
+            searchName = searchRaw,
+            activeIngredientTg = cleanIng.ifBlank { null },
+            activeIngredientRu = cleanIng.ifBlank { null },
+            dosage = dosage.trim().ifBlank { null },
+            dosageFormTg = "ҳабҳо",
+            dosageFormRu = "таблетки",
+            barcode = barcode.trim().ifBlank { null },
+            analogGroupId = groupId,
+            updatedAt = System.currentTimeMillis(),
+        )
+        catalogDao.upsertMedicines(listOf(entity))
+
+        if (initialQtyMilli > 0 || retailPriceMinor > 0) {
+            receiveStock(
+                pharmacyId = pharmacyId,
+                medicineId = medId,
+                quantityMilli = initialQtyMilli.coerceAtLeast(1_000L),
+                purchasePriceMinor = purchasePriceMinor,
+                retailPriceMinor = retailPriceMinor,
+                minThresholdMilli = minThresholdMilli.coerceAtLeast(5_000L),
+                batchNumber = "NEW-1",
+                expiryDaysFromNow = 365,
+            )
+        }
+        return entity
+    }
+}

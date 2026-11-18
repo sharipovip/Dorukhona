@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ТАДЖИКСКИЙ — ОСНОВНОЙ ЯЗЫК ПО УМОЛЧАНИЮ -->
+<resources>
+    <string name="app_name">Дорухона</string>
+    <string name="app_tagline">Идоракунии дорухона ва шабакаи дорухонаҳо · Offline-First</string>
+
+    <!-- Язык -->
+    <string name="lang_tg">Тоҷикӣ</string>
+    <string name="lang_ru">Русский</string>
+    <string name="lang_short_tg">ТҶ</string>
+    <string name="lang_short_ru">РУ</string>
+
+    <!-- Авторизация и регистрация -->
+    <string name="login_title">Воридшавӣ ба Дорухона</string>
+    <string name="login_subtitle">Бо почтаи электронӣ ворид шавед ё дорухонаи нав кушоед</string>
+    <string name="tab_sign_in">Воридшавӣ</string>
+    <string name="tab_register_org">Дорухонаи нав</string>
+    <string name="field_email">Почтаи электронӣ</string>
+    <string name="field_password">Рамз</string>
+    <string name="field_full_name">Ному насаб (Ф.И.О.)</string>
+    <string name="field_pharmacy_name">Номи дорухона</string>
+    <string name="field_pharmacy_address">Суроғаи филиал</string>
+    <string name="field_phone">Телефон</string>
+    <string name="action_login">Даромадан</string>
+    <string name="action_register">Сохтани дорухона ва воридшавӣ</string>
+    <string name="action_forgot_password">Рамзро фаромӯш кардед?</string>
+    <string name="action_send_reset">Фиристодани истинод</string>
+    <string name="reset_hint">Истиноди барқарорсозӣ ба почтаи электронии шумо меояд.</string>
+    <string name="reset_sent">Мактуби барқарорсозӣ ба %1$s фиристода шуд</string>
+    <string name="error_email_required">Почтаи электрониро дуруст ворид кунед</string>
+    <string name="error_password_short">Рамз на камтар аз 8 аломат бошад</string>
+    <string name="error_fields_required">Ҳамаи майдонҳои ҳатмиро пур кунед</string>
+    <string name="error_invalid_credentials">Почта ё рамз нодуруст аст (ё ҳисоб баста шудааст)</string>
+    <string name="offline_ready_badge">Кэши SQLite фаъол аст — бе интернет низ кор мекунад</string>
+
+
+
+
+    <!-- Роли -->
+    <string name="role_director">Директор</string>
+    <string name="role_manager">Мудири дорухона</string>
+    <string name="role_pharmacist">Дорусоз</string>
+    <string name="role_cashier">Хазинадор</string>
+
+    <!-- Навигация -->
+    <string name="nav_pos">Хазина</string>
+    <string name="nav_inventory">Анбор</string>
+    <string name="nav_director">Директор</string>
+    <string name="nav_receipts">Чекҳо</string>
+    <string name="action_sign_out">Баромад</string>
+
+    <!-- Хазина -->
+    <string name="pos_title">Хазина</string>
+    <string name="pos_search_hint">Номи дору, МНН ё рамзи штрихӣ…</string>
+    <string name="pos_scan">Скан</string>
+    <string name="pos_cart_empty">Чек холӣ аст</string>
+    <string name="pos_total">Ҳамагӣ</string>
+    <string name="pos_pay_cash">Нақд</string>
+    <string name="pos_pay_card">Корт</string>
+    <string name="pos_pay_qr">QR</string>
+    <string name="pos_action_pay">Пардохт кардан</string>
+    <string name="pos_out_of_stock">Дар анбор нест</string>
+    <string name="pos_analogs_title">Аналогҳои мавҷуда дар анбор</string>
+    <string name="pos_analogs_auto_subtitle">Ҳамон моддаи фаъол — ҳозир дар раф ҳаст</string>
+    <string name="pos_analog_same_dosage">Ҳамон воя</string>
+    <string name="pos_quantity">Миқдор</string>
+    <string name="pos_add">Ба чек</string>
+    <string name="pos_remove">Нест кардан</string>
+    <string name="pos_clear_cart">Тоза кардан</string>
+    <string name="pos_no_results">Ҳеҷ чиз ёфт нашуд</string>
+    <string name="pos_search_min">Ҳадди ақал 2 ҳарф ворид кунед</string>
+    <string name="pos_selected">Дар чек</string>
+    <string name="pos_stock">Боқимонда: %1$s</string>
+    <string name="pos_low_stock">Кам монд</string>
+    <string name="pos_items_count">%1$d номгӯй</string>
+    <string name="pos_paid_ok">Чек сабт шуд: %1$s сомонӣ</string>
+    <string name="pos_pay_error">Хатогӣ: %1$s</string>
+    <string name="pos_barcode_not_found">Ин дору дар каталог ёфт нашуд</string>
+    <string name="pos_scanner_hint">Рамзи штрихиро ба дохили чорчӯба нишон диҳед</string>
+    <string name="pos_camera_permission">Барои сканкунӣ иҷозати камера лозим аст</string>
+    <string name="pos_needs_setup">Филиал интихоб нашудааст</string>
+    <string name="pos_filter_all">Ҳамаи доруҳо</string>
+    <string name="pos_filter_in_stock">Дар анбор ҳаст</string>
+    <string name="pos_filter_out">Бе боқимонда (аналогҳо)</string>
+    <string name="pos_filter_rx">Бо дорухат</string>
+    <string name="pos_rx_badge">Бо дорухат</string>
+    <string name="pos_discount">Тахфиф</string>
+    <string name="pos_receipt_title">Чеки фурӯш №%1$s</string>
+    <string name="pos_share_receipt">Фиристодани чек</string>
+    <string name="pos_shift_open">Кушодани баст</string>
+    <string name="pos_shift_close">Пӯшидани баст</string>
+    <string name="pos_shift_active">Баст кушода аст</string>
+    <string name="pos_medicine_info">Маълумоти клиникӣ ва аналогҳо</string>
+    <string name="pos_active_ingredient">Моддаи фаъол (МНН)</string>
+    <string name="pos_manufacturer">Истеҳсолкунанда</string>
+
+    <!-- Анбор -->
+    <string name="inventory_title">Анбор ва захираҳо</string>
+    <string name="inventory_low_stock">Камӣ</string>
+    <string name="inventory_expiring">Мӯҳлат мебарояд</string>
+    <string name="inventory_expired">Мӯҳлат гузаштааст</string>
+    <string name="inventory_stock_left">Боқимонда: %1$s</string>
+    <string name="inventory_receive">Қабули мол</string>
+    <string name="inventory_write_off">Ҳисоббарорӣ</string>
+    <string name="inventory_stocktake">Тафтиш (Ревизия)</string>
+    <string name="inventory_purchase_list">Рӯйхати харид</string>
+    <string name="inventory_tab_all">Ҳама</string>
+    <string name="inventory_tab_deficit">Камӣ</string>
+    <string name="inventory_tab_expiry">Мӯҳлат</string>
+    <string name="inventory_tab_order">Фармоиш</string>
+    <string name="inventory_add_medicine">+ Доруи нав</string>
+    <string name="inventory_share_order">Фиристодани рӯйхати харид ба таъминкунанда</string>
+    <string name="inventory_purchase_price">Нархи харид</string>
+    <string name="inventory_retail_price">Нархи фурӯш</string>
+    <string name="inventory_min_threshold">Ҳадди ақали боқимонда</string>
+    <string name="inventory_batch_no">Рақами партия</string>
+    <string name="inventory_expiry_days">Мӯҳлат (рӯз мондааст)</string>
+    <string name="inventory_reason">Сабаб</string>
+    <string name="inventory_counted_qty">Миқдори воқеӣ дар раф</string>
+    <string name="inventory_readonly_notice">Танҳо дидан (ҳуқуқи тағйир барои мудир ва директор)</string>
+
+    <!-- Директор -->
+    <string name="director_title">Панели директор</string>
+    <string name="director_revenue_today">Даромад</string>
+    <string name="director_profit">Фоидаи соф (маржа)</string>
+    <string name="director_checks">Чекҳо</string>
+    <string name="director_avg_check">Чеки миёна</string>
+    <string name="director_staff">Кормандон</string>
+    <string name="director_reports">Ҳисоботҳо ва андоз</string>
+    <string name="director_pharmacies">Филиалҳо</string>
+    <string name="director_period_today">Имрӯз</string>
+    <string name="director_period_7d">7 рӯз</string>
+    <string name="director_period_30d">30 рӯз</string>
+    <string name="director_period_all">Ҳама вақт</string>
+    <string name="director_tax_report">Ҳисоботи андоз ва муҳосибот</string>
+    <string name="director_export_report">Мубодила / Экспорти CSV</string>
+    <string name="director_add_staff">Иловаи корманд</string>
+    <string name="director_add_branch">Иловаи филиал</string>
+    <string name="director_top_medicines">Доруҳои серхаридор</string>
+    <string name="director_chart_title">Графики фурӯш ва фоида</string>
+    <string name="director_chart_revenue">Даромад</string>
+    <string name="director_chart_profit">Фоида</string>
+    <string name="director_stock_value">Арзиши анбор</string>
+
+    <!-- Ҳамоҳангсозӣ -->
+    <string name="sync_pending">Дар навбат: %1$d амалиёт</string>
+    <string name="sync_in_progress">Ҳамоҳангсозӣ…</string>
+    <string name="sync_ok">Ҳамаи маълумот ҳифз ва ҳамоҳанг шудааст</string>
+    <string name="sync_offline">Реҷаи офлайн (SQLite) — ҳама чиз ҳифз мешавад</string>
+    <string name="sync_now">Ҳозир ҳамоҳанг кардан</string>
+
+    <!-- Умумӣ -->
+    <string name="action_back">Бозгашт</string>
+    <string name="action_cancel">Бекор кардан</string>
+    <string name="action_save">Нигоҳ доштан</string>
+    <string name="action_close">Пӯшидан</string>
+    <string name="unit_tjs">сом.</string>
+    <string name="nav_returns">Баргаштҳо</string>
+
+    <!-- Пуш-уведомления -->
+    <string name="push_channel_ops">Склад и продажи</string>
+    <string name="push_channel_ops_desc">Дефицит товара, сроки годности, важные события</string>
+    <string name="push_enable_title">Включить уведомления?</string>
+    <string name="push_enable_body">Мы сообщим, когда товара станет мало или истечёт срок годности. Без рекламы и лишних сообщений.</string>
+    <string name="push_enable_yes">Включить</string>
+    <string name="push_enable_later">Не сейчас</string>
+    <string name="push_low_stock_title">Мало товара</string>
+    <string name="push_expiry_title">Истекает срок годности</string>
+    <!-- Универсальный режим «Справочник» (без регистрации) -->
+    <string name="reference_title">Дорухона · Справочник</string>
+    <string name="button_open_reference">Открыть без регистрации</string>
+    <string name="reference_subtitle">Полный каталог лекарств без регистрации: поиск, аналоги, дозировки, сравнение, штрихкод — работает офлайн.</string>
+    <string name="reference_tab_catalog">Каталог</string>
+    <string name="reference_tab_favorites">Избранное</string>
+    <string name="reference_tab_compare">Сравнение</string>
+    <string name="reference_search_hint">Поиск: парацетамол, ибупрофен…</string>
+    <string name="reference_empty">Ничего не найдено. Попробуйте другое слово или отсканируйте штрихкод.</string>
+    <string name="reference_disclaimer">Справочная информация. Дозировку и совместимость назначает врач или фармацевт.</string>
+    <string name="reference_analogs">Аналоги</string>
+    <string name="reference_compare_empty">Отметьте 2–5 препаратов кнопкой «⇄ Сравнить» — покажем таблицу и совпадения.</string>
+    <string name="reference_favorites_empty">Отметьте ★ препараты — они появятся здесь.</string>
+    <string name="field_login">Логин</string>
+    <string name="field_login_or_email">Логин или e-mail</string>
+    <string name="field_email_optional">E-mail (необязательно) — для восстановления пароля</string>
+    <string name="error_login_invalid">Логин: 3–32 символа, латиница, цифры, точка, дефис</string>
+    <string name="error_login_required">Введите логин</string>
+    <string name="forgot_note">Если к аккаунту не привязана почта, восстановление недоступно — обратитесь к директору.</string>
+    <string name="pos_dosage">Шакл ва воя</string>
+</resources>

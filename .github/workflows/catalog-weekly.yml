@@ -1,0 +1,121 @@
+name: Catalog weekly sync
+
+# Еженедельное автообновление каталога лекарств.
+# Понедельник 03:00 UTC = 08:00 по Душанбе.
+#
+# ВКЛЮЧЕНИЕ: сначала добавь секреты (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY),
+# затем переменную репозитория CATALOG_SYNC_ENABLED=true — иначе задача пропускается.
+#
+# ХРАНИЛИЩЕ: Supabase Storage (бакет snapshots) — входит в тариф Supabase,
+# банковская карта для этого НЕ нужна. Cloudflare R2 не используется
+# (R2 требует привязанной карты даже на бесплатном тарифе). Если карта появится —
+# достаточно добавить шаг rclone/aws, код пайплайна не меняется.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Пересобрать полный снапшот без дельты"
+        type: boolean
+        default: false
+
+concurrency:
+  group: catalog-sync
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  SUPABASE_BUCKET: snapshots
+
+jobs:
+  sync:
+    name: Собрать и опубликовать каталог
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Пока не добавлены секреты Supabase, задача ПРОПУСКАЕТСЯ (серый значок, не красный).
+    # Включение: Settings → Secrets and variables → Actions → Variables →
+    # New repository variable → имя CATALOG_SYNC_ENABLED, значение true
+    if: vars.CATALOG_SYNC_ENABLED == 'true'
+
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # -------------------------------------------------- 1. Источники данных
+      # Реестр МЗ РТ не имеет API. Вариант А: файл лежит в репозитории
+      # (tools/catalog/data/incoming/tj_moh.csv). Вариант Б: кто-то загрузил
+      # свежий xlsx/csv в Supabase Storage → snapshots/uploads/tj_moh.csv,
+      # и этот шаг его подтянет (перезапишет версию из репозитория).
+      - name: Забрать свежий реестр из Supabase Storage (если загружен)
+        working-directory: tools/catalog
+        continue-on-error: true
+        run: python pipeline.py fetch --out data/incoming --prefix uploads
+
+      - name: Предыдущая версия каталога (для дельты)
+        if: ${{ !inputs.force_full }}
+        working-directory: tools/catalog
+        continue-on-error: true
+        run: python pipeline.py fetch --out state/prev --prefix latest
+
+      # ------------------------------------------------------- 2. Сборка
+      - name: Сборка каталога
+        working-directory: tools/catalog
+        run: python pipeline.py build --source-dir data/incoming --out artifacts
+
+      - name: Расчёт недельной дельты
+        if: ${{ !inputs.force_full }}
+        working-directory: tools/catalog
+        run: python pipeline.py delta --out artifacts --previous state/prev
+
+      - name: Проверка целостности и контракта двуязычности
+        working-directory: tools/catalog
+        run: python pipeline.py verify --out artifacts
+
+      - name: Отчёт в Summary
+        working-directory: tools/catalog
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          m = json.loads(pathlib.Path('artifacts/manifest.json').read_text(encoding='utf-8'))
+          print(f"### Каталог Дорухона — версия {m['version']}\n")
+          print(f"- Препаратов: **{m['medicines_count']}**")
+          print(f"- Групп аналогов: **{m['analog_groups_count']}**")
+          print(f"- Терминов в словаре: **{m['translation_terms_count']}**")
+          print(f"- Требуют проверки перевода: **{m['unverified_count']}**")
+          d = m.get('delta')
+          if d:
+              print(f"- Дельта от {d['from_version'] or '—'}: **{d['ops']}** операций "
+                    f"(новых {d['new']}, изменённых {d['changed']}, удалённых {d['deleted']})")
+          print(f"- Снапшот: `{m['files']['catalog']['name']}` — {m['files']['catalog']['bytes']} Б")
+          print(f"- SHA256: `{m['files']['catalog']['sha256'][:16]}…`")
+          print("- Хранилище: Supabase Storage, бакет `snapshots`")
+          PY
+
+      # ------------------------------------------ 3. Публикация (без карты)
+      # Одна команда: файлы → Supabase Storage + запись версии в БД.
+      - name: Публикация в Supabase (Storage + БД)
+        working-directory: tools/catalog
+        run: python pipeline.py publish --out artifacts --storage supabase
+
+      - name: Сообщить об ошибке в Issues
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `⚠️ Обновление каталога упало (run ${context.runNumber})`,
+              body: `Workflow \`catalog-weekly\` завершился ошибкой.\n\nЛог: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              labels: ['catalog', 'automation']
+            })
