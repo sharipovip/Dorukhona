@@ -25,7 +25,7 @@
     <string name="action_register">Сохтани дорухона ва воридшавӣ</string>
     <string name="action_forgot_password">Рамзро фаромӯш кардед?</string>
     <string name="action_send_reset">Фиристодани истинод</string>
-    <string name="reset_hint">Истиноди барқарорсозӣ тавассути Supabase Auth ба почтаи шумо меояд.</string>
+    <string name="reset_hint">Истиноди барқарорсозӣ ба почтаи электронии шумо меояд.</string>
     <string name="reset_sent">Мактуби барқарорсозӣ ба %1$s фиристода шуд</string>
     <string name="error_email_required">Почтаи электрониро дуруст ворид кунед</string>
     <string name="error_password_short">Рамз на камтар аз 8 аломат бошад</string>
@@ -185,13 +185,5 @@
     <string name="error_login_invalid">Логин: 3–32 символа, латиница, цифры, точка, дефис</string>
     <string name="error_login_required">Введите логин</string>
     <string name="forgot_note">Если к аккаунту не привязана почта, восстановление недоступно — обратитесь к директору.</string>
-    <string name="photo_add">Иловаи расм</string>
-    <string name="photo_change">Иваз кардани расм</string>
-    <string name="photo_delete">Нест кардани расм</string>
-    <string name="photo_take">Сурат гирифтан</string>
-    <string name="photo_choose">Аз галерея</string>
-    <string name="photo_offline_saved">Расм дар дастгоҳ нигоҳ дошта шуд ва бо пайвастшавӣ бор карда мешавад</string>
-    <string name="photo_failed">Расм нигоҳ дошта нашуд</string>
-    <string name="photo_title">Расми бастабандӣ</string>
     <string name="pos_dosage">Шакл ва воя</string>
 </resources>

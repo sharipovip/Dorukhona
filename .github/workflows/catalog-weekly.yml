@@ -107,14 +107,6 @@ jobs:
         working-directory: tools/catalog
         run: python pipeline.py publish --out artifacts --storage supabase
 
-      - name: Артефакты сборки (на случай отладки)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: catalog-${{ github.run_number }}
-          path: tools/catalog/artifacts/
-          retention-days: 14
-
       - name: Сообщить об ошибке в Issues
         if: failure()
         uses: actions/github-script@v7

@@ -107,8 +107,6 @@ data class PosUiState(
     /** Результат справочной проверки совместимости корзины (диалог). */
     val compatReport: CompatibilityChecker.Report? = null,
     val favorites: Set<String> = emptySet(),
-    /** Может ли сотрудник менять фото упаковки (директор/заведующий). */
-    val canManagePhotos: Boolean = false,
 ) {
     val totalText: String get() = Money.format(totalMinor)
 }
@@ -159,7 +157,6 @@ class PosViewModel @Inject constructor(
                         staffName = staff?.fullName.orEmpty(),
                         activeShift = shift,
                         needsSetup = pharmacyId == null || cashierId.isBlank(),
-                        canManagePhotos = com.darmon.app.core.PermissionMatrix.canManageInventory(staff?.role),
                     )
                 }
                 refreshList(_state.value.query)

@@ -247,14 +247,11 @@ class AuthRepository @Inject constructor(
             val signUp = runCatching {
                 supabaseApi.signUp(cleanEmail, password, directorName.trim())
             }.getOrElse { e ->
-                Timber.w(e, "Регистрация в Supabase не удалась")
-                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                Timber.w(e, "Регистрация не удалась")
                 throw IllegalStateException(
-                    "Регистрация не выполнена.\n" +
-                        "Причина: $reason\n\n" +
-                        (if (supabaseApi.isConfigured) "Ключи сервера: подключены. ﹣ Проверьте интернет и откройте регистрацию ещё раз."
-                         else "Ключи сервера НЕ подключены. Обратитесь к разработчику или администратору сборки.") +
-                        "\n\nСправочник лекарств доступен без регистрации — кнопка «Открыть без регистрации».",
+                    "Не удалось создать аптеку.\n\n" +
+                        "Проверьте интернет-соединение и попробуйте ещё раз.\n\n" +
+                        "Справочник лекарств доступен без регистрации — кнопка «Открыть без регистрации».",
                     e,
                 )
             }
@@ -264,13 +261,15 @@ class AuthRepository @Inject constructor(
             val accessToken = token
 
             if (accessToken.isNullOrBlank()) {
-                // Supabase не выдал токен — обычно потому, что в проекте включено
-                // подтверждение почты. Без токена создать организацию нельзя.
+                // Токена нет — обычно потому, что в проекте включено подтверждение почты.
+                // Без токена организацию создать нельзя. Деталь — в логе (Timber), пользователю
+                // показываем только нейтральный текст без технических подробностей.
+                Timber.w("Регистрация: аккаунт создан, но токен не выдан " +
+                    "(вероятно, включено подтверждение e-mail в настройках входа)")
                 throw IllegalStateException(
-                    "Аккаунт создан, но вход не выполнен.\n\n" +
-                        "Скорее всего в Supabase включено подтверждение e-mail:\n" +
-                        "Authentication → Providers → Email → выключите «Confirm email»\n" +
-                        "либо подтвердите письмо и войдите обычным способом.",
+                    "Аккаунт создан, но автоматический вход недоступен.\n\n" +
+                        "Попробуйте войти снова тем же паролем. Если не получится — " +
+                        "обратитесь к администратору приложения.",
                 )
             }
 
@@ -288,13 +287,12 @@ class AuthRepository @Inject constructor(
             }.getOrElse { e ->
                 Timber.e(e, "bootstrap_organization не сработала")
                 val hint = when {
-                    e.message?.contains("404") == true ->
-                        "На сервере нет функции регистрации.\n" +
-                            "Откройте Supabase → SQL Editor и выполните файл " +
-                            "РАСШИРЕНИЕ_РЕГИСТРАЦИИ.sql (это 10 секунд)."
                     e.message?.contains("401") == true || e.message?.contains("403") == true ->
-                        "Сервер не принял токен. Выйдите и войдите заново."
-                    else -> "Не удалось создать аптеку на сервере: ${e.message}"
+                        "Не удалось завершить регистрацию.\nВыйдите и войдите заново."
+                    else ->
+                        "Не удалось завершить регистрацию.\n" +
+                            "Проверьте интернет и попробуйте ещё раз. Если ошибка повторяется — " +
+                            "обратитесь к администратору приложения."
                 }
                 throw IllegalStateException(hint, e)
             }
@@ -346,7 +344,7 @@ class AuthRepository @Inject constructor(
         if (supabaseApi.isConfigured) {
             supabaseApi.sendPasswordRecovery(cleanEmail)
         } else {
-            error("Для отправки письма укажите SUPABASE_URL и SUPABASE_ANON_KEY")
+            error("Восстановление по почте недоступно. Обратитесь к директору.")
         }
     }
 

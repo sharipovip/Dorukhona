@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,19 +75,6 @@ private fun neededPermissions(): List<NeededPermission> {
             title = "Уведомления",
             reason = "Сигналы о дефиците, нулевом остатке и истекающем сроке годности — даже в свёрнутой аптеке",
             icon = Icons.Filled.Notifications,
-        )
-        list += NeededPermission(
-            permission = Manifest.permission.READ_MEDIA_IMAGES,
-            title = "Фото и память устройства",
-            reason = "Фотографии упаковок препаратов и накладные (кнопка «добавить фото»), чтение галереи",
-            icon = Icons.Filled.PhotoLibrary,
-        )
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        list += NeededPermission(
-            permission = Manifest.permission.READ_EXTERNAL_STORAGE,
-            title = "Память устройства",
-            reason = "Фотографии упаковок препаратов и накладные (кнопка «добавить фото»), чтение галереи",
-            icon = Icons.Filled.PhotoLibrary,
         )
     }
     return list

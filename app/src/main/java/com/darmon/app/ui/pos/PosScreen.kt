@@ -131,7 +131,6 @@ fun PosScreen(
             item = selected,
             analogs = state.selectedDetailAnalogs,
             lang = lang,
-            canManagePhotos = state.canManagePhotos,
             onAdd = {
                 viewModel.addToCart(it)
                 viewModel.closeMedicineDetails()
@@ -672,7 +671,6 @@ private fun MedicineDetailSheet(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
-    canManagePhotos: Boolean,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -704,12 +702,6 @@ private fun MedicineDetailSheet(
             }
 
             HorizontalDivider()
-
-            com.darmon.app.ui.photos.MedicinePhotoSection(
-                medicineId = item.medicine.id,
-                canManage = canManagePhotos,
-                modifier = Modifier.fillMaxWidth(),
-            )
 
             InfoRow(
                 label = stringResource(R.string.pos_active_ingredient),

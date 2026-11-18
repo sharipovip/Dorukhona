@@ -266,7 +266,6 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
 
-    implementation(libs.coil.compose)
     implementation(libs.timber)
 
     // Крашлитика (DSN приходит из local.properties / GitHub Secrets)

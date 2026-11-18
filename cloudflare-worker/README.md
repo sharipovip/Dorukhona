@@ -31,13 +31,10 @@
 2. GitHub → репозиторий → **Settings → Secrets and variables → Actions**:
    - `CLOUDFLARE_API_TOKEN` = тот токен;
    - `CLOUDFLARE_ACCOUNT_ID` = ваш Account ID.
-3. Секрет самого воркера (ключ service_role Supabase) — один раз локально:
-   ```bash
-   cd cloudflare-worker
-   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # вставьте sb_secret_...
-   ```
-   либо через дашборд Cloudflare → Workers → `dorukhona-gateway` → Settings →
-   Variables and Secrets → Add secret.
+3. Секрет воркера ставится автоматически из GitHub-секрета `SUPABASE_SERVICE_ROLE_KEY`
+   при каждом деплое (шаг «Секрет воркера» в workflow). Вручную — только если захочешь:
+   дашборд Cloudflare → Workers & Pages → `dorukhona-gateway` → Settings →
+   Variables and secrets → Add secret.
 4. Проверить: `curl https://dorukhona-gateway.<subdomain>.workers.dev/health`
    (поддомен виден в дашборде после первого деплоя).
 5. В APK прописать адрес воркера: `API_BASE_URL=https://dorukhona-gateway.<subdomain>.workers.dev`
@@ -47,8 +44,13 @@
 ## Деплой (каждый push)
 
 Workflow `.github/workflows/cloudflare-worker.yml` автоматически выкатывает
-воркер при изменении `cloudflare-worker/**` (или вручную: Actions →
-«Cloudflare Worker» → Run workflow).
+воркер и обновляет его секрет `SUPABASE_SERVICE_ROLE_KEY` из одноимённого
+GitHub-секрета — запускается при изменении `cloudflare-worker/**`
+(или вручную: Actions → «Cloudflare Worker (deploy)» → Run workflow).
+Ничего в терминале делать не нужно.
+
+`SUPABASE_URL` в `wrangler.toml` — ref твоего проекта (`nfvduzoouqbgnzqqaupz`);
+если проект переедет — поправь одну строку.
 
 ## Сколько это выдерживает
 

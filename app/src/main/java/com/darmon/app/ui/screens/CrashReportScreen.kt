@@ -50,8 +50,8 @@ fun CrashReportScreen(
             color = MaterialTheme.colorScheme.error,
         )
         Text(
-            text = "Ниже — техническая причина. Скопируйте её и отправьте разработчику: " +
-                "по этому тексту ошибка исправляется за один раз, без догадок.",
+            text = "Ниже — подробное описание ошибки. Скопируйте его и отправьте администратору " +
+                "приложения — по этому тексту проблему исправят быстро.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

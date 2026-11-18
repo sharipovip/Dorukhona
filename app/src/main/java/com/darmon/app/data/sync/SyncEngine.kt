@@ -6,7 +6,6 @@ import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.remote.SupabaseCloudApi
-import com.darmon.app.data.repository.MedicinePhotoRepository
 import com.darmon.app.data.remote.SyncApi
 import com.darmon.app.data.remote.dto.PushRequest
 import com.darmon.app.data.remote.dto.SyncOperationDto
@@ -53,7 +52,6 @@ class SyncEngine @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val salesDao: SalesDao,
     private val catalogUpdater: CatalogUpdater,
-    private val photoRepository: MedicinePhotoRepository,
     private val settings: SyncSettings,
     private val json: Json,
     @AppVersion private val appVersion: String,
@@ -114,9 +112,6 @@ class SyncEngine @Inject constructor(
                 }
         }
 
-        // Фото упаковок, сохранённые офлайн, догружаем в Storage в фоне.
-        runCatching { photoRepository.syncPendingPhotos() }
-            .onFailure { Timber.w(it, "Фото пока не выгрузились") }
 
         if (report.isOk) {
             settings.setLastSync(System.currentTimeMillis())
@@ -198,10 +193,10 @@ class SyncEngine @Inject constructor(
                 val item = byUuid[op.clientUuid] ?: return@forEach
                 syncQueueDao.markConflict(
                     id = item.localId,
-                    error = op.reason ?: "отклонено сервером",
+                    error = op.reason ?: "операция отклонена",
                     neverAt = Long.MAX_VALUE,
                 )
-                salesDao.markNeedsReview(op.clientUuid, op.reason ?: "отклонено сервером")
+                salesDao.markNeedsReview(op.clientUuid, op.reason ?: "операция отклонена")
                 rejected++
             }
 
@@ -211,7 +206,7 @@ class SyncEngine @Inject constructor(
                 val attempts = item.attempts + 1
                 syncQueueDao.markError(
                     id = item.localId,
-                    error = "сервер не подтвердил операцию",
+                    error = "операция не подтверждена",
                     nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
                 )
             }

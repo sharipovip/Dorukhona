@@ -43,7 +43,7 @@ fun StartupErrorScreen(message: String) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Пришлите этот текст разработчику — по нему видно причину.",
+                text = "Скопируйте этот текст и отправьте администратору приложения — по нему быстро видна причина.",
                 fontSize = 14.sp,
                 color = androidx.compose.ui.graphics.Color.DarkGray,
             )

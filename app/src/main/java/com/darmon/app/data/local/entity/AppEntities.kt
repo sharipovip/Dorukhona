@@ -191,17 +191,3 @@ object SyncStatus {
     const val ERROR = "error"
 }
 
-/**
- * Локальный кэш фото упаковки препарата.
- *
- * Само изображение лежит в Supabase Storage (bucket `media`, путь
- * {org_id}/medicine-images/{medicine_id}.jpg) и доступно по публичной ссылке —
- * поэтому в таблице нужна только карта «какой препарат → какой файл / какая ссылка».
- */
-@Entity(tableName = "medicine_photos")
-data class MedicinePhotoEntity(
-    @PrimaryKey @ColumnInfo(name = "medicine_id") val medicineId: String,
-    @ColumnInfo(name = "local_path") val localPath: String? = null,
-    @ColumnInfo(name = "remote_url") val remoteUrl: String? = null,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
-)

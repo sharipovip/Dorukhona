@@ -96,7 +96,10 @@ class SupabaseCloudApi @Inject constructor(
         return client.post("$url/auth/v1/token?grant_type=password") {
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
-            setBody(mapOf("email" to email, "password" to password))
+            setBody(buildJsonObject {
+                put("email", email)
+                put("password", password)
+            })
         }.body()
     }
 
@@ -105,13 +108,11 @@ class SupabaseCloudApi @Inject constructor(
         return client.post("$url/auth/v1/signup") {
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
-            setBody(
-                mapOf(
-                    "email" to email,
-                    "password" to password,
-                    "data" to mapOf("full_name" to fullName),
-                )
-            )
+            setBody(buildJsonObject {
+                put("email", email)
+                put("password", password)
+                put("data", buildJsonObject { put("full_name", fullName) })
+            })
         }.body()
     }
 
@@ -120,12 +121,10 @@ class SupabaseCloudApi @Inject constructor(
         client.post("$url/auth/v1/recover") {
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
-            setBody(
-                mapOf(
-                    "email" to email,
-                    "gotrue_meta_security" to emptyMap<String, String>(),
-                )
-            )
+            setBody(buildJsonObject {
+                put("email", email)
+                put("gotrue_meta_security", buildJsonObject { })
+            })
         }
     }
 
@@ -135,7 +134,7 @@ class SupabaseCloudApi @Inject constructor(
             header("apikey", anonKey)
             header(HttpHeaders.Authorization, "Bearer $recoveryAccessToken")
             contentType(ContentType.Application.Json)
-            setBody(mapOf("password" to newPassword))
+            setBody(buildJsonObject { put("password", newPassword) })
         }
     }
 

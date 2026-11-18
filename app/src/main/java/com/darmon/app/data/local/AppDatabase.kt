@@ -20,8 +20,6 @@ import com.darmon.app.data.local.entity.ShiftEntity
 import com.darmon.app.data.local.entity.StaffEntity
 import com.darmon.app.data.local.entity.SaleReturnEntity
 import com.darmon.app.data.local.entity.SaleReturnItemEntity
-import com.darmon.app.data.local.entity.MedicinePhotoEntity
-import com.darmon.app.data.local.dao.MedicinePhotoDao
 import com.darmon.app.data.local.entity.SyncQueueEntity
 
 /**
@@ -41,9 +39,8 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         LowStockAlertEntity::class,
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
-        MedicinePhotoEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,7 +50,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun staffDao(): StaffDao
     abstract fun returnsDao(): ReturnsDao
-    abstract fun medicinePhotoDao(): MedicinePhotoDao
 
     companion object {
         const val NAME = "app.db"
@@ -78,6 +74,18 @@ abstract class AppDatabase : RoomDatabase() {
          * Сама таблица — просто привязка medicine_id → файл/ссылка.
          * Изображения лежат в Storage; ничего не удаляется.
          */
+        /**
+         * Миграция 5 → 6: фото упаковок убраны из приложения совсем.
+         * Система «фото таблетки/упаковки» больше не используется (снимки,
+         * галерея, выгрузка в Storage) — таблица удаляется. Схема остальных
+         * таблиц не меняется, данные не затрагиваются.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `medicine_photos`")
+            }
+        }
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
