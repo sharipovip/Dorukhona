@@ -39,7 +39,7 @@ compose.desktop {
         mainClass = "com.darmon.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Exe)
             packageName = "Dorukhona"
             packageVersion = appVersion
             description = "Дорухона — касса и учёт аптеки (версия для директора)"

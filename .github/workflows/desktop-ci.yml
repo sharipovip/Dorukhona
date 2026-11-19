@@ -9,8 +9,6 @@ name: Desktop (Windows EXE)
 #
 #  Что получается на выходе:
 #    * Dorukhona-<версия>.exe — установщик (ярлык на рабочем столе и в «Пуск»)
-#    * Dorukhona-<версия>.msi — установщик для организаций (через GPO/Intune)
-#    * Dorukhona-<версия>-portable.zip — папка, работает без установки
 #
 #  Требования к машине: Windows 10/11, 64-бит. Windows 7/8.1 не поддерживаются
 #  современным Compose Desktop и JDK 17 — это ограничение платформы, а не
@@ -25,7 +23,7 @@ on:
         type: string
         default: "1.0.0"
       make_release:
-        description: "Прикрепить EXE/MSI/ZIP к GitHub Releases"
+        description: "Прикрепить EXE к GitHub Releases"
         type: boolean
         default: true
 
@@ -38,7 +36,7 @@ permissions:
 
 jobs:
   windows-exe:
-    name: Сборка EXE / MSI
+    name: Сборка EXE
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
@@ -81,13 +79,13 @@ jobs:
           )
           Write-Host "config.properties записан (длина адреса: $($url.Length), ключа: $($key.Length))"
 
-      # jpackage собирает .exe и .msi только через WiX 3.x.
+      # Для Windows EXE jpackage также использует WiX 3.x.
       # ВАЖНО (почему падало): на образе windows-latest WiX уже установлен и он
       # НОВЕЕ запрошенного 3.14.1 — Chocolatey считает это ошибкой и возвращает
       # код 1, из-за чего падал весь job. Правильный порядок: сначала проверить,
       # есть ли candle.exe; ставить только если его нет; PATH протянуть в
       # следующие шаги через GITHUB_PATH.
-      - name: WiX 3.x (jpackage делает на нём .exe и .msi)
+      - name: WiX 3.x для сборки EXE
         shell: pwsh
         run: |
           function Get-WixBin {
@@ -123,14 +121,14 @@ jobs:
           }
 
           if (-not $wixBin) {
-            throw "WiX 3.x не найден — jpackage не сможет собрать .exe и .msi"
+            throw "WiX 3.x не найден — jpackage не сможет собрать .exe"
           }
 
           Write-Host "Используем WiX: $wixBin"
           Add-Content -Path $env:GITHUB_PATH -Value $wixBin
           Add-Content -Path $env:GITHUB_ENV -Value "WIX_BIN=$wixBin"
 
-      - name: Сборка установщика EXE и MSI
+      - name: Сборка установщика EXE
         shell: pwsh
         run: |
           Write-Host "candle.exe: $((Get-Command candle.exe -ErrorAction SilentlyContinue).Source)"
@@ -141,7 +139,7 @@ jobs:
           $ok = $false
           for ($attempt = 1; $attempt -le 2; $attempt++) {
             Write-Host "Попытка $attempt из 2"
-            gradle -p desktop packageExe packageMsi `
+            gradle -p desktop packageExe `
               -PappVersion="${{ inputs.version }}" `
               --no-daemon --stacktrace
             if ($LASTEXITCODE -eq 0) { $ok = $true; break }
@@ -150,27 +148,12 @@ jobs:
               Start-Sleep -Seconds 20
             }
           }
-          if (-not $ok) { throw "gradle packageExe/packageMsi завершился с ошибкой после двух попыток" }
-
-      - name: Портативная версия (папка без установки)
-        shell: pwsh
-        run: |
-          gradle -p desktop createDistributable -PappVersion="${{ inputs.version }}" --no-daemon
-          if ($LASTEXITCODE -ne 0) { throw "gradle createDistributable завершился с кодом $LASTEXITCODE" }
-
-      - name: Собрать ZIP из портативной папки
-        shell: pwsh
-        run: |
-          $appDir = Get-ChildItem -Path "desktop/build/compose/binaries/main/app" -Directory | Select-Object -First 1
-          if ($null -eq $appDir) { throw "Портативная папка не найдена" }
-          $zip = "Dorukhona-${{ inputs.version }}-portable.zip"
-          Compress-Archive -Path "$($appDir.FullName)\*" -DestinationPath $zip -Force
-          Write-Host "ZIP: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) МБ)"
+          if (-not $ok) { throw "gradle packageExe завершился с ошибкой после двух попыток" }
 
       - name: Показать, что собралось
         shell: pwsh
         run: |
-          Get-ChildItem desktop/build/compose/binaries/main -Recurse -Include *.exe,*.msi |
+          Get-ChildItem desktop/build/compose/binaries/main -Recurse -Include *.exe |
             Select-Object FullName, @{n = "МБ"; e = { [math]::Round($_.Length / 1MB, 1) } } |
             Format-Table -AutoSize
 
@@ -182,8 +165,6 @@ jobs:
           retention-days: 30
           path: |
             desktop/build/compose/binaries/main/exe/*.exe
-            desktop/build/compose/binaries/main/msi/*.msi
-            Dorukhona-${{ inputs.version }}-portable.zip
 
       - name: Прикрепить к GitHub Releases
         if: ${{ inputs.make_release }}
@@ -195,12 +176,8 @@ jobs:
             ПК-версия для директора (Windows 10/11, 64-бит).
 
             - `Dorukhona-${{ inputs.version }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
-            - `Dorukhona-${{ inputs.version }}.msi` — установщик для установки через домен/Intune.
-            - `Dorukhona-${{ inputs.version }}-portable.zip` — без установки: распаковать и запустить `Dorukhona\Dorukhona.exe`.
 
             Windows 7 и 8.1 не поддерживаются — ограничение Compose Desktop и JDK 17.
           files: |
             desktop/build/compose/binaries/main/exe/*.exe
-            desktop/build/compose/binaries/main/msi/*.msi
-            Dorukhona-${{ inputs.version }}-portable.zip
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true

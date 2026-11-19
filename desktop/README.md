@@ -22,8 +22,6 @@ Compose Desktop и JDK 17, а не настройка сборки.
 | Файл | Что это |
 |---|---|
 | `Dorukhona-<версия>.exe` | Установщик: ярлык на рабочем столе и в меню «Пуск» |
-| `Dorukhona-<версия>.msi` | Установщик для установки через домен / Intune |
-| `Dorukhona-<версия>-portable.zip` | Без установки: распаковать и запустить `Dorukhona\Dorukhona.exe` |
 
 Установщик ставит приложение в профиль пользователя (без прав администратора).
 
@@ -53,11 +51,11 @@ gradle run
 
 ```bat
 cd desktop
-gradle packageExe packageMsi
+gradle packageExe
 ```
 
 Нужен [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases) — jpackage
-делает на нём `.exe` и `.msi`. Готовые файлы: `build/compose/binaries/main/{exe,msi}`.
+использует его для `.exe`. Готовый установщик: `build/compose/binaries/main/exe/`.
 
 ## Из чего состоит
 
