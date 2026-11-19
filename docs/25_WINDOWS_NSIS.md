@@ -2,8 +2,8 @@
 
 Приложение остаётся на Kotlin/Compose Desktop. Workflow сначала запускает
 `createDistributable`, затем упаковывает полученную папку с Java в один
-`Dorukhona-Setup-<версия>.exe` с помощью NSIS 3. WiX, `packageExe`, MSI и
-portable ZIP в этом workflow больше не используются. Установщик создаёт ярлыки
+`Dorukhona-Setup-<версия>.exe` с помощью NSIS 3. Команды `packageExe`, MSI и portable ZIP в этом workflow не используются.
+Compose может автоматически скачивать WiX даже для `createDistributable`. Установщик создаёт ярлыки
 и удаление через настройки Windows; файлы данных пользователя отдельно не удаляются.
 
 Для проверки заменить файлы из архива исправления в репозитории с сохранением

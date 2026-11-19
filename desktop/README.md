@@ -57,7 +57,8 @@ mkdir build\installer
 ```
 
 Нужен NSIS 3. Сначала Gradle создаёт папку приложения с Java, затем NSIS
-упаковывает её в `build/installer/Dorukhona-Setup-1.0.0.exe`. WiX не нужен.
+упаковывает её в `build/installer/Dorukhona-Setup-1.0.0.exe`. Compose может
+скачивать WiX и на этапе `createDistributable`; это поведение Gradle-плагина.
 Приложение устанавливается в `%LOCALAPPDATA%\Programs\Dorukhona`.
 Установщик не подписан цифровым сертификатом; Windows может показать предупреждение.
 

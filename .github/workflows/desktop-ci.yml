@@ -88,7 +88,20 @@ jobs:
             throw "Версия должна содержать от одной до трёх групп цифр через точку, например 1.0.0"
           }
           gradle -p desktop createDistributable "-PappVersion=$env:APP_VERSION" --no-daemon --stacktrace
-          if ($LASTEXITCODE -ne 0) { throw "Не удалось создать приложение: gradle createDistributable, код $LASTEXITCODE. Подробная причина выше в логе." }
+          $gradleExit = $LASTEXITCODE
+          if ($gradleExit -ne 0) {
+            $logDir = "desktop/build/compose/logs/createDistributable"
+            if (Test-Path $logDir) {
+              Get-ChildItem $logDir -File | Sort-Object Name | ForEach-Object {
+                Write-Host "=== jpackage: $($_.Name) ==="
+                Get-Content -LiteralPath $_.FullName -ErrorAction Continue | ForEach-Object { Write-Host $_ }
+                Write-Host "=== конец $($_.Name) ==="
+              }
+            } else {
+              Write-Host "Логи jpackage не найдены: $logDir"
+            }
+            throw "Gradle createDistributable завершился с кодом $gradleExit. Ищите ошибку jpackage выше."
+          }
           if (-not (Test-Path "desktop/build/compose/binaries/main/app/Dorukhona/Dorukhona.exe")) {
             throw "Не найден Dorukhona.exe в папке приложения. Проверьте вывод Gradle выше."
           }
