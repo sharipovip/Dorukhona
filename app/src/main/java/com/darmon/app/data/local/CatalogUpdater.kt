@@ -42,9 +42,9 @@ class CatalogUpdater @Inject constructor(
 
     /**
      * Первый запуск без сервера: кладём в базу стартовый справочник из APK
-     * (469 позиций — 355 МНН из национального перечня Минздрава РТ 2024 плюс
-     * 114 таблеток и капсул из списка ВОЗ, которых в перечне РТ нет;
-     * тот же пайплайн tools/catalog, версия 2026.48).
+     * (607 позиций: 356 строк национального перечня Минздрава РТ 2024,
+     * 114 из списка ВОЗ и 137 ходовых препаратов аптек, собранных вручную;
+     * тот же пайплайн tools/catalog, версия 2026.52).
      * Вместе с лекарствами сидим группы аналогов
      * и проверенные термины, чтобы «аналоги» работали сразу, до сети.
      *
@@ -53,7 +53,15 @@ class CatalogUpdater @Inject constructor(
      * он заменит стартовую версию целиком (версия «seed» ≠ версия снапшота).
      */
     suspend fun seedCatalogIfEmpty(): Boolean {
-        if (catalogDao.count() > 0) return false
+        // Раньше условие было «каталог пуст». Из-за этого после обновления
+        // APK старый справочник (469 позиций) оставался навсегда: новые
+        // препараты до телефона не доходили. Теперь обновляем, если в базе
+        // лежит ПРЕЖНИЙ сев (версия начинается на «seed») или версии нет.
+        // Снапшот с сервера (версия вида 2026.52) не трогаем.
+        val current = currentVersion()
+        val hasCatalog = catalogDao.count() > 0
+        val isOurs = current == null || current.startsWith(SEED_PREFIX)
+        if (hasCatalog && (!isOurs || current == SEED_VERSION)) return false
 
         // ВАЖНО: Gradle при упаковке автоматически распаковывает файлы *.gz —
         // в APK исходный «catalog-seed.jsonl.gz» лежит как «catalog-seed.jsonl».
@@ -252,7 +260,10 @@ class CatalogUpdater @Inject constructor(
 
         /** Порядок поиска: сначала как есть, потом распакованный Gradle-ом. */
         val SEED_ASSET_CANDIDATES = listOf("catalog-seed.jsonl.gz", "catalog-seed.jsonl")
-        const val SEED_VERSION = "seed"
+        /** Версия сева в APK. Меняется при каждом обновлении справочника. */
+        const val SEED_VERSION = "seed-2026.53"
+        /** Все «сеяные» версии начинаются так — по этому признаку их и меняем. */
+        const val SEED_PREFIX = "seed"
     }
 }
 

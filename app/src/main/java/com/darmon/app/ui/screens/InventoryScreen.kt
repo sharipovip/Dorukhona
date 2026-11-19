@@ -82,7 +82,6 @@ import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.core.catalog.MedCategory
 import com.darmon.app.ui.pos.CategoryPickerRow
-import com.darmon.app.core.catalog.MedCategory
 import com.darmon.app.ui.components.CenterCardDialog
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.ui.components.LanguageToggleButton

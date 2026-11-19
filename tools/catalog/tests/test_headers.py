@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pipeline import clean_header  # noqa: E402
+from pipeline import clean_header, load_rxnorm_atc  # noqa: E402
+import tempfile
 
 
 def test_russian_names():
@@ -45,6 +46,26 @@ def test_own_format_unchanged():
 def test_unknown_passes_through():
     assert clean_header("какая_то_колонка") == "какая_то_колонка"
     assert clean_header("") == ""
+
+
+def test_rxnorm_atc_entries_are_reference_only():
+    import csv
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "rxnorm_atc.csv"
+        with path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=["name_ru", "name_en", "atc_code"])
+            writer.writeheader()
+            writer.writerow({"name_ru": "Тестовый препарат", "name_en": "test medicine", "atc_code": "A01AB01"})
+            writer.writerow({"name_ru": "Некорректный код", "name_en": "bad", "atc_code": "NOT-ATC"})
+        rows = load_rxnorm_atc(path)
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.source == "rxnorm_atc"
+        assert row.name_tg == row.name_ru
+        assert row.is_prescription and not row.is_otc
+        assert not row.is_verified
+        assert not row.dosage and not row.dosage_form_ru
+        assert row.analog_group_key == "atc:A01AB01"
 
 
 if __name__ == "__main__":

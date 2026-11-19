@@ -55,7 +55,7 @@ from typing import Any, Iterable
 # Константы
 # ============================================================================
 NS = uuid.UUID("6d617274-6f6e-5f64-6f72-75786f6e6100")  # namespace для uuid5
-SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "curated": 30, "openfda": 40}
+SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "rxnorm_atc": 30, "curated": 30, "openfda": 40}
 REQUIRED_LANGS = ("tg",)
 
 
@@ -303,6 +303,13 @@ class MedicineRecord:
         self.is_otc = not self.is_prescription
         if not self.dose_mg:
             self.dose_mg = max_dose_mg(self.dosage)
+        # НАЗВАНИЯ ПРЕПАРАТОВ НЕ ПЕРЕВОДЯТСЯ (требование владельца аптеки):
+        # на упаковке написано «Парацетамол», «Таблетки» — так и должно быть
+        # в программе. Таджикский — язык интерфейса, а не язык МНН.
+        if self.name_ru:
+            self.name_tg = self.name_ru
+        if self.dosage_form_ru:
+            self.dosage_form_tg = self.dosage_form_ru
         self.search_name = norm(" ".join(filter(None, [
             self.name_tg, self.name_ru, self.name_en,
             self.active_ingredient_tg, self.active_ingredient_ru,
@@ -460,6 +467,37 @@ def load_curated(path: Path) -> list[MedicineRecord]:
         )
         out.append(rec.finalize())
     return out
+
+def load_rxnorm_atc(path: Path) -> list[MedicineRecord]:
+    """RxNorm IN + русская метка Wikidata/ATC: справочные МНН без упаковок.
+
+    Форму и дозу не выдумываем. Такие строки только рецептурные по умолчанию,
+    непроверенные и требуют сверки провизором с регистрацией/упаковкой в РТ.
+    """
+    out: list[MedicineRecord] = []
+    for r in read_csv_rows(path):
+        name_ru = (r.get("name_ru") or "").strip()
+        atc = (r.get("atc_code") or "").strip().upper()
+        if not name_ru or not re.fullmatch(r"[ABCDGHJLMNPRSV][0-9]{2}[A-Z]{2}[0-9]{2}", atc):
+            continue
+        rec = MedicineRecord(
+            source="rxnorm_atc",
+            priority=SOURCE_PRIORITY["rxnorm_atc"],
+            name_tg=name_ru,
+            name_ru=name_ru,
+            name_en=(r.get("name_en") or "").strip(),
+            active_ingredient_tg=name_ru,
+            active_ingredient_ru=name_ru,
+            description_ru="Справочная запись МНН по RxNorm/АТХ. Не подтверждает регистрацию или наличие в Таджикистане; форму и дозировку сверьте с упаковкой.",
+            description_tg="Маълумоти МНН аз RxNorm/АТХ. Бақайдгирӣ ё мавҷудият дар Тоҷикистонро тасдиқ намекунад; шакл ва миқдорро бо бастабандӣ санҷед.",
+            analog_group_key=f"atc:{atc}",
+            unit="шт",
+            is_prescription=True,
+            is_verified=False,
+        )
+        out.append(rec.finalize())
+    return out
+
 
 def load_who_atc(path: Path) -> tuple[list[AnalogGroup], dict[str, dict[str, str]]]:
     """WHO ATC/DDD index: коды АТХ → фармакологические группы (МНН)."""
@@ -724,6 +762,12 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(f"[curated]  загружено записей: {len(got)}")
         records += got
 
+    rxnorm_atc = src_dir / "rxnorm_atc.csv"
+    if rxnorm_atc.exists():
+        got = load_rxnorm_atc(rxnorm_atc)
+        print(f"[rxnorm/АТХ] справочных МНН: {len(got)}")
+        records += got
+
     atc = src_dir / "who_atc.csv"
     if atc.exists():
         who_groups, _ = load_who_atc(atc)
@@ -788,7 +832,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         "analog_groups_count": grp_count,
         "translation_terms_count": len(terms),
         "verified_count": sum(1 for m in medicines if m["is_verified"]),
-        "unverified_count": unverified,
+        "unverified_count": sum(1 for m in medicines if not m["is_verified"]),
+        "missing_tajik_translation_count": unverified,
         "dictionary_filled": filled,
         "files": {
             "catalog": {"name": med_path.name, "bytes": med_bytes, "sha256": sha256_file(med_path)},
@@ -808,7 +853,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"[build] версия {version}: препаратов {med_count}, групп {grp_count}")
-    print(f"[build] без проверенного tg-перевода: {unverified} (уйдут в отчёт на проверку)")
+    total_unverified = sum(1 for m in medicines if not m["is_verified"])
+    print(f"[build] записей требуют проверки провизором: {total_unverified}; без перевода на таджикский: {unverified}")
     print(f"[build] снапшот: {med_path.name} ({med_bytes} Б), SQLite: {db_gz.name} ({db_bytes} Б)")
     return 0
 
