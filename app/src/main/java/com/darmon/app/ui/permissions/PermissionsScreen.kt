@@ -44,10 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.darmon.app.R
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenLight
@@ -55,8 +57,8 @@ import com.darmon.app.ui.theme.BrandGreenLight
 /** Что требуется и для чего — показывается прямо в интерфейсе при первом запуске. */
 private data class NeededPermission(
     val permission: String,
-    val title: String,
-    val reason: String,
+    val titleRes: Int,
+    val reasonRes: Int,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
 
@@ -64,16 +66,16 @@ private fun neededPermissions(): List<NeededPermission> {
     val list = mutableListOf(
         NeededPermission(
             permission = Manifest.permission.CAMERA,
-            title = "Камера",
-            reason = "Сканер штрихкодов на кассе и в справочнике — мгновенное добавление товара",
+            titleRes = R.string.permission_camera_title,
+            reasonRes = R.string.permission_camera_reason,
             icon = Icons.Filled.CameraAlt,
         ),
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         list += NeededPermission(
             permission = Manifest.permission.POST_NOTIFICATIONS,
-            title = "Уведомления",
-            reason = "Сигналы о дефиците, нулевом остатке и истекающем сроке годности — даже в свёрнутой аптеке",
+            titleRes = R.string.permission_notifications_title,
+            reasonRes = R.string.permission_notifications_reason,
             icon = Icons.Filled.Notifications,
         )
     }
@@ -163,14 +165,13 @@ private fun PermissionsScreen(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Дорухоне нужны разрешения",
+                text = stringResource(R.string.permissions_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Это нужно для сканера штрихкодов, сигналов о дефиците и фото упаковок. " +
-                    "Без них приложение работает, но эти функции будут недоступны.",
+                text = stringResource(R.string.permissions_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -188,7 +189,7 @@ private fun PermissionsScreen(
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Выдано $grantedCount из ${needed.size}. Разрешения можно передумать в любой момент: настройки телефона → Приложения → Дорухона.",
+                text = stringResource(R.string.permissions_count, grantedCount, needed.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -202,14 +203,14 @@ private fun PermissionsScreen(
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text(
-                    text = if (allGranted) "Продолжить" else "Продолжить пока без них",
+                    text = stringResource(if (allGranted) R.string.permissions_continue else R.string.permissions_continue_without),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                 )
             }
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = { openAppSettings(context) }) {
-                Text("Открыть настройки приложения")
+                Text(stringResource(R.string.permissions_open_settings))
             }
         }
     }
@@ -247,10 +248,10 @@ private fun PermissionRow(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.title, fontWeight = FontWeight.Bold)
+                Text(stringResource(item.titleRes), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    item.reason,
+                    stringResource(item.reasonRes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -259,7 +260,7 @@ private fun PermissionRow(
             if (granted) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Выдано",
+                    contentDescription = stringResource(R.string.permissions_granted),
                     tint = BrandGreen,
                     modifier = Modifier.size(28.dp),
                 )
@@ -269,7 +270,7 @@ private fun PermissionRow(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text("Разрешить", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.permissions_allow), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

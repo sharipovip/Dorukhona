@@ -1,5 +1,6 @@
 package com.darmon.app.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.darmon.app.R
+import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.local.dao.ReturnsDao
 import com.darmon.app.data.local.dao.SalesDao
@@ -63,6 +66,7 @@ import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
 import com.darmon.app.ui.theme.BrandGreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -94,7 +98,11 @@ class ReturnsViewModel @Inject constructor(
     private val salesDao: SalesDao,
     private val returnsDao: ReturnsDao,
     private val returnsRepository: ReturnsRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private fun localizedContext(): Context = AppLocale.contextFor(appContext, AppLocale.current(appContext))
+    private fun text(id: Int, vararg args: Any): String = localizedContext().getString(id, *args)
 
     data class HistoryRow(
         val head: SaleReturnEntity,
@@ -154,7 +162,7 @@ class ReturnsViewModel @Inject constructor(
             val pharmacyId = session?.pharmacy?.id
             val staffId = session?.staff?.id
             if (pharmacyId == null || staffId == null) {
-                submit = SubmitState(error = "Нет активной аптеки или сотрудника")
+                submit = SubmitState(error = text(R.string.returns_no_active_session))
                 return@launch
             }
             val result = returnsRepository.createReturn(
@@ -168,7 +176,7 @@ class ReturnsViewModel @Inject constructor(
             )
             submit = result.fold(
                 onSuccess = { SubmitState(done = true) },
-                onFailure = { SubmitState(error = it.message ?: "Не удалось оформить возврат") },
+                onFailure = { SubmitState(error = text(R.string.error_with_details, it.message ?: text(R.string.returns_failed))) },
             )
         }
     }
@@ -203,6 +211,7 @@ fun ReturnsScreen(
 
     val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
     val submit = viewModel.submit
+    val receiptNotFoundText = stringResource(R.string.returns_receipt_not_found)
 
     // диалог успеха
     if (submit.done) {
@@ -214,8 +223,8 @@ fun ReturnsScreen(
                 quantities.clear()
                 reason = ""
             },
-            title = { Text("Возврат оформлен", fontWeight = FontWeight.Bold) },
-            text = { Text("Товар вернулся на склад, чек уйдёт в облако при связи.") },
+            title = { Text(stringResource(R.string.returns_success_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.returns_success_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.resetSubmit()
@@ -223,7 +232,7 @@ fun ReturnsScreen(
                     selectedSale = null
                     quantities.clear()
                     reason = ""
-                }) { Text("Готово") }
+                }) { Text(stringResource(R.string.action_done)) }
             },
         )
     }
@@ -231,10 +240,10 @@ fun ReturnsScreen(
     if (submit.error != null) {
         AlertDialog(
             onDismissRequest = { viewModel.resetSubmit() },
-            title = { Text("Не получилось", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.error_title), fontWeight = FontWeight.Bold) },
             text = { Text(submit.error!!) },
             confirmButton = {
-                TextButton(onClick = { viewModel.resetSubmit() }) { Text("Понятно") }
+                TextButton(onClick = { viewModel.resetSubmit() }) { Text(stringResource(R.string.action_understood)) }
             },
         )
     }
@@ -245,9 +254,9 @@ fun ReturnsScreen(
                 title = {
                     Text(
                         when (step) {
-                            0 -> "Возвраты"
-                            1 -> "Выбор чека"
-                            else -> "Оформление возврата"
+                            0 -> stringResource(R.string.returns_title)
+                            1 -> stringResource(R.string.returns_select_receipt)
+                            else -> stringResource(R.string.returns_process_title)
                         },
                         fontWeight = FontWeight.Bold,
                     )
@@ -259,7 +268,7 @@ fun ReturnsScreen(
                             else -> { step -= 1; searchError = null }
                         }
                     }) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -290,12 +299,12 @@ fun ReturnsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                        ) { Text("Оформить возврат") }
+                        ) { Text(stringResource(R.string.returns_submit)) }
                     }
 
                     if (history.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Возвратов пока не было", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.returns_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
                         LazyColumn(
@@ -314,7 +323,7 @@ fun ReturnsScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Text(
-                                                "-${Money.format(row.head.totalMinor)} TJS",
+                                                "-${Money.format(row.head.totalMinor)} ${stringResource(R.string.unit_tjs)}",
                                                 fontWeight = FontWeight.Bold,
                                                 color = AccentAmber,
                                             )
@@ -327,7 +336,7 @@ fun ReturnsScreen(
                                         Text(row.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         row.head.reason?.let {
                                             Spacer(Modifier.height(4.dp))
-                                            Text("Причина: $it", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                            Text(stringResource(R.string.returns_reason_format, it), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -342,7 +351,7 @@ fun ReturnsScreen(
                         OutlinedTextField(
                             value = receiptQuery,
                             onValueChange = { receiptQuery = it; searchError = null },
-                            label = { Text("Номер чека") },
+                            label = { Text(stringResource(R.string.returns_receipt_number)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -352,7 +361,7 @@ fun ReturnsScreen(
                                 scope.launch {
                                     val found = viewModel.findSaleByReceipt(receiptQuery)
                                     if (found == null) {
-                                        searchError = "Чек с таким номером не найден"
+                                        searchError = receiptNotFoundText
                                     } else {
                                         selectedSale = found
                                         lines = viewModel.returnableLines(found.id)
@@ -362,7 +371,7 @@ fun ReturnsScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Найти") }
+                        ) { Text(stringResource(R.string.action_find)) }
                         searchError?.let {
                             Spacer(Modifier.height(8.dp))
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -370,7 +379,7 @@ fun ReturnsScreen(
                         Spacer(Modifier.height(16.dp))
                         HorizontalDivider()
                         Spacer(Modifier.height(8.dp))
-                        Text("Или выберите из последних чеков:", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.returns_recent_receipts), style = MaterialTheme.typography.bodySmall)
                     }
 
                     LazyColumn(
@@ -399,7 +408,7 @@ fun ReturnsScreen(
                                 ) {
                                     Column {
                                         Text(
-                                            "Чек ${sale.receiptNo ?: sale.id.take(8)}",
+                                            stringResource(R.string.returns_receipt_title, sale.receiptNo ?: sale.id.take(8)),
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
@@ -408,7 +417,7 @@ fun ReturnsScreen(
                                         )
                                     }
                                     Text(
-                                        "${Money.format(sale.totalMinor)} TJS",
+                                        "${Money.format(sale.totalMinor)} ${stringResource(R.string.unit_tjs)}",
                                         fontWeight = FontWeight.Bold,
                                         color = BrandGreen,
                                     )
@@ -438,9 +447,9 @@ fun ReturnsScreen(
                                     Text(line.name, fontWeight = FontWeight.SemiBold)
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        "Продано ${Money.formatQty(line.soldMilli)} · " +
-                                            "уже возвращено ${Money.formatQty(line.alreadyReturnedMilli)} · " +
-                                            "можно ${Money.formatQty(line.remainingMilli)}",
+                                        stringResource(R.string.returns_sold, Money.formatQty(line.soldMilli)) + " · " +
+                                            stringResource(R.string.returns_already_returned, Money.formatQty(line.alreadyReturnedMilli)) + " · " +
+                                            stringResource(R.string.returns_available, Money.formatQty(line.remainingMilli)),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -457,7 +466,7 @@ fun ReturnsScreen(
                                             },
                                             enabled = line.canReturn && qty > 0,
                                         ) {
-                                            Icon(Icons.Filled.Remove, contentDescription = "Меньше")
+                                            Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.action_less))
                                         }
                                         Text(
                                             Money.formatQty(qty),
@@ -471,11 +480,11 @@ fun ReturnsScreen(
                                             },
                                             enabled = line.canReturn && qty < line.remainingMilli,
                                         ) {
-                                            Icon(Icons.Filled.Add, contentDescription = "Больше")
+                                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.action_more))
                                         }
                                         Spacer(Modifier.weight(1f))
                                         Text(
-                                            "${Money.format(Money.lineTotal(line.priceMinor, qty))} TJS",
+                                            "${Money.format(Money.lineTotal(line.priceMinor, qty))} ${stringResource(R.string.unit_tjs)}",
                                             fontWeight = FontWeight.Medium,
                                         )
                                     }
@@ -485,10 +494,10 @@ fun ReturnsScreen(
 
                         item {
                             Spacer(Modifier.height(4.dp))
-                            Text("Способ возврата денег", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.returns_method), fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("cash" to "Наличные", "card" to "Карта", "qr" to "QR").forEach { (key, label) ->
+                                listOf("cash" to stringResource(R.string.pos_pay_cash), "card" to stringResource(R.string.pos_pay_card), "qr" to stringResource(R.string.pos_pay_qr)).forEach { (key, label) ->
                                     FilterChip(
                                         selected = payment == key,
                                         onClick = { payment = key },
@@ -501,8 +510,8 @@ fun ReturnsScreen(
                             OutlinedTextField(
                                 value = reason,
                                 onValueChange = { reason = it },
-                                label = { Text("Причина (необязательно)") },
-                                placeholder = { Text("не подошёл, брак, ошибка кассира") },
+                                label = { Text(stringResource(R.string.returns_reason_optional)) },
+                                placeholder = { Text(stringResource(R.string.returns_reason_hint)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 maxLines = 2,
                             )
@@ -516,7 +525,7 @@ fun ReturnsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("К возврату", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.returns_amount), fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "${Money.format(total)} TJS",
                                     fontWeight = FontWeight.Bold,
@@ -538,7 +547,7 @@ fun ReturnsScreen(
                                 enabled = quantities.isNotEmpty() && !submit.loading,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(if (submit.loading) "Оформляем…" else "Оформить возврат")
+                                Text(if (submit.loading) stringResource(R.string.returns_processing) else stringResource(R.string.returns_submit))
                             }
                             Spacer(Modifier.height(24.dp))
                         }

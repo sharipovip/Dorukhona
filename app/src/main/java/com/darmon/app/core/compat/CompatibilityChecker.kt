@@ -1,5 +1,9 @@
 package com.darmon.app.core.compat
 
+import android.content.Context
+import com.darmon.app.R
+import com.darmon.app.core.AppLocale
+import com.darmon.app.core.primaryName
 import com.darmon.app.data.local.entity.MedicineEntity
 
 /**
@@ -24,12 +28,11 @@ object CompatibilityChecker {
         val details: List<String>,
     )
 
-    @Suppress("SameParameterValue")
-    fun analyze(medicines: List<MedicineEntity>): Report {
+    fun analyze(medicines: List<MedicineEntity>, context: Context): Report {
         if (medicines.size < 2) {
             return Report(
                 level = Level.OK,
-                title = "В корзине меньше двух препаратов",
+                title = context.getString(R.string.compat_too_few),
                 details = emptyList(),
             )
         }
@@ -50,9 +53,12 @@ object CompatibilityChecker {
         val duplicated = byIngredient.filterValues { it.size > 1 }
         duplicated.forEach { (mnn, list) ->
             level = Level.DANGER
-            details += "Одно действующее вещество «${mnn.replaceFirstChar { c -> c.uppercase() }}»: " +
-                list.joinToString(", ") { it.nameTg } +
-                ". Это та же молекула — суммарная доза удваивается. Оставьте один из них."
+            val localizedNames = list.joinToString(", ") { it.primaryName(AppLocale.current(context)) }
+            details += context.getString(
+                R.string.compat_same_ingredient,
+                mnn.replaceFirstChar { c -> c.uppercase() },
+                localizedNames,
+            )
         }
 
         // 2) Одна группа (без одинакового МНН) — мягкое усиление
@@ -64,9 +70,8 @@ object CompatibilityChecker {
                 val keys = list.map(::ingredientKey).filter { it.isNotBlank() }.toSet()
                 if (keys.size > 1) {
                     if (level == Level.OK) level = Level.WARN
-                    details += "Одна фармакологическая группа: " +
-                        list.joinToString(", ") { it.nameTg } +
-                        ". Эффекты складываются — сверьте суммарную дозировку со схемой лечения."
+                    val names = list.joinToString(", ") { it.primaryName(AppLocale.current(context)) }
+                    details += context.getString(R.string.compat_same_group, names)
                 }
             }
         }
@@ -75,22 +80,24 @@ object CompatibilityChecker {
         val rxCount = medicines.count { it.isPrescription }
         if (rxCount >= 2) {
             if (level == Level.OK) level = Level.WARN
-            details += "Рецептурных препаратов $rxCount — сверьте рецепты перед отпуском."
+            details += context.getString(R.string.compat_rx_count, rxCount)
         }
 
         if (details.isEmpty()) {
             return Report(
                 level = Level.OK,
-                title = "Явных конфликтов не найдено",
+                title = context.getString(R.string.compat_ok_title),
                 details = listOf(
-                    "Проверены: действующее вещество (МНН), фармакологическая группа, рецептурность.",
-                    "Справочная проверка — окончательное решение принимает фармацевт или врач.",
+                    context.getString(R.string.compat_ok_details),
+                    context.getString(R.string.pos_compat_disclaimer),
                 ),
             )
         }
         return Report(
             level = level,
-            title = if (level == Level.DANGER) "Срочно проверьте корзину" else "Есть предупреждения",
+            title = context.getString(
+                if (level == Level.DANGER) R.string.compat_danger_title else R.string.compat_warn_title,
+            ),
             details = details,
         )
     }

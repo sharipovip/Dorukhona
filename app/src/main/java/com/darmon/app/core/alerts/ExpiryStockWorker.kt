@@ -12,6 +12,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.darmon.app.DarmonApplication
 import com.darmon.app.R
+import com.darmon.app.core.AppLocale
+import com.darmon.app.core.primaryName
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.sync.SyncSettings
 import com.darmon.app.data.local.dao.CatalogDao
@@ -54,25 +56,27 @@ class ExpiryStockWorker @AssistedInject constructor(
             return Result.success()
         }
 
+        val language = AppLocale.current(applicationContext)
+        val texts = AppLocale.contextFor(applicationContext, language)
         val names = runCatching {
             val ids = inventoryDao.expiringMedicineIds(pharmacyId, horizon)
             if (ids.isEmpty()) emptyList()
-            else catalogDao.byIds(ids).map { it.nameTg }
+            else catalogDao.byIds(ids).map { it.primaryName(language) }
         }.getOrDefault(emptyList())
 
         val parts = mutableListOf<String>()
         if (expiring > 0) {
-            parts += if (expiring == 1) "1 позиция с истекающим сроком" else "$expiring позиций с истекающим сроком"
+            parts += texts.getString(R.string.expiry_watch_expiring_count, expiring)
         }
         if (lowStock > 0) {
-            parts += if (lowStock == 1) "1 позиция на исходе" else "$lowStock позиций на исходе"
+            parts += texts.getString(R.string.expiry_watch_low_count, lowStock)
         }
 
-        val title = "Дорухона: проверьте склад"
+        val title = texts.getString(R.string.expiry_watch_title)
         val text = buildString {
-            append(parts.joinToString(", "))
+            append(parts.joinToString(" · "))
             if (names.isNotEmpty()) append(" · ").append(names.joinToString(", "))
-            append(". Откройте вкладку «Сроки (FEFO)» или «Дефицит».")
+            append(". ").append(texts.getString(R.string.expiry_watch_open_sections))
         }
 
         val hasNotifyPerm = Build.VERSION.SDK_INT < 33 ||

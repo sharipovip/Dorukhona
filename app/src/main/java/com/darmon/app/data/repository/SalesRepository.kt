@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import com.darmon.app.DarmonApplication
+import com.darmon.app.core.AppLocale
 import com.darmon.app.R
 import com.darmon.app.data.local.AppDatabase
 import com.darmon.app.data.local.dao.InventoryDao
@@ -36,6 +37,7 @@ data class CartLine(
     val priceMinor: Long,
     val purchasePriceMinor: Long = 0,
     val discountMinor: Long = 0,
+    val nameRu: String? = null,
 ) {
     val totalMinor: Long get() = Money.lineTotal(priceMinor, qtyMilli, discountMinor)
 }
@@ -95,6 +97,13 @@ class SalesRepository @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val json: Json,
 ) {
+
+    /**
+     * Товары, которые уже встречались в чеках вместе с выбранным препаратом.
+     * Это коммерческая подсказка по фактическим продажам, не медицинская рекомендация.
+     */
+    suspend fun frequentlyBoughtWith(pharmacyId: String, medicineId: String, limit: Int = 5): List<String> =
+        salesDao.frequentlyBoughtWith(pharmacyId, medicineId, limit)
 
     suspend fun checkout(
         pharmacyId: String,
@@ -172,6 +181,7 @@ class SalesRepository @Inject constructor(
         }
 
         val newLowStockNames = mutableListOf<String>()
+        val language = AppLocale.current(context)
 
         appDatabase.withTransaction {
             salesDao.insertSale(sale)
@@ -196,7 +206,12 @@ class SalesRepository @Inject constructor(
                             )
                         )
                         if (before.availableMilli > before.minThresholdMilli || remaining <= 0L) {
-                            newLowStockNames += "${line.nameTg} (${Money.formatQty(remaining.coerceAtLeast(0L))})"
+                            val localizedName = if (language == AppLocale.RUSSIAN) {
+                                line.nameRu?.takeIf { it.isNotBlank() } ?: line.nameTg
+                            } else {
+                                line.nameTg
+                            }
+                            newLowStockNames += "$localizedName (${Money.formatQty(remaining.coerceAtLeast(0L))})"
                         }
                     }
                 }
@@ -260,9 +275,11 @@ class SalesRepository @Inject constructor(
             if (!hasPerm) return
 
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val language = AppLocale.current(context)
+            val texts = AppLocale.contextFor(context, language)
             val notification = NotificationCompat.Builder(context, DarmonApplication.CHANNEL_LOW_STOCK)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(context.getString(R.string.inventory_low_stock))
+                .setContentTitle(texts.getString(R.string.inventory_low_stock))
                 .setContentText(names.joinToString(", "))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)

@@ -1,5 +1,7 @@
 package com.darmon.app.core
 
+import android.content.Context
+import com.darmon.app.R
 import com.darmon.app.data.local.model.Money
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,6 +36,16 @@ object ReportExport {
         val generatedAt: Long,
         val summary: List<Row>,
         val topMedicines: List<Row>,
+        val labelPeriod: String,
+        val labelPharmacy: String,
+        val labelCreated: String,
+        val labelMetric: String,
+        val labelValue: String,
+        val labelProduct: String,
+        val labelQuantity: String,
+        val labelRevenue: String,
+        val sheetSummary: String,
+        val sheetProducts: String,
     )
 
     private val fileNameFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US)
@@ -50,17 +62,17 @@ object ReportExport {
         }
 
         line(report.title)
-        line("Период", report.periodLabel)
-        line("Аптека", report.branchLabel)
-        line("Сформирован", formatDate(report.generatedAt))
+        line(report.labelPeriod, report.periodLabel)
+        line(report.labelPharmacy, report.branchLabel)
+        line(report.labelCreated, formatDate(report.generatedAt))
         line("")
 
-        line("Показатель", "Значение")
+        line(report.labelMetric, report.labelValue)
         report.summary.forEach { line(it.label, it.values.firstOrNull() ?: "") }
 
         if (report.topMedicines.isNotEmpty()) {
             line("")
-            line("Товар", "Количество", "Выручка, TJS")
+            line(report.labelProduct, report.labelQuantity, report.labelRevenue)
             report.topMedicines.forEach { row ->
                 line(
                     row.label,
@@ -91,22 +103,22 @@ object ReportExport {
         sb.append(" </Styles>\r\n")
 
         // --- лист 1: сводка
-        sb.append(" <Worksheet ss:Name=\"Сводка\">\r\n  <Table>\r\n")
+        sb.append(" <Worksheet ss:Name=\"").append(escapeXml(report.sheetSummary)).append("\">\r\n  <Table>\r\n")
         sb.append("   <Column ss:Width=\"240\"/><Column ss:Width=\"140\"/>\r\n")
         sb.append("   <Row><Cell ss:StyleID=\"title\"><Data ss:Type=\"String\">")
         sb.append(escapeXml(report.title)).append("</Data></Cell></Row>\r\n")
-        sb.append("   <Row><Cell><Data ss:Type=\"String\">Период</Data></Cell>")
+        sb.append("   <Row><Cell><Data ss:Type=\"String\">").append(escapeXml(report.labelPeriod)).append("</Data></Cell>")
         sb.append("<Cell><Data ss:Type=\"String\">").append(escapeXml(report.periodLabel))
         sb.append("</Data></Cell></Row>\r\n")
-        sb.append("   <Row><Cell><Data ss:Type=\"String\">Аптека</Data></Cell>")
+        sb.append("   <Row><Cell><Data ss:Type=\"String\">").append(escapeXml(report.labelPharmacy)).append("</Data></Cell>")
         sb.append("<Cell><Data ss:Type=\"String\">").append(escapeXml(report.branchLabel))
         sb.append("</Data></Cell></Row>\r\n")
-        sb.append("   <Row><Cell><Data ss:Type=\"String\">Сформирован</Data></Cell>")
+        sb.append("   <Row><Cell><Data ss:Type=\"String\">").append(escapeXml(report.labelCreated)).append("</Data></Cell>")
         sb.append("<Cell><Data ss:Type=\"String\">").append(formatDate(report.generatedAt))
         sb.append("</Data></Cell></Row>\r\n")
         sb.append("   <Row></Row>\r\n")
-        sb.append("   <Row><Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">Показатель</Data></Cell>")
-        sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">Значение</Data></Cell></Row>\r\n")
+        sb.append("   <Row><Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">").append(escapeXml(report.labelMetric)).append("</Data></Cell>")
+        sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">").append(escapeXml(report.labelValue)).append("</Data></Cell></Row>\r\n")
         report.summary.forEach { row ->
             sb.append("   <Row><Cell><Data ss:Type=\"String\">").append(escapeXml(row.label))
             sb.append("</Data></Cell><Cell><Data ss:Type=\"String\">")
@@ -117,11 +129,11 @@ object ReportExport {
 
         // --- лист 2: товары
         if (report.topMedicines.isNotEmpty()) {
-            sb.append(" <Worksheet ss:Name=\"Товары\">\r\n  <Table>\r\n")
+            sb.append(" <Worksheet ss:Name=\"").append(escapeXml(report.sheetProducts)).append("\">\r\n  <Table>\r\n")
             sb.append("   <Column ss:Width=\"300\"/><Column ss:Width=\"110\"/><Column ss:Width=\"140\"/>\r\n")
-            sb.append("   <Row><Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">Товар</Data></Cell>")
-            sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">Количество</Data></Cell>")
-            sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">Выручка, TJS</Data></Cell></Row>\r\n")
+            sb.append("   <Row><Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">").append(escapeXml(report.labelProduct)).append("</Data></Cell>")
+            sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">").append(escapeXml(report.labelQuantity)).append("</Data></Cell>")
+            sb.append("<Cell ss:StyleID=\"head\"><Data ss:Type=\"String\">").append(escapeXml(report.labelRevenue)).append("</Data></Cell></Row>\r\n")
             report.topMedicines.forEach { row ->
                 sb.append("   <Row><Cell><Data ss:Type=\"String\">").append(escapeXml(row.label))
                 sb.append("</Data></Cell><Cell><Data ss:Type=\"String\">")
@@ -139,6 +151,7 @@ object ReportExport {
 
     /** Сводка «показатель → значение» из того, что уже посчитал экран. */
     fun summaryRows(
+        context: Context,
         checksCount: Int,
         revenueMinor: Long,
         cashMinor: Long,
@@ -152,18 +165,18 @@ object ReportExport {
         stockRetailMinor: Long,
         deficitCount: Int,
     ): List<Row> = listOf(
-        Row("Количество чеков", listOf(checksCount.toString())),
-        Row("Валовая выручка, TJS", listOf(Money.format(revenueMinor))),
-        Row("  • наличные", listOf(Money.format(cashMinor))),
-        Row("  • банковские карты", listOf(Money.format(cardMinor))),
-        Row("  • QR-оплата", listOf(Money.format(qrMinor))),
-        Row("Себестоимость, TJS", listOf(Money.format(costMinor))),
-        Row("Валовая прибыль, TJS", listOf(Money.format(profitMinor))),
-        Row("Маржа, %", listOf(marginPercent.toString())),
-        Row("Средний чек, TJS", listOf(Money.format(avgCheckMinor))),
-        Row("Остаток по закупке, TJS", listOf(Money.format(stockPurchaseMinor))),
-        Row("Остаток по рознице, TJS", listOf(Money.format(stockRetailMinor))),
-        Row("Позиций в дефиците", listOf(deficitCount.toString())),
+        Row(context.getString(R.string.report_checks_label), listOf(checksCount.toString())),
+        Row("${context.getString(R.string.report_gross_revenue)}, ${context.getString(R.string.unit_tjs)}", listOf(Money.format(revenueMinor))),
+        Row("  • ${context.getString(R.string.report_cash)}", listOf(Money.format(cashMinor))),
+        Row("  • ${context.getString(R.string.report_bank_cards)}", listOf(Money.format(cardMinor))),
+        Row("  • ${context.getString(R.string.report_qr)}", listOf(Money.format(qrMinor))),
+        Row("${context.getString(R.string.report_cost)}, ${context.getString(R.string.unit_tjs)}", listOf(Money.format(costMinor))),
+        Row("${context.getString(R.string.report_gross_profit)}, ${context.getString(R.string.unit_tjs)}", listOf(Money.format(profitMinor))),
+        Row(context.getString(R.string.report_margin), listOf("$marginPercent%")),
+        Row("${context.getString(R.string.report_average_check)}, ${context.getString(R.string.unit_tjs)}", listOf(Money.format(avgCheckMinor))),
+        Row(context.getString(R.string.report_stock_purchase), listOf(Money.format(stockPurchaseMinor))),
+        Row(context.getString(R.string.report_stock_retail), listOf(Money.format(stockRetailMinor))),
+        Row(context.getString(R.string.report_deficit_positions), listOf(deficitCount.toString())),
     )
 
     private fun formatDate(millis: Long): String =

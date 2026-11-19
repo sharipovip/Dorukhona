@@ -1,5 +1,6 @@
 package com.darmon.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -77,6 +78,7 @@ import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
+import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.SalesDao
@@ -99,6 +101,7 @@ import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenLight
 import com.darmon.app.ui.theme.BrandGreenVibrant
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,6 +126,7 @@ data class DayPoint(
 
 data class TopMedicineStat(
     val nameTg: String,
+    val nameRu: String? = null,
     val qtyMilli: Long,
     val revenueMinor: Long,
     /** сколько упаковок — для отчёта, чтобы в Excel было числом, а не текстом */
@@ -159,10 +163,15 @@ data class DirectorUiState(
 class DirectorViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val salesDao: SalesDao,
+    private val catalogDao: CatalogDao,
     private val inventoryDao: InventoryDao,
     private val staffDao: StaffDao,
     private val pharmacyDao: PharmacyDao,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private fun text(id: Int, vararg args: Any): String =
+        AppLocale.contextFor(appContext, AppLocale.current(appContext)).getString(id, *args)
 
     private val _state = MutableStateFlow(DirectorUiState())
     val state: StateFlow<DirectorUiState> = _state.asStateFlow()
@@ -219,8 +228,8 @@ class DirectorViewModel @Inject constructor(
     fun addStaff(fullName: String, username: String, optionalEmail: String, password: String, role: String, pharmacyId: String) {
         viewModelScope.launch {
             authRepository.createStaffMember(fullName, username, optionalEmail, password, role, pharmacyId)
-                .onSuccess { _state.update { s -> s.copy(message = "✅ Сотрудник ${it.fullName} добавлен") } }
-                .onFailure { _state.update { s -> s.copy(message = "⚠️ ${it.message}") } }
+                .onSuccess { staff -> _state.update { s -> s.copy(message = text(R.string.director_staff_added, staff.fullName)) } }
+                .onFailure { error -> _state.update { s -> s.copy(message = text(R.string.error_with_details, error.message ?: "")) } }
         }
     }
 
@@ -233,8 +242,8 @@ class DirectorViewModel @Inject constructor(
     fun addBranch(name: String, address: String, phone: String) {
         viewModelScope.launch {
             authRepository.createBranch(name, address, phone)
-                .onSuccess { _state.update { s -> s.copy(message = "✅ Филиал ${it.name} создан") } }
-                .onFailure { _state.update { s -> s.copy(message = "⚠️ ${it.message}") } }
+                .onSuccess { branch -> _state.update { s -> s.copy(message = text(R.string.director_branch_created, branch.name)) } }
+                .onFailure { error -> _state.update { s -> s.copy(message = text(R.string.error_with_details, error.message ?: "")) } }
         }
     }
 
@@ -270,10 +279,16 @@ class DirectorViewModel @Inject constructor(
         val card = sales.filter { it.paymentMethod == "card" }.sumOf { it.totalMinor }
         val qr = sales.filter { it.paymentMethod == "qr" }.sumOf { it.totalMinor }
 
-        val top = items.groupBy { it.medicineNameTg }
-            .map { (name, rows) ->
+        val catalogIds = items.map { it.medicineId }.distinct()
+        val catalogNames = if (catalogIds.isEmpty()) emptyMap() else {
+            catalogDao.byIds(catalogIds).associateBy { it.id }
+        }
+        val top = items.groupBy { it.medicineId }
+            .map { (medicineId, rows) ->
+                val catalogMedicine = catalogNames[medicineId]
                 TopMedicineStat(
-                    nameTg = name,
+                    nameTg = catalogMedicine?.nameTg ?: rows.first().medicineNameTg,
+                    nameRu = catalogMedicine?.nameRu,
                     qtyMilli = rows.sumOf { it.quantityMilli },
                     revenueMinor = rows.sumOf { it.totalMinor },
                 )
@@ -399,29 +414,59 @@ fun DirectorScreen(
     }
 
     if (showTaxReportDialog) {
-        val reportText = remember(state) {
+        val reportTitle = stringResource(R.string.report_title_tax)
+        val currency = stringResource(R.string.unit_tjs)
+        val periodLabel = when (state.period) {
+            AnalyticsPeriod.TODAY -> stringResource(R.string.director_period_today)
+            AnalyticsPeriod.DAYS_7 -> stringResource(R.string.director_period_7d)
+            AnalyticsPeriod.DAYS_30 -> stringResource(R.string.director_period_30d)
+            AnalyticsPeriod.ALL -> stringResource(R.string.director_period_all)
+        }
+        val reportPeriodLabel = stringResource(R.string.report_period)
+        val reportPharmacyLabel = stringResource(R.string.report_pharmacy)
+        val branchesLine = stringResource(
+            R.string.report_branches_count,
+            if (state.selectedBranchId == null) state.pharmacies.size else 1,
+        )
+        val checksLine = stringResource(R.string.report_checks_count, state.checksCount)
+        val branchName = if (state.selectedBranchId == null) {
+            stringResource(R.string.report_all_network, state.pharmacies.size)
+        } else {
+            state.pharmacies.firstOrNull { it.id == state.selectedBranchId }?.name
+                ?: stringResource(R.string.report_branch)
+        }
+        val revenueLine = "${stringResource(R.string.report_gross_revenue)}: ${Money.format(state.revenueMinor)} $currency"
+        val cashLine = "${stringResource(R.string.report_cash)}: ${Money.format(state.cashMinor)} $currency"
+        val cardLine = "${stringResource(R.string.report_bank_cards)}: ${Money.format(state.cardMinor)} $currency"
+        val qrLine = "${stringResource(R.string.report_qr)}: ${Money.format(state.qrMinor)} $currency"
+        val costLine = "${stringResource(R.string.report_cost)}: ${Money.format(state.costMinor)} $currency"
+        val profitLine = "${stringResource(R.string.report_gross_profit)}: ${Money.format(state.profitMinor)} $currency (${state.marginPercent}%)"
+        val averageLine = "${stringResource(R.string.report_average_check)}: ${Money.format(state.avgCheckMinor)} $currency"
+        val purchaseStockLine = "${stringResource(R.string.report_stock_purchase)}: ${Money.format(state.stockPurchaseMinor)} $currency"
+        val retailStockLine = "${stringResource(R.string.report_stock_retail)}: ${Money.format(state.stockRetailMinor)} $currency"
+        val deficitLine = "${stringResource(R.string.report_deficit_positions)}: ${state.deficitCount}"
+        val reportText = remember(
+            state, reportTitle, currency, periodLabel, reportPeriodLabel, branchesLine,
+            checksLine, branchName, reportPharmacyLabel, revenueLine, cashLine, cardLine, qrLine, costLine,
+            profitLine, averageLine, purchaseStockLine, retailStockLine, deficitLine,
+        ) {
             buildString {
-                appendLine("ОТЧЁТ ДЛЯ НАЛОГОВОЙ И БУХГАЛТЕРИИ · ДОРУХОНА")
-                appendLine("Период: ${state.period.name}")
-                appendLine("Филиалов в отчёте: ${if (state.selectedBranchId == null) state.pharmacies.size else 1}")
+                appendLine(reportTitle)
+                appendLine("$reportPeriodLabel: $periodLabel")
+                appendLine("$reportPharmacyLabel: $branchName")
+                appendLine(branchesLine)
                 appendLine("------------------------------------")
-                appendLine("Количество чеков: ${state.checksCount}")
-                appendLine("Валовая выручка: ${Money.format(state.revenueMinor)} TJS")
-                appendLine("  • Наличные: ${Money.format(state.cashMinor)} TJS")
-                appendLine("  • Банковские карты: ${Money.format(state.cardMinor)} TJS")
-                appendLine("  • QR-оплата: ${Money.format(state.qrMinor)} TJS")
-                appendLine("Себестоимость реализованных товаров: ${Money.format(state.costMinor)} TJS")
-                appendLine("Валовая прибыль (маржа): ${Money.format(state.profitMinor)} TJS (${state.marginPercent}%)")
-                appendLine("Оценка товарного остатка (закуп): ${Money.format(state.stockPurchaseMinor)} TJS")
-                appendLine("------------------------------------")
-                appendLine("CSV:")
-                appendLine("metric,amount_tjs")
-                appendLine("revenue,${Money.format(state.revenueMinor)}")
-                appendLine("cogs,${Money.format(state.costMinor)}")
-                appendLine("gross_profit,${Money.format(state.profitMinor)}")
-                appendLine("cash,${Money.format(state.cashMinor)}")
-                appendLine("card,${Money.format(state.cardMinor)}")
-                appendLine("qr,${Money.format(state.qrMinor)}")
+                appendLine(checksLine)
+                appendLine(revenueLine)
+                appendLine("  • $cashLine")
+                appendLine("  • $cardLine")
+                appendLine("  • $qrLine")
+                appendLine(costLine)
+                appendLine(profitLine)
+                appendLine(averageLine)
+                appendLine(purchaseStockLine)
+                appendLine(retailStockLine)
+                appendLine(deficitLine)
             }
         }
         AlertDialog(
@@ -446,7 +491,7 @@ fun DirectorScreen(
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Скачать Excel (.xls)")
+                        Text(stringResource(R.string.director_download_excel))
                     }
                     // 2) CSV: для 1С и бухгалтерских программ
                     OutlinedButton(
@@ -460,7 +505,7 @@ fun DirectorScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Скачать CSV")
+                        Text(stringResource(R.string.director_download_csv))
                     }
                 }
             },
@@ -489,7 +534,7 @@ fun DirectorScreen(
                             Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (lang == AppLocale.TAJIK) "ТҶ" else "РУ",
+                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -623,7 +668,7 @@ private fun AnalyticsOverviewTab(
                     FilterChip(
                         selected = state.selectedBranchId == null,
                         onClick = { onBranchSelect(null) },
-                        label = { Text("Вся сеть (${state.pharmacies.size})") },
+                        label = { Text(stringResource(R.string.director_all_network, state.pharmacies.size)) },
                     )
                     state.pharmacies.forEach { branch ->
                         FilterChip(
@@ -799,8 +844,9 @@ private fun AnalyticsOverviewTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val productName = if (lang == AppLocale.RUSSIAN) stat.nameRu?.takeIf { it.isNotBlank() } ?: stat.nameTg else stat.nameTg
                                 Text(
-                                    text = "${idx + 1}. ${stat.nameTg}",
+                                    text = "${idx + 1}. $productName",
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1081,7 +1127,7 @@ private fun BranchesManagementTab(
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = BrandGreen)
                         } else {
                             OutlinedButton(onClick = { onSelectWorkingBranch(branch.id) }) {
-                                Text("Выбрать")
+                                Text(stringResource(R.string.director_select_branch))
                             }
                         }
                     }

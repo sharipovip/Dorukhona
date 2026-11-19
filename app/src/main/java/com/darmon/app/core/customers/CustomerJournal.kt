@@ -21,8 +21,8 @@ class CustomerJournal @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("dorukhona_customers", Context.MODE_PRIVATE)
 
-    /** Имя следующего анонимного покупателя: «Покупатель №N». */
-    fun anonymousName(): String = "Покупатель №${prefs.getInt("anon_seq", 0) + 1}"
+    /** Порядковый номер следующего анонимного покупателя; отображаемый текст локализует экран кассы. */
+    fun nextAnonymousNumber(): Int = prefs.getInt("anon_seq", 0) + 1
 
     /** Вызывается после анонимной продажи — следующий покупатель получит №+1. */
     fun saleClosedAnonymously() {

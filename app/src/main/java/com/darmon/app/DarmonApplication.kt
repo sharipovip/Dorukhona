@@ -8,6 +8,7 @@ import android.os.Build
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.darmon.app.core.AppLocale
 import com.darmon.app.core.CrashGuard
 import com.darmon.app.core.alerts.ExpiryScheduler
 import com.darmon.app.core.push.PushTokens
@@ -136,18 +137,20 @@ class DarmonApplication : Application(), Configuration.Provider {
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        val language = AppLocale.current(this)
+        val texts = AppLocale.contextFor(this, language)
 
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_LOW_STOCK,
-                getString(R.string.inventory_low_stock),
+                texts.getString(R.string.inventory_low_stock),
                 NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = getString(R.string.inventory_purchase_list) }
+            ).apply { description = texts.getString(R.string.inventory_purchase_list) }
         )
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_SYNC,
-                getString(R.string.sync_in_progress),
+                texts.getString(R.string.sync_in_progress),
                 NotificationManager.IMPORTANCE_LOW,
             )
         )

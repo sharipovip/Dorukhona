@@ -103,9 +103,15 @@ class SupabaseCloudApi @Inject constructor(
         }.body()
     }
 
-    suspend fun signUp(email: String, password: String, fullName: String): SupabaseAuthResponse {
+    suspend fun signUp(
+        email: String,
+        password: String,
+        fullName: String,
+        emailRedirectTo: String? = null,
+    ): SupabaseAuthResponse {
         check(isConfigured) { "Supabase не настроен" }
         return client.post("$url/auth/v1/signup") {
+            emailRedirectTo?.let { parameter("redirect_to", it) }
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {
@@ -119,6 +125,7 @@ class SupabaseCloudApi @Inject constructor(
     suspend fun sendPasswordRecovery(email: String) {
         check(isConfigured) { "Supabase не настроен" }
         client.post("$url/auth/v1/recover") {
+            parameter("redirect_to", "com.darmon.app://auth/reset")
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {

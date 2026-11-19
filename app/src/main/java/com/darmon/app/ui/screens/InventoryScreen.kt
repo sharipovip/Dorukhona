@@ -1,5 +1,6 @@
 package com.darmon.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +73,7 @@ import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.darmon.app.core.primaryName
 import com.darmon.app.core.secondaryName
 import com.darmon.app.data.local.model.Money
@@ -122,7 +124,11 @@ private enum class StockActionMode { RECEIVE, WRITE_OFF, STOCKTAKE }
 class InventoryViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val inventoryRepository: InventoryRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private fun localizedContext(): Context = AppLocale.contextFor(appContext, AppLocale.current(appContext))
+    private fun text(id: Int, vararg args: Any): String = localizedContext().getString(id, *args)
 
     private val queryFlow = MutableStateFlow("")
     private val msgFlow = MutableStateFlow<String?>(null)
@@ -176,16 +182,16 @@ class InventoryViewModel @Inject constructor(
         val pharm = state.value.pharmacyId ?: return
         viewModelScope.launch {
             runCatching {
-                val qty = Money.qtyFromUnits(qtyText.replace(',', '.').toBigDecimalOrNull() ?: error("Укажите кол-во"))
+                val qty = Money.qtyFromUnits(qtyText.replace(',', '.').toBigDecimalOrNull() ?: error(text(R.string.validation_qty_required)))
                 val purchase = Money.fromAmount(purchaseText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
                 val retail = Money.fromAmount(retailText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
                 val threshold = Money.qtyFromUnits(thresholdText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.TEN)
                 val days = expiryDaysText.toIntOrNull() ?: 365
                 inventoryRepository.receiveStock(pharm, medicineId, qty, purchase, retail, threshold, batchNo, days)
             }.onSuccess {
-                msgFlow.value = "✅ Приёмка сохранена"
+                msgFlow.value = text(R.string.inventory_receive_saved)
             }.onFailure {
-                msgFlow.value = "⚠️ ${it.message}"
+                msgFlow.value = text(R.string.error_with_details, it.message ?: "")
             }
         }
     }
@@ -194,12 +200,12 @@ class InventoryViewModel @Inject constructor(
         val pharm = state.value.pharmacyId ?: return
         viewModelScope.launch {
             runCatching {
-                val qty = Money.qtyFromUnits(qtyText.replace(',', '.').toBigDecimalOrNull() ?: error("Укажите кол-во"))
+                val qty = Money.qtyFromUnits(qtyText.replace(',', '.').toBigDecimalOrNull() ?: error(text(R.string.validation_qty_required)))
                 inventoryRepository.writeOff(pharm, medicineId, qty, reason)
             }.onSuccess {
-                msgFlow.value = "✅ Списание проведено"
+                msgFlow.value = text(R.string.inventory_writeoff_saved)
             }.onFailure {
-                msgFlow.value = "⚠️ ${it.message}"
+                msgFlow.value = text(R.string.error_with_details, it.message ?: "")
             }
         }
     }
@@ -208,14 +214,14 @@ class InventoryViewModel @Inject constructor(
         val pharm = state.value.pharmacyId ?: return
         viewModelScope.launch {
             runCatching {
-                val counted = Money.qtyFromUnits(countedText.replace(',', '.').toBigDecimalOrNull() ?: error("Укажите остаток"))
+                val counted = Money.qtyFromUnits(countedText.replace(',', '.').toBigDecimalOrNull() ?: error(text(R.string.validation_stock_required)))
                 val threshold = thresholdText.replace(',', '.').toBigDecimalOrNull()?.let(Money::qtyFromUnits)
                 val retail = retailText.replace(',', '.').toBigDecimalOrNull()?.let(Money::fromAmount)
                 inventoryRepository.applyStocktake(pharm, medicineId, counted, threshold, retail)
             }.onSuccess {
-                msgFlow.value = "✅ Ревизия сохранена"
+                msgFlow.value = text(R.string.inventory_stocktake_saved)
             }.onFailure {
-                msgFlow.value = "⚠️ ${it.message}"
+                msgFlow.value = text(R.string.error_with_details, it.message ?: "")
             }
         }
     }
@@ -233,7 +239,7 @@ class InventoryViewModel @Inject constructor(
         val pharm = state.value.pharmacyId ?: return
         viewModelScope.launch {
             runCatching {
-                require(nameTg.isNotBlank()) { "Укажите название" }
+                require(nameTg.isNotBlank()) { text(R.string.validation_name_required) }
                 val qty = Money.qtyFromUnits(qtyText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.TEN)
                 val purchase = Money.fromAmount(purchaseText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
                 val retail = Money.fromAmount(retailText.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.TEN)
@@ -250,9 +256,9 @@ class InventoryViewModel @Inject constructor(
                     minThresholdMilli = 10_000L,
                 )
             }.onSuccess {
-                msgFlow.value = "✅ Препарат добавлен в справочник и на склад"
+                msgFlow.value = text(R.string.inventory_medicine_added)
             }.onFailure {
-                msgFlow.value = "⚠️ ${it.message}"
+                msgFlow.value = text(R.string.error_with_details, it.message ?: "")
             }
         }
     }
@@ -352,7 +358,7 @@ fun InventoryScreen(
                             Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (lang == AppLocale.TAJIK) "ТҶ" else "РУ",
+                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -483,16 +489,27 @@ fun InventoryScreen(
 
             // Кнопка отправки автосписка закупок поставщику (WhatsApp / Telegram)
             if (selectedTab == 3 && visibleItems.isNotEmpty()) {
-                val orderText = remember(visibleItems, lang, state.pharmacyName) {
+                val supplierHeader = stringResource(R.string.inventory_supplier_request, state.pharmacyName)
+                val supplierLines = ArrayList<String>(visibleItems.size)
+                for (index in visibleItems.indices) {
+                    val item = visibleItems[index]
+                    val demand = if (item.demand60dMilli > 0) {
+                        stringResource(R.string.inventory_supplier_demand, Money.formatQty(item.demand60dMilli))
+                    } else ""
+                    supplierLines += stringResource(
+                        R.string.inventory_supplier_line,
+                        index + 1,
+                        item.medicine.primaryName(lang),
+                        Money.formatQty(item.suggestedOrderMilli),
+                        Money.formatQty(item.availableMilli),
+                        demand,
+                    )
+                }
+                val orderText = remember(supplierHeader, supplierLines) {
                     buildString {
-                        appendLine("📦 ЗАЯВКА ПОСТАВЩИКУ · ${state.pharmacyName}")
+                        appendLine(supplierHeader)
                         appendLine("--------------------------")
-                        visibleItems.forEachIndexed { idx, item ->
-                            val demand = if (item.demand60dMilli > 0) " · спрос ${Money.formatQty(item.demand60dMilli)} уп./60 дн." else ""
-                            appendLine(
-                                "${idx + 1}. ${item.medicine.primaryName(lang)} — заказать ${Money.formatQty(item.suggestedOrderMilli)} уп. (остаток: ${Money.formatQty(item.availableMilli)}$demand)"
-                            )
-                        }
+                        supplierLines.forEach { appendLine(it) }
                     }
                 }
                 Button(
@@ -643,7 +660,7 @@ private fun WarehouseItemCard(
                     )
                 } else if (isExpiring) {
                     StatusBadge(
-                        text = "${stringResource(R.string.inventory_expiring)}: ${days}д",
+                        text = stringResource(R.string.inventory_expiring_days, days),
                         bg = AccentAmberSoft,
                         fg = AccentAmber,
                     )
@@ -651,7 +668,7 @@ private fun WarehouseItemCard(
 
                 if (showOrderSuggestion && item.suggestedOrderMilli > 0) {
                     StatusBadge(
-                        text = "+${Money.formatQty(item.suggestedOrderMilli)} уп.",
+                        text = stringResource(R.string.inventory_order_units, Money.formatQty(item.suggestedOrderMilli)),
                         bg = AccentBlueSoft,
                         fg = AccentBlue,
                     )
@@ -661,7 +678,7 @@ private fun WarehouseItemCard(
             if (showOrderSuggestion && item.demand60dMilli > 0) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "📈 Спрос за 60 дней: ${Money.formatQty(item.demand60dMilli)} уп. — выгоднее закупить с запасом",
+                    text = stringResource(R.string.inventory_demand_hint, Money.formatQty(item.demand60dMilli)),
                     style = MaterialTheme.typography.labelSmall,
                     color = AccentBlue,
                     fontWeight = FontWeight.Medium,
@@ -731,7 +748,8 @@ private fun StockOperationDialog(
     var threshold by remember { mutableStateOf(Money.formatQty(item.minThresholdMilli)) }
     var batchNo by remember { mutableStateOf("B-2026") }
     var expiryDays by remember { mutableStateOf("365") }
-    var reason by remember { mutableStateOf("Истёк срок / брак") }
+    val defaultReason = stringResource(R.string.inventory_reason_expired_damage)
+    var reason by remember(defaultReason) { mutableStateOf(defaultReason) }
 
     val title = when (mode) {
         StockActionMode.RECEIVE -> stringResource(R.string.inventory_receive)
@@ -881,14 +899,14 @@ private fun AddCustomMedicineDialog(
                 OutlinedTextField(
                     value = nameTg,
                     onValueChange = { nameTg = it },
-                    label = { Text("Ном (Тоҷикӣ)") },
+                    label = { Text(stringResource(R.string.inventory_name_tg)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = nameRu,
                     onValueChange = { nameRu = it },
-                    label = { Text("Название (Русский)") },
+                    label = { Text(stringResource(R.string.inventory_name_ru)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -896,14 +914,14 @@ private fun AddCustomMedicineDialog(
                     OutlinedTextField(
                         value = ingredient,
                         onValueChange = { ingredient = it },
-                        label = { Text("МНН") },
+                        label = { Text(stringResource(R.string.inventory_mnn)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
                         value = dosage,
                         onValueChange = { dosage = it },
-                        label = { Text("Дозировка") },
+                        label = { Text(stringResource(R.string.inventory_dosage)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -911,7 +929,7 @@ private fun AddCustomMedicineDialog(
                 OutlinedTextField(
                     value = barcode,
                     onValueChange = { barcode = it },
-                    label = { Text("Штрихкод") },
+                    label = { Text(stringResource(R.string.inventory_barcode)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

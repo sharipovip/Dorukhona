@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.darmon.app.R
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -27,9 +28,9 @@ import java.util.Locale
  * Compose-экран тоже не построится, и человек снова увидит только системное
  * «Приложение закрыто из-за ошибки» — без единой подсказки.
  *
- * Обычные View работают всегда: они не зависят ни от Compose, ни от темы,
- * ни от строковых ресурсов (все надписи — константы в этом файле).
- * Поэтому этот экран — последняя линия обороны: он покажет причину даже
+ * Обычные View работают без Compose и темы; локализованные подписи читаются
+ * напрямую из ресурсов текущей Activity. Поэтому этот экран — последняя линия обороны:
+ * он покажет причину даже
  * тогда, когда не работает вообще ничего.
  */
 object FallbackErrorView {
@@ -52,14 +53,14 @@ object FallbackErrorView {
         }
 
         root.addView(TextView(context).apply {
-            text = "Дорухона не смогла открыться"
+            text = context.getString(R.string.startup_error_title)
             setTextColor(Color.parseColor("#0F5138"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setTypeface(typeface, Typeface.BOLD)
         })
 
         root.addView(TextView(context).apply {
-            text = "\nПричина (сфотографируйте этот экран или нажмите «Скопировать»):\n"
+            text = context.getString(R.string.fallback_reason)
             setTextColor(Color.DKGRAY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         })
@@ -98,38 +99,38 @@ object FallbackErrorView {
         }
 
         val copyButton = Button(context).apply {
-            text = "Скопировать"
+            text = context.getString(R.string.fallback_copy)
             setOnClickListener { view ->
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                     as? android.content.ClipboardManager
                 clipboard?.setPrimaryClip(
                     android.content.ClipData.newPlainText(
-                        "Дорухона, ошибка запуска",
+                        context.getString(R.string.fallback_clip_title),
                         "$summary\n\n$details",
                     )
                 )
-                (view as Button).text = "Скопировано ✓"
+                (view as Button).text = context.getString(R.string.fallback_copy_done)
                 view.isEnabled = false
             }
         }
         buttons.addView(copyButton)
 
         buttons.addView(Button(context).apply {
-            text = "Закрыть"
+            text = context.getString(R.string.fallback_close)
             setOnClickListener { android.os.Process.killProcess(android.os.Process.myPid()) }
         })
         root.addView(buttons)
 
         val info = buildString {
-            append("Версия: ")
+            append(context.getString(R.string.fallback_version))
             append(runCatching {
                 val i = context.packageManager.getPackageInfo(context.packageName, 0)
                 "${i.versionName} (${i.longVersionCode})"
             }.getOrDefault("?"))
-            append("   Android: ").append(Build.VERSION.RELEASE)
+            append("   ").append(context.getString(R.string.fallback_android)).append(' ').append(Build.VERSION.RELEASE)
             append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
-            append("Устройство: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
-            append("   ABI: ").append(Build.SUPPORTED_ABIS.joinToString())
+            append(context.getString(R.string.fallback_device)).append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            append("   ").append(context.getString(R.string.fallback_abi)).append(' ').append(Build.SUPPORTED_ABIS.joinToString())
         }
         root.addView(TextView(context).apply {
             text = info
@@ -144,16 +145,16 @@ object FallbackErrorView {
     fun persist(context: Context, summary: String, details: String) {
         runCatching {
             val text = buildString {
-                append("Время: ")
+                append(context.getString(R.string.fallback_time))
                 append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
                 append('\n')
-                append("Версия: ")
+                append(context.getString(R.string.fallback_version))
                 append(runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName
                 }.getOrDefault("?"))
-                append("\nAndroid: ").append(Build.VERSION.RELEASE)
+                append('\n').append(context.getString(R.string.fallback_android)).append(' ').append(Build.VERSION.RELEASE)
                 append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
-                append("Устройство: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                append(context.getString(R.string.fallback_device)).append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 append("\n---\n")
                 append(summary).append("\n\n").append(details)
             }

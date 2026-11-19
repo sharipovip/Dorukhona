@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.darmon.app.MainActivity
 import com.darmon.app.R
+import com.darmon.app.core.AppLocale
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import timber.log.Timber
@@ -68,8 +69,8 @@ class PushService : FirebaseMessagingService() {
             return
         }
 
-        // Канал создаём при каждом показе: Android игнорирует повторное
-        // создание с тем же id, а на первом уведомлении канала может ещё не быть.
+        // Повторное создание обновляет подписи канала на выбранном языке;
+        // важность уже созданного пользователем канала Android сохраняет.
         createChannel()
 
         // Тап по уведомлению открывает приложение на нужном экране
@@ -105,14 +106,15 @@ class PushService : FirebaseMessagingService() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val language = AppLocale.current(this)
+        val texts = AppLocale.contextFor(this, language)
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.push_channel_ops),
+            texts.getString(R.string.push_channel_ops),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = getString(R.string.push_channel_ops_desc)
+            description = texts.getString(R.string.push_channel_ops_desc)
         }
         manager.createNotificationChannel(channel)
     }

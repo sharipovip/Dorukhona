@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -123,9 +124,10 @@ class DictionaryViewModel @Inject constructor(
     }
 }
 
+@Composable
 private fun domainLabel(domain: String): String = when (domain) {
-    "ingredient" -> "МНН / вещество"
-    "dosage_form" -> "Форма выпуска"
+    "ingredient" -> stringResource(R.string.dictionary_mnn_term)
+    "dosage_form" -> stringResource(R.string.dictionary_dosage_form)
     else -> domain
 }
 
@@ -160,7 +162,7 @@ fun DictionaryScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = if (isTajik) "Фарҳанги луғат" else "Словарь МНН",
+                            text = stringResource(R.string.dictionary_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -168,15 +170,14 @@ fun DictionaryScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
             )
         },
         bottomBar = {
             Text(
-                text = "Термины собраны конвейером каталога из официальных реестров. " +
-                    "Латинские МНН добавляются при еженедельном обновлении. Это справочник, а не медицинское заключение.",
+                text = stringResource(R.string.dictionary_note),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -191,7 +192,7 @@ fun DictionaryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
-                placeholder = { Text(if (isTajik) "Ҷустуҷӯ…" else "Поиск на тоҷикӣ ё русӣ…") },
+                placeholder = { Text(stringResource(R.string.dictionary_search_hint)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -215,7 +216,7 @@ fun DictionaryScreen(
                 ) {
                     AssistChip(
                         onClick = { viewModel.onDomainChange(null) },
-                        label = { Text("Все") },
+                        label = { Text(stringResource(R.string.dictionary_all)) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (domain == null) BrandGreenLight else MaterialTheme.colorScheme.surface,
                         ),
@@ -240,7 +241,7 @@ fun DictionaryScreen(
                 }
                 items.isEmpty() -> Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (isTajik) "Чизе ёфт нашуд" else "Ничего не найдено",
+                        text = stringResource(R.string.dictionary_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -250,7 +251,7 @@ fun DictionaryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(items, key = { it.id }) { term ->
-                        TermCard(term = term)
+                        TermCard(term = term, lang = lang)
                     }
                 }
             }
@@ -259,7 +260,7 @@ fun DictionaryScreen(
 }
 
 @Composable
-private fun TermCard(term: TranslationTermEntity) {
+private fun TermCard(term: TranslationTermEntity, lang: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -272,13 +273,15 @@ private fun TermCard(term: TranslationTermEntity) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
+                val primary = if (lang == AppLocale.RUSSIAN) term.termRu?.takeIf { it.isNotBlank() } ?: term.termTg else term.termTg
+                val secondary = if (lang == AppLocale.RUSSIAN) term.termTg else term.termRu
                 Text(
-                    text = term.termTg,
+                    text = primary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                term.termRu?.let { ru ->
-                    if (ru.isNotBlank() && !ru.equals(term.termTg, ignoreCase = true)) {
+                secondary?.let { ru ->
+                    if (ru.isNotBlank() && !ru.equals(primary, ignoreCase = true)) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = ru,

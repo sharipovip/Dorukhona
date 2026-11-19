@@ -41,6 +41,10 @@ interface CatalogDao {
     )
     suspend fun search(query: String, limit: Int): List<MedicineEntity>
 
+    /** Все записи каталога для редкой локальной проверки опечатки в поиске. */
+    @Query("SELECT * FROM medicines WHERE deleted = 0 ORDER BY name_tg ASC LIMIT :limit")
+    suspend fun fuzzyCandidates(limit: Int = 5000): List<MedicineEntity>
+
     @Query("SELECT * FROM medicines WHERE barcode = :barcode AND deleted = 0 LIMIT 1")
     suspend fun byBarcode(barcode: String): MedicineEntity?
 

@@ -1,6 +1,7 @@
 package com.darmon.app.core
 
 import android.content.Context
+import com.darmon.app.R
 import timber.log.Timber
 import java.io.File
 import java.io.PrintWriter
@@ -57,14 +58,15 @@ object CrashGuard {
     }
 
     private fun persist(context: Context, thread: Thread, throwable: Throwable) {
+        val texts = AppLocale.contextFor(context, AppLocale.current(context))
         val sw = StringWriter()
         PrintWriter(sw).use { pw ->
-            pw.println("Время: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
-            pw.println("Поток: ${thread.name}")
-            pw.println("Версия: ${appVersion(context)}")
-            pw.println("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
-            pw.println("Устройство: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-            pw.println("ABI: ${android.os.Build.SUPPORTED_ABIS.joinToString()}")
+            pw.println(texts.getString(R.string.crash_log_time, SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())))
+            pw.println(texts.getString(R.string.crash_log_thread, thread.name))
+            pw.println(texts.getString(R.string.crash_log_version, appVersion(context, texts)))
+            pw.println(texts.getString(R.string.crash_log_android, android.os.Build.VERSION.RELEASE, android.os.Build.VERSION.SDK_INT))
+            pw.println(texts.getString(R.string.crash_log_device, android.os.Build.MANUFACTURER, android.os.Build.MODEL))
+            pw.println(texts.getString(R.string.crash_log_abi, android.os.Build.SUPPORTED_ABIS.joinToString()))
             pw.println("---")
             throwable.printStackTrace(pw)
         }
@@ -89,12 +91,13 @@ object CrashGuard {
      */
     fun saveManual(context: Context, throwable: Throwable) {
         runCatching {
+            val texts = AppLocale.contextFor(context, AppLocale.current(context))
             val sw = StringWriter()
             PrintWriter(sw).use { pw ->
-                pw.println("Время: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
-                pw.println("Версия: ${appVersion(context)}")
-                pw.println("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
-                pw.println("Устройство: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                pw.println(texts.getString(R.string.crash_log_time, SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())))
+                pw.println(texts.getString(R.string.crash_log_version, appVersion(context, texts)))
+                pw.println(texts.getString(R.string.crash_log_android, android.os.Build.VERSION.RELEASE, android.os.Build.VERSION.SDK_INT))
+                pw.println(texts.getString(R.string.crash_log_device, android.os.Build.MANUFACTURER, android.os.Build.MODEL))
                 pw.println("---")
                 throwable.printStackTrace(pw)
             }
@@ -125,8 +128,8 @@ object CrashGuard {
         }
     }
 
-    private fun appVersion(context: Context): String = runCatching {
+    private fun appVersion(context: Context, texts: Context): String = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         "${info.versionName} (${info.longVersionCode})"
-    }.getOrDefault("неизвестно")
+    }.getOrDefault(texts.getString(R.string.crash_log_unknown))
 }

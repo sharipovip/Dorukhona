@@ -72,6 +72,7 @@ import com.darmon.app.BuildConfig
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.data.repository.AuthRepository
+import com.darmon.app.data.repository.EmailConfirmationRequiredException
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenVibrant
@@ -133,7 +134,11 @@ class LoginViewModel @Inject constructor(
                 _state.update { it.copy(loading = false) }
                 onSuccess(staff.role)
             }.onFailure { err ->
-                _state.update { it.copy(loading = false, error = err.message) }
+                if (err is EmailConfirmationRequiredException) {
+                    _state.update { it.copy(loading = false, error = null, infoMessage = err.message) }
+                } else {
+                    _state.update { it.copy(loading = false, error = err.message) }
+                }
             }
         }
     }
@@ -271,7 +276,11 @@ fun LoginScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (currentLang == AppLocale.TAJIK) "ТҶ · Тоҷикӣ" else "РУ · Русский",
+                                text = if (currentLang == AppLocale.TAJIK) {
+                                    stringResource(R.string.lang_short_tg) + " · " + stringResource(R.string.lang_tg)
+                                } else {
+                                    stringResource(R.string.lang_short_ru) + " · " + stringResource(R.string.lang_ru)
+                                },
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
@@ -582,7 +591,7 @@ fun LoginScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Создатель: Парвиз Шарипов · SHARIPOV · v${BuildConfig.VERSION_NAME}",
+                text = stringResource(R.string.app_credit, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),

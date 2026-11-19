@@ -176,6 +176,10 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data ?: return
         if (data.scheme != "com.darmon.app") return
         val fragment = data.fragment.orEmpty()
+        val flowType = data.getQueryParameter("type")
+            ?: fragment.split("&").firstOrNull { it.startsWith("type=") }?.substringAfter("type=")
+        // Confirm signup links also return access_token; do not treat those as password resets.
+        if (flowType != "recovery") return
         val tokenFromFragment = fragment.split("&")
             .firstOrNull { it.startsWith("access_token=") }
             ?.substringAfter("access_token=")

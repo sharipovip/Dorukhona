@@ -62,6 +62,23 @@ interface SalesDao {
     @Query("SELECT * FROM sale_items WHERE sale_id IN (:saleIds)")
     suspend fun itemsForSales(saleIds: List<String>): List<SaleItemEntity>
 
+    /** Популярные товары из одного чека с указанным препаратом (только локальные продажи этой аптеки). */
+    @Query(
+        """
+        SELECT other.medicine_id
+        FROM sale_items AS target
+        JOIN sale_items AS other
+          ON other.sale_id = target.sale_id AND other.medicine_id != target.medicine_id
+        JOIN sales AS sale ON sale.id = target.sale_id
+        WHERE sale.pharmacy_id = :pharmacyId
+          AND target.medicine_id = :medicineId
+        GROUP BY other.medicine_id
+        ORDER BY COUNT(DISTINCT sale.id) DESC, MAX(sale.occurred_at) DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun frequentlyBoughtWith(pharmacyId: String, medicineId: String, limit: Int): List<String>
+
     @Query("UPDATE sales SET sync_status = :status WHERE client_uuid = :clientUuid")
     suspend fun setSyncStatus(clientUuid: String, status: String)
 

@@ -53,6 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.primaryName
+import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.entity.SaleEntity
 import com.darmon.app.data.local.entity.SaleItemEntity
@@ -80,11 +82,17 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 
+internal data class ReceiptItemUi(
+    val item: SaleItemEntity,
+    val localizedName: String,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ReceiptsViewModel @Inject constructor(
     authRepository: AuthRepository,
     private val salesDao: SalesDao,
+    private val catalogDao: CatalogDao,
 ) : ViewModel() {
 
     val sales: StateFlow<List<SaleEntity>> = authRepository.sessionFlow
@@ -94,9 +102,17 @@ class ReceiptsViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun loadItems(saleId: String, onLoaded: (List<SaleItemEntity>) -> Unit) {
+    internal fun loadItems(saleId: String, lang: String, onLoaded: (List<ReceiptItemUi>) -> Unit) {
         viewModelScope.launch {
-            onLoaded(salesDao.items(saleId))
+            val rows = salesDao.items(saleId)
+            val medicines = if (rows.isEmpty()) emptyList() else catalogDao.byIds(rows.map { it.medicineId })
+            val byId = medicines.associateBy { it.id }
+            onLoaded(rows.map { row ->
+                ReceiptItemUi(
+                    item = row,
+                    localizedName = byId[row.medicineId]?.primaryName(lang) ?: row.medicineNameTg,
+                )
+            })
         }
     }
 }
@@ -113,23 +129,47 @@ fun ReceiptsScreen(
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
 
     var selectedSale by remember { mutableStateOf<SaleEntity?>(null) }
-    var selectedItems by remember { mutableStateOf<List<SaleItemEntity>>(emptyList()) }
+    var selectedItems by remember { mutableStateOf<List<ReceiptItemUi>>(emptyList()) }
 
     val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
 
     selectedSale?.let { sale ->
-        val shareText = remember(sale, selectedItems) {
+        val receiptHeading = stringResource(R.string.pos_receipt_heading, stringResource(R.string.app_name))
+        val receiptNumber = stringResource(R.string.pos_receipt_number, sale.receiptNo ?: sale.id.take(6))
+        val receiptDate = stringResource(R.string.pos_receipt_date, dateFormatter.format(Date(sale.occurredAt)))
+        val receiptBuyer = sale.customerName?.let { stringResource(R.string.pos_receipt_buyer, it) }
+        val receiptPrescription = stringResource(R.string.pos_receipt_prescription)
+        val receiptDiscount = stringResource(R.string.pos_receipt_discount, Money.format(sale.discountMinor))
+        val paymentLabel = when (sale.paymentMethod.lowercase()) {
+            "cash" -> stringResource(R.string.pos_payment_cash_label)
+            "card" -> stringResource(R.string.pos_payment_card_label)
+            "qr" -> stringResource(R.string.pos_payment_qr_label)
+            else -> sale.paymentMethod.uppercase()
+        }
+        val receiptTotal = stringResource(
+            R.string.pos_receipt_total,
+            Money.format(sale.totalMinor),
+            paymentLabel,
+            stringResource(R.string.unit_tjs),
+        )
+        val shareText = remember(
+            sale, selectedItems, receiptHeading, receiptNumber, receiptDate, receiptBuyer,
+            receiptPrescription, receiptDiscount, receiptTotal,
+        ) {
             buildString {
-                appendLine("ДОРУХОНА · Чек №${sale.receiptNo ?: sale.id.take(6)}")
-                appendLine("Дата: ${dateFormatter.format(Date(sale.occurredAt))}")
-                sale.customerName?.let { appendLine("Покупатель: $it") }
-                if (sale.hasPrescription) appendLine("ОТПУЩЕНО ПО РЕЦЕПТУ")
+                appendLine(receiptHeading)
+                appendLine(receiptNumber)
+                appendLine(receiptDate)
+                receiptBuyer?.let { appendLine(it) }
+                if (sale.hasPrescription) appendLine(receiptPrescription)
                 appendLine("--------------------------")
-                selectedItems.forEach {
-                    appendLine("${it.medicineNameTg}: ${Money.formatQty(it.quantityMilli)} × ${Money.format(it.priceMinor)} = ${Money.format(it.totalMinor)}")
+                selectedItems.forEach { row ->
+                    val line = row.item
+                    appendLine("${row.localizedName}: ${Money.formatQty(line.quantityMilli)} × ${Money.format(line.priceMinor)} = ${Money.format(line.totalMinor)}")
                 }
+                if (sale.discountMinor > 0) appendLine(receiptDiscount)
                 appendLine("--------------------------")
-                appendLine("ИТОГО: ${Money.format(sale.totalMinor)} TJS (${sale.paymentMethod.uppercase()})")
+                appendLine(receiptTotal)
             }
         }
         AlertDialog(
@@ -139,21 +179,21 @@ fun ReceiptsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sale.customerName?.let { name ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Покупатель", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.pos_customer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (sale.hasPrescription) {
                         StatusBadge(
-                            text = "Рецептурный отпуск",
+                            text = stringResource(R.string.pos_prescription_legal),
                             bg = AccentRedSoft,
                             fg = AccentRed,
                         )
                     }
                     selectedItems.forEach { line ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${Money.formatQty(line.quantityMilli)}× ${line.medicineNameTg}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Text(Money.format(line.totalMinor), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text("${Money.formatQty(line.item.quantityMilli)}× ${line.localizedName}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Text(Money.format(line.item.totalMinor), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     HorizontalDivider()
@@ -201,7 +241,7 @@ fun ReceiptsScreen(
                             Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (lang == AppLocale.TAJIK) "ТҶ" else "РУ",
+                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -227,13 +267,28 @@ fun ReceiptsScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (sales.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.receipts_empty),
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 items(sales, key = { it.id }) { sale ->
                     val synced = sale.syncStatus == SyncStatus.DONE
+                    val paymentMethodLabel = when (sale.paymentMethod.lowercase()) {
+                        "cash" -> stringResource(R.string.pos_payment_cash_label)
+                        "card" -> stringResource(R.string.pos_payment_card_label)
+                        "qr" -> stringResource(R.string.pos_payment_qr_label)
+                        else -> sale.paymentMethod.uppercase()
+                    }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                viewModel.loadItems(sale.id) { loaded ->
+                                viewModel.loadItems(sale.id, lang) { loaded ->
                                     selectedItems = loaded
                                     selectedSale = sale
                                 }
@@ -249,14 +304,15 @@ fun ReceiptsScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "№${sale.receiptNo ?: sale.id.take(6)}",
+                                    text = stringResource(R.string.pos_receipt_number, sale.receiptNo ?: sale.id.take(6)),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     text = buildString {
-                                        append("${dateFormatter.format(Date(sale.occurredAt))} · ${sale.paymentMethod.uppercase()}")
-                                        sale.customerName?.let { append(" · $it") }
+                                        append(dateFormatter.format(Date(sale.occurredAt)))
+                                        append(" · ").append(paymentMethodLabel)
+                                        sale.customerName?.let { append(" · ").append(it) }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -272,7 +328,7 @@ fun ReceiptsScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 StatusBadge(
-                                    text = if (synced) "Cloud ✓" else "SQLite",
+                                    text = stringResource(if (synced) R.string.receipt_synced else R.string.receipt_local),
                                     bg = if (synced) BrandGreenLight else AccentAmberSoft,
                                     fg = if (synced) BrandGreenDark else AccentAmber,
                                 )

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.AppLocale
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.customers.CustomerJournal
 import com.darmon.app.core.favorites.FavoritesStore
@@ -84,6 +85,10 @@ data class PosUiState(
     val autoAnalogsByMedId: Map<String, List<PosItemUi>> = emptyMap(),
     val selectedDetailItem: PosItemUi? = null,
     val selectedDetailAnalogs: List<PosItemUi> = emptyList(),
+    /** Одна ближайшая подсказка, когда поиск с опечаткой ничего не нашёл. */
+    val suggestedItem: PosItemUi? = null,
+    /** Коммерческие подсказки по прошлым чекам и явным правилам аптеки. */
+    val companionSuggestions: List<PosItemUi> = emptyList(),
     val cart: List<CartLineUi> = emptyList(),
     val discountPercent: Int = 0,
     val subtotalMinor: Long = 0,
@@ -137,7 +142,7 @@ class PosViewModel @Inject constructor(
         _state.update {
             it.copy(
                 favorites = favoritesStore.ids(),
-                anonymousBuyerPreview = customerJournal.anonymousName(),
+                anonymousBuyerPreview = anonymousBuyerName(),
                 recentBuyers = customerJournal.recentNamed(),
             )
         }
@@ -169,8 +174,24 @@ class PosViewModel @Inject constructor(
     }
 
     fun onQueryChange(value: String) {
-        _state.update { it.copy(query = value) }
+        _state.update {
+            it.copy(
+                query = value,
+                suggestedItem = null,
+                selectedDetailItem = null,
+                selectedDetailAnalogs = emptyList(),
+                notFound = false,
+                searchTooShort = false,
+                isSearching = true,
+            )
+        }
         queryFlow.value = value
+    }
+
+    /** Заменить опечатанный запрос названием предложенного препарата. */
+    fun applySuggestedSearch() {
+        val suggested = _state.value.suggestedItem ?: return
+        onQueryChange(suggested.medicine.nameTg)
     }
 
     fun onFilterChange(filter: PosFilter) {
@@ -183,7 +204,16 @@ class PosViewModel @Inject constructor(
         val query = rawQuery.trim()
 
         if (query.length == 1) {
-            _state.update { it.copy(searchTooShort = true, isSearching = false) }
+            _state.update {
+                it.copy(
+                    results = emptyList(),
+                    autoAnalogsByMedId = emptyMap(),
+                    suggestedItem = null,
+                    notFound = false,
+                    searchTooShort = true,
+                    isSearching = false,
+                )
+            }
             return
         }
 
@@ -232,12 +262,24 @@ class PosViewModel @Inject constructor(
             }
         }
 
+        val notFound = query.length >= 2 && filtered.isEmpty()
+        val fuzzySuggestion = if (notFound && rawItems.isEmpty() && query.length >= 3) {
+            runCatching { catalogRepository.closestMatch(query, pharmacy)?.let(::toUi) }
+                .onFailure { Timber.w(it, "Не удалось подобрать вариант для опечатки") }
+                .getOrNull()
+        } else null
+        fuzzySuggestion?.let { knownItems[it.id] = it }
+
+        val pinnedIds = _state.value.companionSuggestions.map { it.id }.toSet()
+        val orderedResults = filtered.sortedBy { if (it.id in pinnedIds) 0 else 1 }
+
         _state.update {
             it.copy(
-                results = filtered,
+                results = orderedResults,
                 autoAnalogsByMedId = autoAnalogs,
+                suggestedItem = fuzzySuggestion,
                 isSearching = false,
-                notFound = query.length >= 2 && filtered.isEmpty(),
+                notFound = notFound,
             )
         }
     }
@@ -267,12 +309,12 @@ class PosViewModel @Inject constructor(
         viewModelScope.launch {
             val found = runCatching { catalogRepository.findByBarcode(barcode, pharmacy) }.getOrNull()
             if (found == null) {
-                showMessage(context.getString(R.string.pos_barcode_not_found), isError = true)
+                showMessage(localizedContext().getString(R.string.pos_barcode_not_found), isError = true)
                 return@launch
             }
             val ui = toUi(found)
             knownItems[ui.id] = ui
-            _state.update { it.copy(query = ui.nameTg) }
+            onQueryChange(ui.nameTg)
             if (ui.isOutOfStock) {
                 openMedicineDetails(ui)
             } else {
@@ -319,9 +361,54 @@ class PosViewModel @Inject constructor(
             qtyMilli = Cart.ONE_PACK_MILLI,
             priceMinor = item.priceMinor,
             purchasePriceMinor = item.purchasePriceMinor,
+            nameRu = item.nameRu,
         )
         cart = cart.add(line, item.stockMilli)
         publishCart()
+        loadCompanionSuggestions(item)
+    }
+
+    /**
+     * Сначала предлагает вручную заданные коммерческие сочетания (включая
+     * пример «парацетамол → цитрамон», если такой товар есть в каталоге),
+     * затем товары, которые реально покупали вместе в этой аптеке.
+     * Это не медицинская рекомендация; в выдачу попадают только товары в наличии.
+     */
+    private fun loadCompanionSuggestions(item: PosItemUi) {
+        val pharmacy = pharmacyId ?: return
+        viewModelScope.launch {
+            val normalized = catalogRepository.normalize(
+                listOfNotNull(
+                    item.medicine.nameTg,
+                    item.medicine.nameRu,
+                    item.medicine.activeIngredientTg,
+                    item.medicine.activeIngredientRu,
+                    item.medicine.searchName,
+                ).joinToString(" "),
+            )
+            val configuredSearches = if (
+                listOf("парацетамол", "паратсетамол", "парасетамол").any(normalized::contains)
+            ) listOf("цитрамон") else emptyList()
+
+            val configured = configuredSearches.flatMap { term ->
+                runCatching { catalogRepository.search(term, pharmacy, limit = 3) }
+                    .getOrDefault(emptyList())
+            }
+            val coPurchasedIds = runCatching {
+                salesRepository.frequentlyBoughtWith(pharmacy, item.id, limit = 5)
+            }.getOrDefault(emptyList())
+            val coPurchased = coPurchasedIds.mapNotNull { id ->
+                runCatching { catalogRepository.byId(id, pharmacy) }.getOrNull()
+            }
+
+            val suggestions = (configured + coPurchased)
+                .distinctBy { it.medicine.id }
+                .filter { it.medicine.id != item.id && !it.isOutOfStock }
+                .take(5)
+                .map(::toUi)
+            suggestions.forEach { knownItems[it.id] = it }
+            _state.update { it.copy(companionSuggestions = suggestions) }
+        }
     }
 
     fun changeQuantity(medicineId: String, deltaMilli: Long) {
@@ -342,7 +429,7 @@ class PosViewModel @Inject constructor(
 
     fun clearCart() {
         cart = cart.clear()
-        _state.update { it.copy(discountPercent = 0) }
+        _state.update { it.copy(discountPercent = 0, companionSuggestions = emptyList()) }
         publishCart()
     }
 
@@ -378,7 +465,7 @@ class PosViewModel @Inject constructor(
     fun checkout(paymentMethod: String) {
         val pharmacy = pharmacyId
         if (pharmacy == null || cashierId.isBlank()) {
-            showMessage(context.getString(R.string.pos_needs_setup), isError = true)
+            showMessage(localizedContext().getString(R.string.pos_needs_setup), isError = true)
             return
         }
         if (cart.isEmpty || _state.value.isPaying) return
@@ -387,7 +474,7 @@ class PosViewModel @Inject constructor(
         val discountMinor = _state.value.discountMinor
         val pharmName = _state.value.pharmacyName
         val buyer = _state.value.customerName?.trim()?.ifBlank { null }
-            ?: customerJournal.anonymousName()
+            ?: anonymousBuyerName()
         val buyerIsAnonymous = _state.value.customerName.isNullOrBlank()
         val hasRx = cart.lines.any { line ->
             knownItems[line.medicineId]?.medicine?.isPrescription == true
@@ -421,7 +508,7 @@ class PosViewModel @Inject constructor(
                             isPaying = false,
                             discountPercent = 0,
                             customerName = null,
-                            anonymousBuyerPreview = customerJournal.anonymousName(),
+                            anonymousBuyerPreview = anonymousBuyerName(),
                             recentBuyers = customerJournal.recentNamed(),
                             lastReceipt = CompletedReceiptUi(
                                 receiptNo = checkout.receiptNo,
@@ -433,7 +520,7 @@ class PosViewModel @Inject constructor(
                                 customerName = buyer,
                                 hasPrescription = hasRx,
                             ),
-                            message = context.getString(
+                            message = localizedContext().getString(
                                 R.string.pos_paid_ok,
                                 Money.format(checkout.totalMinor),
                             ),
@@ -448,7 +535,7 @@ class PosViewModel @Inject constructor(
                     _state.update {
                         it.copy(
                             isPaying = false,
-                            message = context.getString(
+                            message = localizedContext().getString(
                                 R.string.pos_pay_error,
                                 error.message ?: error.javaClass.simpleName,
                             ),
@@ -493,14 +580,14 @@ class PosViewModel @Inject constructor(
                 it.copy(
                     compatReport = CompatibilityChecker.Report(
                         level = CompatibilityChecker.Level.OK,
-                        title = "В корзине меньше двух препаратов",
+                        title = localizedContext().getString(R.string.compat_too_few),
                         details = emptyList(),
                     ),
                 )
             }
             return
         }
-        _state.update { it.copy(compatReport = CompatibilityChecker.analyze(medicines)) }
+        _state.update { it.copy(compatReport = CompatibilityChecker.analyze(medicines, localizedContext())) }
     }
 
     fun dismissCompatReport() = _state.update { it.copy(compatReport = null) }
@@ -512,6 +599,11 @@ class PosViewModel @Inject constructor(
     private fun showMessage(text: String, isError: Boolean) {
         _state.update { it.copy(message = text, messageIsError = isError) }
     }
+
+    private fun localizedContext() = AppLocale.contextFor(context, AppLocale.current(context))
+
+    private fun anonymousBuyerName(): String =
+        localizedContext().getString(R.string.pos_anonymous_buyer, customerJournal.nextAnonymousNumber())
 
     private fun toUi(item: PosItem) = PosItemUi(
         id = item.medicine.id,

@@ -18,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import com.darmon.app.R
 import androidx.compose.ui.unit.dp
 
 /**
@@ -45,13 +47,12 @@ fun CrashReportScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Приложение закрылось с ошибкой",
+            text = stringResource(R.string.crash_title),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.error,
         )
         Text(
-            text = "Ниже — подробное описание ошибки. Скопируйте его и отправьте администратору " +
-                "приложения — по этому тексту проблему исправят быстро.",
+            text = stringResource(R.string.crash_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -75,11 +76,11 @@ fun CrashReportScreen(
                 onCopy(report)
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Скопировать текст ошибки") }
+        ) { Text(stringResource(R.string.crash_copy)) }
 
         OutlinedButton(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Продолжить работу") }
+        ) { Text(stringResource(R.string.crash_continue)) }
     }
 }

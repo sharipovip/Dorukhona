@@ -57,9 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -88,6 +86,7 @@ import com.darmon.app.core.AppLocale
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.localizedDescription
 import com.darmon.app.core.localizedIngredient
+import com.darmon.app.core.localizedForm
 import com.darmon.app.core.primaryName
 import com.darmon.app.core.secondaryName
 import com.darmon.app.data.local.model.Money
@@ -122,20 +121,6 @@ fun PosScreen(
                 viewModel.onBarcodeScanned(code)
             },
             onDismiss = { scannerOpen = false },
-        )
-    }
-
-    // Клиническая карточка препарата + все его аналоги
-    state.selectedDetailItem?.let { selected ->
-        MedicineDetailSheet(
-            item = selected,
-            analogs = state.selectedDetailAnalogs,
-            lang = lang,
-            onAdd = {
-                viewModel.addToCart(it)
-                viewModel.closeMedicineDetails()
-            },
-            onDismiss = viewModel::closeMedicineDetails,
         )
     }
 
@@ -187,7 +172,7 @@ fun PosScreen(
                     Column {
                         Text(
                             text = stringResource(R.string.pos_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         if (state.pharmacyName.isNotBlank()) {
@@ -248,7 +233,7 @@ fun PosScreen(
                             Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (lang == AppLocale.TAJIK) "ТҶ" else "РУ",
+                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -365,23 +350,61 @@ fun PosScreen(
                 )
                 PosFilterChip(
                     selected = state.activeFilter == PosFilter.FAVORITE,
-                    label = "★ Избранное",
+                    label = stringResource(R.string.pos_favorites),
                     onClick = { viewModel.onFilterChange(PosFilter.FAVORITE) },
                 )
             }
 
-            when {
-                state.searchTooShort -> Hint(stringResource(R.string.pos_search_min))
-                state.notFound -> Hint(stringResource(R.string.pos_no_results))
-            }
+            if (state.searchTooShort) Hint(stringResource(R.string.pos_search_min))
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (state.notFound) {
+                    item(key = "no-results") {
+                        val candidate = state.suggestedItem
+                        if (candidate == null) {
+                            Hint(stringResource(R.string.pos_no_results))
+                        } else {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = BrandGreenLight.copy(alpha = 0.55f)),
+                                border = BorderStroke(1.dp, BrandGreen.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        stringResource(R.string.pos_possible_match_title, candidate.medicine.primaryName(lang)),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    OutlinedButton(
+                                        onClick = viewModel::applySuggestedSearch,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(stringResource(R.string.pos_possible_match_button, candidate.medicine.primaryName(lang)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.companionSuggestions.isNotEmpty()) {
+                    item(key = "smart-companions") {
+                        CompanionSuggestionsBlock(
+                            items = state.companionSuggestions,
+                            lang = lang,
+                            onAdd = viewModel::addToCart,
+                        )
+                    }
+                }
+
                 items(state.results, key = { it.id }) { item ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SearchResultCard(
                             item = item,
                             lang = lang,
@@ -392,7 +415,16 @@ fun PosScreen(
                             onInspect = { viewModel.openMedicineDetails(item) },
                         )
 
-                        // АВТОМАТИЧЕСКИЙ блок умных аналогов прямо под отсутствующим препаратом!
+                        if (state.selectedDetailItem?.id == item.id) {
+                            MedicineDetailInlineCard(
+                                item = item,
+                                analogs = state.selectedDetailAnalogs,
+                                lang = lang,
+                                onAdd = { viewModel.addToCart(it); viewModel.closeMedicineDetails() },
+                                onDismiss = viewModel::closeMedicineDetails,
+                            )
+                        }
+
                         val inlineAnalogs = state.autoAnalogsByMedId[item.id].orEmpty()
                         if (item.isOutOfStock && inlineAnalogs.isNotEmpty()) {
                             InlineAnalogsBlock(
@@ -415,15 +447,25 @@ private fun PosFilterChip(
     label: String,
     onClick: () -> Unit,
 ) {
-    FilterChip(
-        selected = selected,
+    Surface(
         onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = BrandGreenLight,
-            selectedLabelColor = BrandGreenDark,
+        modifier = Modifier.height(32.dp),
+        shape = CircleShape,
+        color = if (selected) BrandGreenLight else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            1.dp,
+            if (selected) BrandGreen.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
         ),
-    )
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) BrandGreenDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
@@ -437,11 +479,12 @@ private fun SearchResultCard(
     onInspect: () -> Unit,
 ) {
     val title = item.medicine.primaryName(lang)
-    val subtitleParts = buildList {
-        item.medicine.secondaryName(lang)?.let { add(it) }
-        item.medicine.localizedIngredient(lang)?.let { add("МНН: $it") }
-        item.dosage?.let { add(it) }
-    }
+    val ingredient = item.medicine.localizedIngredient(lang)
+    val subtitleParts = listOfNotNull(
+        item.medicine.secondaryName(lang),
+        ingredient?.let { stringResource(R.string.pos_mnn_prefix, it) },
+        item.dosage,
+    )
 
     Card(
         modifier = Modifier
@@ -460,17 +503,17 @@ private fun SearchResultCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -487,7 +530,7 @@ private fun SearchResultCard(
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = "Избранное",
+                            contentDescription = stringResource(R.string.pos_favorites),
                             tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
@@ -503,9 +546,9 @@ private fun SearchResultCard(
                     )
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     when {
@@ -553,7 +596,7 @@ private fun SearchResultCard(
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.pos_analogs_title).take(12), style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.reference_analogs), style = MaterialTheme.typography.labelSmall)
                     }
                 } else {
                     Button(
@@ -665,95 +708,142 @@ private fun InlineAnalogsBlock(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MedicineDetailSheet(
+private fun MedicineDetailInlineCard(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = BrandGreen)
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Info, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
-                    text = stringResource(R.string.pos_medicine_info),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = item.medicine.primaryName(lang),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close), modifier = Modifier.size(18.dp))
+                }
             }
-
-            Text(
-                text = item.medicine.primaryName(lang),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            item.medicine.secondaryName(lang)?.let {
-                Text(text = it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item.medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-
             HorizontalDivider()
-
             InfoRow(
                 label = stringResource(R.string.pos_active_ingredient),
                 value = item.medicine.localizedIngredient(lang) ?: "—",
             )
             InfoRow(
                 label = stringResource(R.string.pos_dosage),
-                value = listOfNotNull(item.medicine.dosageFormRu ?: item.medicine.dosageFormTg, item.medicine.dosage)
-                    .joinToString(" · ")
-                    .ifBlank { "—" },
+                value = listOfNotNull(item.medicine.localizedForm(lang), item.medicine.dosage)
+                    .joinToString(" · ").ifBlank { "—" },
             )
             InfoRow(
                 label = stringResource(R.string.pos_manufacturer),
-                value = listOfNotNull(item.medicine.manufacturer, item.medicine.country).joinToString(", ").ifBlank { "—" },
+                value = listOfNotNull(item.medicine.manufacturer, item.medicine.country)
+                    .joinToString(", ").ifBlank { "—" },
             )
             InfoRow(
-                label = "Штрихкод / Реестр",
-                value = listOfNotNull(item.medicine.barcode, item.medicine.registryNumber).joinToString(" · ").ifBlank { "—" },
+                label = stringResource(R.string.pos_barcode_registry),
+                value = listOfNotNull(item.medicine.barcode, item.medicine.registryNumber)
+                    .joinToString(" · ").ifBlank { "—" },
             )
-            item.medicine.localizedDescription(lang)?.let { desc ->
-                Text(text = desc, style = MaterialTheme.typography.bodySmall)
+            item.medicine.localizedDescription(lang)?.let { description ->
+                Text(description, style = MaterialTheme.typography.bodySmall)
             }
-
             if (!item.isOutOfStock) {
                 Button(
                     onClick = { onAdd(item) },
                     modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 7.dp),
                 ) {
                     Text("${stringResource(R.string.pos_add)} · ${item.priceText} ${stringResource(R.string.unit_tjs)}")
                 }
             }
-
             if (analogs.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
+                HorizontalDivider()
                 Text(
-                    text = stringResource(R.string.pos_analogs_title),
-                    style = MaterialTheme.typography.titleSmall,
+                    stringResource(R.string.pos_analogs_title),
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = BrandGreenDark,
                 )
                 analogs.forEach { analog ->
-                    OutlinedButton(
-                        onClick = { onAdd(analog) },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(analog.medicine.primaryName(lang), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${analog.priceText} ${stringResource(R.string.unit_tjs)} (${analog.stockText})", fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f)) {
+                            Text(analog.medicine.primaryName(lang), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${analog.priceText} ${stringResource(R.string.unit_tjs)} · ${stringResource(R.string.pos_stock, analog.stockText)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                        TextButton(onClick = { onAdd(analog) }) { Text(stringResource(R.string.pos_add)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompanionSuggestionsBlock(
+    items: List<PosItemUi>,
+    lang: String,
+    onAdd: (PosItemUi) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = BrandGreenLight.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, BrandGreen.copy(alpha = 0.30f)),
+    ) {
+        Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.pos_companions_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = BrandGreenDark,
+                )
+            }
+            Text(
+                stringResource(R.string.pos_companions_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            items.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.medicine.primaryName(lang), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${item.priceText} ${stringResource(R.string.unit_tjs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { onAdd(item) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(stringResource(R.string.pos_add))
                     }
                 }
             }
@@ -794,7 +884,7 @@ private fun CartPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -825,7 +915,7 @@ private fun CartPanel(
                     )
                     Text(
                         text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = BrandGreenDark,
                     )
@@ -857,7 +947,7 @@ private fun CartPanel(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = state.customerName ?: (state.anonymousBuyerPreview.ifBlank { "Покупатель" }),
+                        text = state.customerName ?: state.anonymousBuyerPreview.takeIf { it.isNotBlank() } ?: stringResource(R.string.pos_customer),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -866,7 +956,7 @@ private fun CartPanel(
                     Spacer(Modifier.weight(1f))
                     if (state.customerName != null) {
                         IconButton(onClick = onClearBuyer, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = "Сбросить к анонимному", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pos_reset_customer), modifier = Modifier.size(16.dp))
                         }
                     } else {
                         Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -880,7 +970,7 @@ private fun CartPanel(
                     ) {
                         Icon(Icons.Filled.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Проверить", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.pos_check_compatibility), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -908,7 +998,7 @@ private fun CartPanel(
 
                 LazyColumn(
                     modifier = Modifier
-                        .heightIn(max = 150.dp)
+                        .heightIn(max = 104.dp)
                         .padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -993,22 +1083,37 @@ private fun ReceiptSummaryDialog(
     onShare: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val receiptText = remember(receipt, lang) {
+    val receiptHeading = stringResource(R.string.pos_receipt_heading, receipt.pharmacyName)
+    val receiptNumber = stringResource(R.string.pos_receipt_number, receipt.receiptNo)
+    val buyerLabel = receipt.customerName?.let { stringResource(R.string.pos_receipt_buyer, it) }
+    val rxLabel = stringResource(R.string.pos_receipt_prescription)
+    val discountLabel = stringResource(R.string.pos_receipt_discount, Money.format(receipt.discountMinor))
+    val receiptPaymentLabel = when (receipt.paymentMethod.lowercase()) {
+        "cash" -> stringResource(R.string.pos_payment_cash_label)
+        "card" -> stringResource(R.string.pos_payment_card_label)
+        "qr" -> stringResource(R.string.pos_payment_qr_label)
+        else -> receipt.paymentMethod.uppercase()
+    }
+    val totalLabel = stringResource(
+        R.string.pos_receipt_total,
+        Money.format(receipt.totalMinor),
+        receiptPaymentLabel,
+        stringResource(R.string.unit_tjs),
+    )
+    val receiptText = remember(receipt, lang, receiptHeading, receiptNumber, buyerLabel, rxLabel, discountLabel, totalLabel) {
         buildString {
-            appendLine("ДОРУХОНА · ${receipt.pharmacyName}")
-            appendLine("Чек №${receipt.receiptNo}")
-            receipt.customerName?.let { appendLine("Покупатель: $it") }
-            if (receipt.hasPrescription) appendLine("ОТПУЩЕНО ПО РЕЦЕПТУ")
+            appendLine(receiptHeading)
+            appendLine(receiptNumber)
+            buyerLabel?.let { appendLine(it) }
+            if (receipt.hasPrescription) appendLine(rxLabel)
             appendLine("--------------------------")
-            receipt.lines.forEach { l ->
-                val n = if (lang == AppLocale.RUSSIAN && !l.nameRu.isNullOrBlank()) l.nameRu else l.nameTg
-                appendLine("$n: ${l.qtyText} × ${Money.format(l.priceMinor)} = ${l.totalText}")
+            receipt.lines.forEach { line ->
+                val name = if (lang == AppLocale.RUSSIAN && !line.nameRu.isNullOrBlank()) line.nameRu else line.nameTg
+                appendLine("$name: ${line.qtyText} × ${Money.format(line.priceMinor)} = ${line.totalText}")
             }
-            if (receipt.discountMinor > 0) {
-                appendLine("Скидка: -${Money.format(receipt.discountMinor)}")
-            }
+            if (receipt.discountMinor > 0) appendLine(discountLabel)
             appendLine("--------------------------")
-            appendLine("ИТОГО: ${Money.format(receipt.totalMinor)} TJS (${receipt.paymentMethod.uppercase()})")
+            appendLine(totalLabel)
         }
     }
 
@@ -1039,13 +1144,13 @@ private fun ReceiptSummaryDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Покупатель", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.pos_customer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (receipt.hasPrescription) {
                     StatusBadge(
-                        text = "Рецептурный отпуск — фиксируется по закону",
+                        text = stringResource(R.string.pos_prescription_legal),
                         bg = AccentRedSoft,
                         fg = AccentRed,
                     )
@@ -1173,23 +1278,23 @@ private fun BuyerDialog(
                 Icon(Icons.Filled.Person, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(24.dp))
             }
         },
-        title = { Text("Покупатель", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.pos_customer), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Оставьте поле пустым — чек уйдёт «$anonymousName». Имя необязательно, данные хранятся только на этом устройстве.",
+                    text = stringResource(R.string.pos_buyer_hint, anonymousName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text("Имя или телефон") },
+                    label = { Text(stringResource(R.string.pos_buyer_name_phone)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (recent.isNotEmpty()) {
-                    Text("Последние покупатели:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.pos_buyer_recent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1209,7 +1314,10 @@ private fun BuyerDialog(
         },
         confirmButton = {
             Button(onClick = { onSave(input) }) {
-                Text(if (input.isBlank()) "Применить «$anonymousName»" else "Сохранить")
+                Text(
+                    if (input.isBlank()) stringResource(R.string.pos_buyer_apply, anonymousName)
+                    else stringResource(R.string.pos_buyer_save),
+                )
             }
         },
         dismissButton = {
@@ -1249,7 +1357,7 @@ private fun CompatibilityDialog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(shape = RoundedCornerShape(10.dp), color = bg) {
                     Text(
-                        text = "Справочная проверка — решение принимает фармацевт или врач.",
+                        text = stringResource(R.string.pos_compat_disclaimer),
                         style = MaterialTheme.typography.labelMedium,
                         color = fg,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

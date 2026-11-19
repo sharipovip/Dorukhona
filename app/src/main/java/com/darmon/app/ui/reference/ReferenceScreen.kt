@@ -1,5 +1,6 @@
 package com.darmon.app.ui.reference
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +69,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.AppLocale
 import com.darmon.app.core.favorites.FavoritesStore
+import com.darmon.app.core.localizedDescription
+import com.darmon.app.core.localizedForm
+import com.darmon.app.core.localizedIngredient
+import com.darmon.app.core.primaryName
+import com.darmon.app.core.secondaryName
 import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.ui.pos.BarcodeScannerDialog
@@ -75,6 +83,7 @@ import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenVibrant
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,7 +102,11 @@ import javax.inject.Inject
 class ReferenceViewModel @Inject constructor(
     private val catalogDao: CatalogDao,
     private val favoritesStore: FavoritesStore,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private fun text(id: Int, vararg args: Any): String =
+        AppLocale.contextFor(appContext, AppLocale.current(appContext)).getString(id, *args)
 
     val query: StateFlow<String> get() = _query.asStateFlow()
     private val _query = MutableStateFlow("")
@@ -155,7 +168,7 @@ class ReferenceViewModel @Inject constructor(
             _message.value = null
         } else {
             if (current.size >= 5) {
-                _message.value = "Максимум 5 препаратов"
+                _message.value = text(R.string.reference_max_5)
                 return
             }
             current.add(medicine.id)
@@ -195,7 +208,7 @@ class ReferenceViewModel @Inject constructor(
                 _message.value = null
                 openDetail(found)
             } else {
-                _message.value = "Штрихкод не найден: $code"
+                _message.value = text(R.string.reference_barcode_not_found, code)
             }
         }
     }
@@ -234,6 +247,7 @@ fun ReferenceScreen(
     val detail by viewModel.detail.collectAsStateWithLifecycle()
     val detailAnalogs by viewModel.detailAnalogs.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showScanner by remember { mutableStateOf(false) }
@@ -249,15 +263,15 @@ fun ReferenceScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = androidx.compose.ui.res.stringResource(R.string.action_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = onOpenDictionary) {
-                        Icon(Icons.Filled.MenuBook, contentDescription = "Словарь МНН")
+                        Icon(Icons.Filled.MenuBook, contentDescription = androidx.compose.ui.res.stringResource(R.string.reference_dictionary))
                     }
                     IconButton(onClick = { showScanner = true }) {
-                        Icon(Icons.Filled.QrCodeScanner, contentDescription = "Сканировать штрихкод")
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = androidx.compose.ui.res.stringResource(R.string.reference_scan_barcode))
                     }
                 },
             )
@@ -317,6 +331,7 @@ fun ReferenceScreen(
             when (selectedTab) {
                 0 -> CatalogList(
                     items = items,
+                    lang = lang,
                     loading = loading,
                     favorites = favorites,
                     compareIds = compareIds,
@@ -326,6 +341,7 @@ fun ReferenceScreen(
                 )
                 1 -> CatalogList(
                     items = favoriteItems,
+                    lang = lang,
                     loading = false,
                     favorites = favorites,
                     compareIds = compareIds,
@@ -334,7 +350,7 @@ fun ReferenceScreen(
                     onToggleCompare = viewModel::toggleCompare,
                     emptyText = androidx.compose.ui.res.stringResource(R.string.reference_favorites_empty),
                 )
-                2 -> ComparePane(items = compareItems)
+                2 -> ComparePane(items = compareItems, lang = lang)
             }
         }
     }
@@ -354,6 +370,7 @@ fun ReferenceScreen(
         MedicineDetailDialog(
             medicine = currentDetail,
             analogs = detailAnalogs,
+            lang = lang,
             isFavorite = favorites.contains(currentDetail.id),
             inCompare = compareIds.contains(currentDetail.id),
             onToggleFavorite = { viewModel.toggleFavorite(currentDetail) },
@@ -367,6 +384,7 @@ fun ReferenceScreen(
 @Composable
 private fun CatalogList(
     items: List<MedicineEntity>,
+    lang: String,
     loading: Boolean,
     favorites: Set<String>,
     compareIds: List<String>,
@@ -399,6 +417,7 @@ private fun CatalogList(
         items(items, key = { it.id }) { medicine ->
             MedicineRow(
                 medicine = medicine,
+                lang = lang,
                 isFavorite = favorites.contains(medicine.id),
                 inCompare = compareIds.contains(medicine.id),
                 onClick = { onOpen(medicine) },
@@ -412,6 +431,7 @@ private fun CatalogList(
 @Composable
 private fun MedicineRow(
     medicine: MedicineEntity,
+    lang: String,
     isFavorite: Boolean,
     inCompare: Boolean,
     onClick: () -> Unit,
@@ -437,7 +457,7 @@ private fun MedicineRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = medicine.nameTg.take(1).uppercase(),
+                    text = medicine.primaryName(lang).take(1).uppercase(),
                     color = BrandGreenDark,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 20.sp,
@@ -449,24 +469,24 @@ private fun MedicineRow(
                     .padding(horizontal = 10.dp),
             ) {
                 Text(
-                    text = medicine.nameTg + (medicine.dosage?.let { " · $it" } ?: ""),
+                    text = medicine.primaryName(lang) + (medicine.dosage?.let { " · $it" } ?: ""),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                medicine.nameRu?.takeIf { it.isNotBlank() }?.let {
+                medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
                     Text(text = it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val sub = listOfNotNull(
-                    medicine.activeIngredientRu ?: medicine.activeIngredientTg,
-                    medicine.dosageFormRu ?: medicine.dosageFormTg,
+                    medicine.localizedIngredient(lang),
+                    medicine.localizedForm(lang),
                 ).joinToString(" · ")
                 if (sub.isNotBlank()) {
                     Text(text = sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (medicine.isPrescription) {
                     Text(
-                        text = "Рецептурный",
+                        text = stringResource(R.string.reference_rx),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold,
@@ -495,6 +515,7 @@ private fun MedicineRow(
 private fun MedicineDetailDialog(
     medicine: MedicineEntity,
     analogs: List<MedicineEntity>,
+    lang: String,
     isFavorite: Boolean,
     inCompare: Boolean,
     onToggleFavorite: () -> Unit,
@@ -517,8 +538,8 @@ private fun MedicineDetailDialog(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(medicine.nameTg, fontWeight = FontWeight.Bold, maxLines = 2)
-                    medicine.nameRu?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(medicine.primaryName(lang), fontWeight = FontWeight.Bold, maxLines = 2)
+                    medicine.secondaryName(lang)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
@@ -531,21 +552,20 @@ private fun MedicineDetailDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                DetailLine("Действующее вещество", medicine.activeIngredientRu ?: medicine.activeIngredientTg)
-                DetailLine("Форма и дозировка", listOfNotNull(medicine.dosageFormRu ?: medicine.dosageFormTg, medicine.dosage).joinToString(" · "))
-                DetailLine("Производитель", listOfNotNull(medicine.manufacturer, medicine.country).joinToString(" · "))
-                DetailLine("Штрихкод", medicine.barcode)
-                DetailLine("Регистрационный №", medicine.registryNumber)
+                DetailLine(stringResource(R.string.reference_detail_ingredient), medicine.localizedIngredient(lang))
+                DetailLine(
+                    stringResource(R.string.reference_detail_form_dosage),
+                    listOfNotNull(medicine.localizedForm(lang), medicine.dosage).joinToString(" · "),
+                )
+                DetailLine(stringResource(R.string.reference_detail_manufacturer), listOfNotNull(medicine.manufacturer, medicine.country).joinToString(" · "))
+                DetailLine(stringResource(R.string.reference_detail_barcode), medicine.barcode)
+                DetailLine(stringResource(R.string.reference_detail_registry), medicine.registryNumber)
                 if (medicine.isPrescription) {
-                    Text("Рецептурный препарат — отпуск по рецепту", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(stringResource(R.string.reference_rx_notice), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
                 }
-                medicine.descriptionRu?.takeIf { it.isNotBlank() }?.let {
+                medicine.localizedDescription(lang)?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(6.dp))
-                }
-                medicine.descriptionTg?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                 }
                 if (analogs.isNotEmpty()) {
@@ -558,7 +578,7 @@ private fun MedicineDetailDialog(
                         analogs.forEach { analog ->
                             AssistChip(
                                 onClick = { onOpenAnalog(analog) },
-                                label = { Text(analog.nameTg + (analog.dosage?.let { " · $it" } ?: "")) },
+                                label = { Text(analog.primaryName(lang) + (analog.dosage?.let { " · $it" } ?: "")) },
                                 modifier = Modifier.padding(end = 6.dp),
                                 colors = AssistChipDefaults.assistChipColors(labelColor = BrandGreenDark),
                             )
@@ -571,11 +591,11 @@ private fun MedicineDetailDialog(
             Button(onClick = onToggleCompare) {
                 Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (inCompare) "Убрать из сравнения" else "Сравнить")
+                Text(if (inCompare) stringResource(R.string.reference_remove_compare) else stringResource(R.string.reference_compare_button))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Закрыть") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
     )
 }
@@ -595,7 +615,7 @@ private fun DetailLine(label: String, value: String?) {
 }
 
 @Composable
-private fun ComparePane(items: List<MedicineEntity>) {
+private fun ComparePane(items: List<MedicineEntity>, lang: String) {
     if (items.size < 2) {
         Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -618,23 +638,23 @@ private fun ComparePane(items: List<MedicineEntity>) {
             .padding(12.dp),
     ) {
         if (sameIngredient) {
-            VerdictBanner("Одинаковое действующее вещество — это прямые аналоги (можно заменять друг друга).", ok = true)
+            VerdictBanner(stringResource(R.string.reference_equiv_same), ok = true)
             Spacer(Modifier.height(8.dp))
         } else if (sameGroup) {
-            VerdictBanner("Одна фармакологическая группа — возможны аналоги. Сверьте дозировку.", ok = true)
+            VerdictBanner(stringResource(R.string.reference_equiv_group), ok = true)
             Spacer(Modifier.height(8.dp))
         } else {
-            VerdictBanner("Разные группы препаратов — это НЕ взаимозаменяемые лекарства.", ok = false)
+            VerdictBanner(stringResource(R.string.reference_equiv_different), ok = false)
             Spacer(Modifier.height(8.dp))
         }
 
-        CompareRow(label = "Препарат", cells = items.map { it.nameTg + (it.dosage?.let { d -> " ($d)" } ?: "") }, bold = true)
-        CompareRow(label = "МНН", cells = items.map { it.activeIngredientRu ?: it.activeIngredientTg ?: "—" })
-        CompareRow(label = "Форма", cells = items.map { it.dosageFormRu ?: it.dosageFormTg ?: "—" })
-        CompareRow(label = "Дозировка", cells = items.map { it.dosage ?: "—" })
-        CompareRow(label = "Производитель", cells = items.map { listOfNotNull(it.manufacturer, it.country).joinToString(" · ").ifBlank { "—" } })
-        CompareRow(label = "Рецептурный", cells = items.map { if (it.isPrescription) "Да" else "Нет" })
-        CompareRow(label = "Штрихкод", cells = items.map { it.barcode ?: "—" })
+        CompareRow(label = stringResource(R.string.reference_row_medicine), cells = items.map { it.primaryName(lang) + (it.dosage?.let { d -> " ($d)" } ?: "") }, bold = true)
+        CompareRow(label = stringResource(R.string.reference_row_mnn), cells = items.map { it.localizedIngredient(lang) ?: "—" })
+        CompareRow(label = stringResource(R.string.reference_row_form), cells = items.map { it.localizedForm(lang) ?: "—" })
+        CompareRow(label = stringResource(R.string.reference_row_dosage), cells = items.map { it.dosage ?: "—" })
+        CompareRow(label = stringResource(R.string.reference_row_manufacturer), cells = items.map { listOfNotNull(it.manufacturer, it.country).joinToString(" · ").ifBlank { "—" } })
+        CompareRow(label = stringResource(R.string.reference_row_rx), cells = items.map { if (it.isPrescription) stringResource(R.string.reference_yes) else stringResource(R.string.reference_no) })
+        CompareRow(label = stringResource(R.string.reference_row_barcode), cells = items.map { it.barcode ?: "—" })
         Spacer(Modifier.height(12.dp))
     }
 }

@@ -12,7 +12,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import com.darmon.app.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -37,13 +39,13 @@ fun StartupErrorScreen(message: String) {
                 .padding(20.dp),
         ) {
             Text(
-                text = "Дорухона не смогла открыться",
+                text = stringResource(R.string.startup_error_title),
                 fontSize = 20.sp,
                 color = androidx.compose.ui.graphics.Color(0xFF0F5138),
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Скопируйте этот текст и отправьте администратору приложения — по нему быстро видна причина.",
+                text = stringResource(R.string.startup_error_body),
                 fontSize = 14.sp,
                 color = androidx.compose.ui.graphics.Color.DarkGray,
             )

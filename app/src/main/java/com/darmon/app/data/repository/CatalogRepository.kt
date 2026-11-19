@@ -43,6 +43,59 @@ class CatalogRepository @Inject constructor(
         return decorate(found, pharmacyId)
     }
 
+    /**
+     * Локальная подсказка для запроса с опечаткой. Используется только тогда,
+     * когда обычный поиск ничего не нашёл, поэтому каталог сканируется редко.
+     */
+    suspend fun closestMatch(query: String, pharmacyId: String): PosItem? {
+        val q = normalize(query).filter { it.isLetterOrDigit() }
+        if (q.length < 3) return null
+        val threshold = (q.length / 3).coerceAtLeast(1).coerceAtMost(4)
+
+        val best = catalogDao.fuzzyCandidates(limit = 5000)
+            .asSequence()
+            .mapNotNull { medicine ->
+                val variants = sequenceOf(
+                    medicine.nameTg,
+                    medicine.nameRu.orEmpty(),
+                    medicine.activeIngredientTg.orEmpty(),
+                    medicine.activeIngredientRu.orEmpty(),
+                    medicine.searchName,
+                ).flatMap { text ->
+                    normalize(text).split(Regex("[^\\p{L}\\p{N}]+")).asSequence()
+                }.filter { it.length >= 3 }.distinct()
+                val distance = variants.map { levenshteinWithin(q, it, threshold) }
+                    .filter { it <= threshold }
+                    .minOrNull() ?: return@mapNotNull null
+                Triple(medicine, distance, variants.minOfOrNull { kotlin.math.abs(it.length - q.length) } ?: Int.MAX_VALUE)
+            }
+            .minWithOrNull(compareBy<Triple<com.darmon.app.data.local.entity.MedicineEntity, Int, Int>>({ it.second }, { it.third }))
+            ?.first ?: return null
+
+        return decorate(listOf(best), pharmacyId).firstOrNull()
+    }
+
+    private fun levenshteinWithin(a: String, b: String, limit: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > limit) return limit + 1
+        var previous = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            val current = IntArray(b.length + 1)
+            current[0] = i + 1
+            var rowMin = current[0]
+            for (j in b.indices) {
+                current[j + 1] = minOf(
+                    previous[j + 1] + 1,
+                    current[j] + 1,
+                    previous[j] + if (a[i] == b[j]) 0 else 1,
+                )
+                rowMin = minOf(rowMin, current[j + 1])
+            }
+            if (rowMin > limit) return limit + 1
+            previous = current
+        }
+        return previous[b.length]
+    }
+
     suspend fun findByBarcode(barcode: String, pharmacyId: String): PosItem? {
         val medicine = catalogDao.byBarcode(barcode.trim()) ?: return null
         return decorate(listOf(medicine), pharmacyId).firstOrNull()
