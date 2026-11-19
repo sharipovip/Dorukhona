@@ -516,4 +516,29 @@
     <string name="director_staff_delete_cancel">Бекор кардан</string>
     <string name="director_staff_deleted">✅ Корманд нест карда шуд</string>
     <string name="common_loading">Боргирӣ…</string>
+
+    <!-- ================= Пардохти QR / Оплата по QR ================= -->
+    <string name="qr_pay_title">Пардохти QR</string>
+    <string name="qr_pay_amount">Маблағи пардохт</string>
+    <string name="qr_pay_scan_hint">Мизоҷ ин QR-ро бо барномаи бонкии худ месконад ва маблағро худаш ворид мекунад.</string>
+    <string name="qr_pay_phone_label">Рақами телефони мизоҷ</string>
+    <string name="qr_pay_phone_invalid">Рақам нодуруст аст — танҳо рақамҳо (7–15).</string>
+    <string name="qr_pay_confirm">Пардохт гирифта шуд</string>
+    <string name="qr_pay_not_configured">QR-код танзим нашудааст. QR-и бонкро дар танзимот ворид кунед.</string>
+    <string name="qr_pay_setup">Танзими QR</string>
+    <string name="qr_pay_receipt_ref">Пардохти QR: %1$s</string>
+    <string name="qr_pay_manual_hint">Тасдиқи худкор аз бонк ҳоло нест — пас аз дидани паёми бонк тугмаро пахш кунед.</string>
+    <string name="qr_setup_title">Танзими QR-пардохт</string>
+    <string name="qr_setup_bank">Бонк</string>
+    <string name="qr_bank_dc">Душанбе Сити</string>
+    <string name="qr_bank_amonat">Амонатбонк</string>
+    <string name="qr_bank_other">Дигар</string>
+    <string name="qr_setup_merchant">Номи дорухона (дар экран нишон дода мешавад)</string>
+    <string name="qr_setup_payload">Матн ё пайванди QR аз бонк</string>
+    <string name="qr_setup_payload_hint">Мисол: https://pay... ё рамзи мерчант</string>
+    <string name="qr_setup_payload_required">Ин майдонро холӣ гузоштан мумкин нест.</string>
+    <string name="qr_setup_ask_phone">Аз мизоҷ рақами телефон пурсида шавад</string>
+    <string name="qr_setup_note">Матни QR танҳо дар ин дастгоҳ нигоҳ дошта мешавад ва ба сервер намеравад.</string>
+    <string name="qr_setup_save">Нигоҳ доштан</string>
+    <string name="qr_setup_saved">Танзимоти QR нигоҳ дошта шуд</string>
 </resources>

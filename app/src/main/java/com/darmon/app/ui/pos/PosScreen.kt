@@ -120,6 +120,10 @@ fun PosScreen(
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
     var showBuyerDialog by remember { mutableStateOf(false) }
     var scannerOpen by remember { mutableStateOf(false) }
+    // QR-пардохт: экрани QR ва танзимоти он
+    var qrDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var qrSetupOpen by rememberSaveable { mutableStateOf(false) }
+    val qrConfig by viewModel.qrConfig.collectAsStateWithLifecycle()
 
     if (scannerOpen) {
         BarcodeScannerDialog(
@@ -144,6 +148,36 @@ fun PosScreen(
                 context.startActivity(Intent.createChooser(sendIntent, null))
             },
             onDismiss = viewModel::dismissReceipt,
+        )
+    }
+
+    if (qrDialogOpen) {
+        QrPaymentDialog(
+            config = qrConfig,
+            amountText = "${Money.format(state.totalMinor)} ${stringResource(R.string.unit_tjs)}",
+            onConfirm = { phone ->
+                qrDialogOpen = false
+                if (qrConfig.isReady) {
+                    viewModel.setQrReference(qrConfig.reference(phone))
+                    viewModel.checkout("qr")
+                }
+            },
+            onDismiss = { qrDialogOpen = false },
+            onOpenSettings = {
+                qrDialogOpen = false
+                qrSetupOpen = true
+            },
+        )
+    }
+
+    if (qrSetupOpen) {
+        QrSetupDialog(
+            config = qrConfig,
+            onSave = { config ->
+                viewModel.saveQrConfig(config)
+                qrSetupOpen = false
+            },
+            onDismiss = { qrSetupOpen = false },
         )
     }
 
@@ -235,6 +269,7 @@ fun PosScreen(
                 onRemove = viewModel::removeFromCart,
                 onClear = viewModel::clearCart,
                 onPay = viewModel::checkout,
+                onQrPay = { qrDialogOpen = true },
                 onEditBuyer = { showBuyerDialog = true },
                 onClearBuyer = viewModel::clearCustomer,
                 onCheckCompat = viewModel::checkCompatibility,
@@ -783,6 +818,7 @@ private fun CartPanel(
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
     onPay: (String) -> Unit,
+    onQrPay: () -> Unit,
     onEditBuyer: () -> Unit,
     onClearBuyer: () -> Unit,
     onCheckCompat: () -> Unit,
@@ -1020,7 +1056,7 @@ private fun CartPanel(
                                 contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
                             ) { Text(stringResource(R.string.pos_pay_card), style = MaterialTheme.typography.labelMedium) }
                             OutlinedButton(
-                                onClick = { onPay("qr") },
+                                onClick = { onQrPay() },
                                 enabled = !state.isPaying,
                                 modifier = Modifier.weight(0.8f),
                                 contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
@@ -1044,6 +1080,7 @@ private fun ReceiptSummaryDialog(
     val receiptNumber = stringResource(R.string.pos_receipt_number, receipt.receiptNo)
     val buyerLabel = receipt.customerName?.let { stringResource(R.string.pos_receipt_buyer, it) }
     val rxLabel = stringResource(R.string.pos_receipt_prescription)
+    val qrRefLabel = receipt.paymentRef?.let { stringResource(R.string.qr_pay_receipt_ref, it) }
     val discountLabel = stringResource(R.string.pos_receipt_discount, Money.format(receipt.discountMinor))
     val receiptPaymentLabel = when (receipt.paymentMethod.lowercase()) {
         "cash" -> stringResource(R.string.pos_payment_cash_label)
@@ -1057,12 +1094,13 @@ private fun ReceiptSummaryDialog(
         receiptPaymentLabel,
         stringResource(R.string.unit_tjs),
     )
-    val receiptText = remember(receipt, lang, receiptHeading, receiptNumber, buyerLabel, rxLabel, discountLabel, totalLabel) {
+    val receiptText = remember(receipt, lang, receiptHeading, receiptNumber, buyerLabel, rxLabel, qrRefLabel, discountLabel, totalLabel) {
         buildString {
             appendLine(receiptHeading)
             appendLine(receiptNumber)
             buyerLabel?.let { appendLine(it) }
             if (receipt.hasPrescription) appendLine(rxLabel)
+            qrRefLabel?.let { appendLine(it) }
             appendLine("--------------------------")
             receipt.lines.forEach { line ->
                 val name = if (lang == AppLocale.RUSSIAN && !line.nameRu.isNullOrBlank()) line.nameRu else line.nameTg
@@ -1103,6 +1141,24 @@ private fun ReceiptSummaryDialog(
                     ) {
                         Text(stringResource(R.string.pos_customer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                qrRefLabel?.let { label ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(R.string.pos_payment_qr_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            receipt.paymentRef.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                        )
                     }
                 }
                 if (receipt.hasPrescription) {

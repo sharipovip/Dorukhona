@@ -81,15 +81,60 @@ jobs:
           )
           Write-Host "config.properties записан (длина адреса: $($url.Length), ключа: $($key.Length))"
 
-      - name: WiX 3.14 (jpackage делает на нём .exe и .msi)
+      # jpackage собирает .exe и .msi только через WiX 3.x.
+      # ВАЖНО (почему падало): на образе windows-latest WiX уже установлен и он
+      # НОВЕЕ запрошенного 3.14.1 — Chocolatey считает это ошибкой и возвращает
+      # код 1, из-за чего падал весь job. Правильный порядок: сначала проверить,
+      # есть ли candle.exe; ставить только если его нет; PATH протянуть в
+      # следующие шаги через GITHUB_PATH.
+      - name: WiX 3.x (jpackage делает на нём .exe и .msi)
         shell: pwsh
         run: |
-          choco install wixtoolset --version=3.14.1 -y --no-progress
-          Write-Host "WiX установлен"
+          function Get-WixBin {
+            $cmd = Get-Command candle.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return (Split-Path $cmd.Source) }
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin",
+              "${env:ProgramFiles(x86)}\WiX Toolset v3.11\bin",
+              "$env:ProgramFiles\WiX Toolset v3.14\bin"
+            )
+            foreach ($dir in $candidates) {
+              if (Test-Path (Join-Path $dir "candle.exe")) { return $dir }
+            }
+            return $null
+          }
+
+          $wixBin = Get-WixBin
+
+          if ($wixBin) {
+            Write-Host "WiX уже есть на образе раннера: $wixBin — установка не нужна"
+          } else {
+            Write-Host "WiX не найден, ставим через Chocolatey"
+            choco install wixtoolset -y --no-progress
+            $wixBin = Get-WixBin
+          }
+
+          if (-not $wixBin) {
+            Write-Host "Chocolatey не помог — ставим официальный установщик WiX 3.14"
+            $installer = Join-Path $env:RUNNER_TEMP "wix314.exe"
+            Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe" -OutFile $installer -UseBasicParsing
+            Start-Process -Wait -FilePath $installer -ArgumentList "/install", "/quiet", "/norestart"
+            $wixBin = Get-WixBin
+          }
+
+          if (-not $wixBin) {
+            throw "WiX 3.x не найден — jpackage не сможет собрать .exe и .msi"
+          }
+
+          Write-Host "Используем WiX: $wixBin"
+          Add-Content -Path $env:GITHUB_PATH -Value $wixBin
+          Add-Content -Path $env:GITHUB_ENV -Value "WIX_BIN=$wixBin"
 
       - name: Сборка установщика EXE и MSI
         shell: pwsh
         run: |
+          Write-Host "candle.exe: $((Get-Command candle.exe -ErrorAction SilentlyContinue).Source)"
+          Write-Host "light.exe:  $((Get-Command light.exe -ErrorAction SilentlyContinue).Source)"
           gradle -p desktop packageExe packageMsi `
             -PappVersion="${{ inputs.version }}" `
             --no-daemon --stacktrace

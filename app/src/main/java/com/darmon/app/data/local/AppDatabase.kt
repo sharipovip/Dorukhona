@@ -40,7 +40,7 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -80,6 +80,20 @@ abstract class AppDatabase : RoomDatabase() {
          * галерея, выгрузка в Storage) — таблица удаляется. Схема остальных
          * таблиц не меняется, данные не затрагиваются.
          */
+        /**
+         * Миграция 6 → 7: ссылка на безналичную оплату (QR).
+         *
+         * В `sales` добавляется необязательная колонка `payment_ref`:
+         * «QR · Душанбе Сити · 992XXXXXXXXX». Старые чеки остаются как есть
+         * (NULL), поэтому данные не теряются, а откат не нужен.
+         * Колонка локальная — на сервер не уходит.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `payment_ref` TEXT")
+            }
+        }
+
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP TABLE IF EXISTS `medicine_photos`")

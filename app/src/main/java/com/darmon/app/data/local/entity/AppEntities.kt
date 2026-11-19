@@ -90,6 +90,14 @@ data class SaleEntity(
     @ColumnInfo(name = "customer_name") val customerName: String? = null,
     /** В чеке была хотя бы одна рецептурная позиция → отпуск фиксируется по закону. */
     @ColumnInfo(name = "has_prescription") val hasPrescription: Boolean = false,
+    /**
+     * Ссылка на безналичную оплату: «QR · Душанбе Сити · 992XXXXXXXXX».
+     *
+     * Хранится ТОЛЬКО на устройстве и на сервер не отправляется (SyncEngine
+     * собирает payload явным списком полей). Это сделано намеренно: телефон
+     * клиента — персональные данные, и в базу сервера он не попадает.
+     */
+    @ColumnInfo(name = "payment_ref") val paymentRef: String? = null,
 )
 
 @Entity(

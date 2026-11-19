@@ -516,4 +516,29 @@
     <string name="director_staff_delete_cancel">Отмена</string>
     <string name="director_staff_deleted">✅ Сотрудник удалён</string>
     <string name="common_loading">Загрузка…</string>
+
+    <!-- ================= Пардохти QR / Оплата по QR ================= -->
+    <string name="qr_pay_title">Оплата по QR</string>
+    <string name="qr_pay_amount">Сумма к оплате</string>
+    <string name="qr_pay_scan_hint">Клиент сканирует этот QR в приложении своего банка и сам вводит сумму.</string>
+    <string name="qr_pay_phone_label">Телефон клиента</string>
+    <string name="qr_pay_phone_invalid">Некорректный номер — только цифры (7–15).</string>
+    <string name="qr_pay_confirm">Оплата получена</string>
+    <string name="qr_pay_not_configured">QR-код не настроен. Введите QR банка в настройках.</string>
+    <string name="qr_pay_setup">Настроить QR</string>
+    <string name="qr_pay_receipt_ref">Оплата QR: %1$s</string>
+    <string name="qr_pay_manual_hint">Автоподтверждения от банка пока нет — нажмите кнопку после сообщения банка.</string>
+    <string name="qr_setup_title">Настройка оплаты QR</string>
+    <string name="qr_setup_bank">Банк</string>
+    <string name="qr_bank_dc">Душанбе Сити</string>
+    <string name="qr_bank_amonat">Амонатбонк</string>
+    <string name="qr_bank_other">Другой</string>
+    <string name="qr_setup_merchant">Название аптеки (показывается на экране)</string>
+    <string name="qr_setup_payload">Текст или ссылка QR от банка</string>
+    <string name="qr_setup_payload_hint">Пример: https://pay... или код мерчанта</string>
+    <string name="qr_setup_payload_required">Поле не может быть пустым.</string>
+    <string name="qr_setup_ask_phone">Спрашивать телефон клиента</string>
+    <string name="qr_setup_note">Текст QR хранится только на этом устройстве и не уходит на сервер.</string>
+    <string name="qr_setup_save">Сохранить</string>
+    <string name="qr_setup_saved">Настройки QR сохранены</string>
 </resources>

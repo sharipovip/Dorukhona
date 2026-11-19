@@ -7,6 +7,8 @@ import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.customers.CustomerJournal
+import com.darmon.app.core.payments.QrPaymentConfig
+import com.darmon.app.core.payments.QrPaymentSettings
 import com.darmon.app.core.favorites.FavoritesStore
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.entity.MedicineEntity
@@ -73,6 +75,8 @@ data class CompletedReceiptUi(
     val totalMinor: Long,
     val customerName: String? = null,
     val hasPrescription: Boolean = false,
+    /** «QR · Душанбе Сити · 992XXXXXXXXX» для безналичной оплаты. */
+    val paymentRef: String? = null,
 )
 
 data class PosUiState(
@@ -124,10 +128,31 @@ class PosViewModel @Inject constructor(
     private val staffDao: StaffDao,
     private val favoritesStore: FavoritesStore,
     private val customerJournal: CustomerJournal,
+    private val qrPaymentSettings: QrPaymentSettings,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PosUiState())
     val state: StateFlow<PosUiState> = _state.asStateFlow()
+
+    /**
+     * Танзимоти QR-пардохт: банк, номи дорухона ва матни QR, ки бонк додааст.
+     * Дар дастгоҳ нигоҳ дошта мешавад (ниг. QrPaymentSettings).
+     */
+    private val _qrConfig = MutableStateFlow(qrPaymentSettings.load())
+    val qrConfig: StateFlow<QrPaymentConfig> = _qrConfig.asStateFlow()
+
+    /** Маълумоти QR барои чеки ҷорӣ: «QR · Душанбе Сити · 992XXXXXXXXX». */
+    private var qrReference: String? = null
+
+    fun saveQrConfig(config: QrPaymentConfig) {
+        qrPaymentSettings.save(config)
+        _qrConfig.value = qrPaymentSettings.load()
+        showMessage(localizedContext().getString(R.string.qr_setup_saved), isError = false)
+    }
+
+    fun setQrReference(reference: String?) {
+        qrReference = reference
+    }
 
     private val queryFlow = MutableStateFlow("")
 
@@ -458,6 +483,7 @@ class PosViewModel @Inject constructor(
         val buyer = _state.value.customerName?.trim()?.ifBlank { null }
             ?: anonymousBuyerName()
         val buyerIsAnonymous = _state.value.customerName.isNullOrBlank()
+        val refForReceipt = if (paymentMethod.equals("qr", ignoreCase = true)) qrReference else null
         val hasRx = cart.lines.any { line ->
             knownItems[line.medicineId]?.medicine?.isPrescription == true
         }
@@ -475,10 +501,13 @@ class PosViewModel @Inject constructor(
                     extraDiscountMinor = discountMinor,
                     customerName = buyer,
                     hasPrescription = hasRx,
+                    // QR: в чеке сохраняем банк и телефон клиента (только локально)
+                    paymentRef = if (paymentMethod.equals("qr", ignoreCase = true)) qrReference else null,
                 )
             }
             result
                 .onSuccess { checkout ->
+                    qrReference = null
                     cart = cart.clear()
                     if (buyerIsAnonymous) {
                         customerJournal.saleClosedAnonymously()
@@ -501,6 +530,7 @@ class PosViewModel @Inject constructor(
                                 totalMinor = checkout.totalMinor,
                                 customerName = buyer,
                                 hasPrescription = hasRx,
+                                paymentRef = refForReceipt,
                             ),
                             message = localizedContext().getString(
                                 R.string.pos_paid_ok,
@@ -513,6 +543,7 @@ class PosViewModel @Inject constructor(
                     refreshList(_state.value.query)
                 }
                 .onFailure { error ->
+                    qrReference = null
                     Timber.w(error, "Оплата не прошла")
                     _state.update {
                         it.copy(

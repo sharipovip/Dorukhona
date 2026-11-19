@@ -117,6 +117,8 @@ class SalesRepository @Inject constructor(
         deviceId: String? = null,
         customerName: String? = null,
         hasPrescription: Boolean = false,
+        /** Ссылка на безналичную оплату: банк и телефон клиента (только локально). */
+        paymentRef: String? = null,
         now: Long = System.currentTimeMillis(),
     ): CheckoutResult {
         require(lines.isNotEmpty()) { AppStrings.get(R.string.pos_error_cart_empty) }
@@ -164,6 +166,7 @@ class SalesRepository @Inject constructor(
             syncStatus = SyncStatus.PENDING,
             customerName = customerName,
             hasPrescription = hasPrescription,
+            paymentRef = paymentRef,
         )
 
         val items = lines.map { line ->
