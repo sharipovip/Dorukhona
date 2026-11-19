@@ -143,10 +143,10 @@
     <string name="director_stock_value">Арзиши анбор</string>
 
     <!-- Ҳамоҳангсозӣ -->
-    <string name="sync_pending">Дар навбат: %1$d амалиёт</string>
-    <string name="sync_in_progress">Ҳамоҳангсозӣ…</string>
-    <string name="sync_ok">Ҳамаи маълумот ҳифз ва ҳамоҳанг шудааст</string>
-    <string name="sync_offline">Реҷаи офлайн (SQLite) — ҳама чиз ҳифз мешавад</string>
+    <string name="sync_pending">Дар навбат: %1$d</string>
+    <string name="sync_in_progress">Фиристодан…</string>
+    <string name="sync_ok">Навбат холӣ · охирин бор тасдиқ шуд</string>
+    <string name="sync_offline">Шабака нест · маълумот дар дастгоҳ мемонад</string>
     <string name="sync_now">Ҳозир ҳамоҳанг кардан</string>
 
     <!-- Умумӣ -->
@@ -297,7 +297,7 @@
     <string name="permission_notifications_title">Огоҳиномаҳо</string>
     <string name="permission_notifications_reason">Огоҳӣ аз камшавӣ, набудани мол ва наздик шудани муҳлати истифода</string>
     <string name="permissions_title">Дорухона ба иҷозатҳо ниёз дорад</string>
-    <string name="permissions_body">Иҷозатҳо барои скан кардани рамзи штрихӣ, огоҳӣ аз камбудӣ ва аксҳои баста лозиманд. Бе онҳо барнома кор мекунад, аммо ин имкониятҳо дастрас нестанд.</string>
+    <string name="permissions_body">Иҷозатҳо барои скан кардани рамзи штрихӣ ва гирифтани огоҳӣ дар бораи камбудӣ ё наздик шудани муҳлат лозиманд. Бе онҳо барнома кор мекунад, аммо ин имкониятҳо дастрас намешаванд.</string>
     <string name="permissions_count">Иҷозат дода шуд: %1$d аз %2$d. Онҳоро баъдтар дар Танзимоти телефон → Барномаҳо → Дорухона тағйир додан мумкин аст.</string>
     <string name="permissions_continue">Идома додан</string>
     <string name="permissions_continue_without">Бе онҳо идома додан</string>
@@ -341,11 +341,11 @@
     <string name="auth_not_enough_permission">Иҷозат барои ин амал нест</string>
     <string name="auth_staff_username_invalid">Логин: 3–32 аломат — ҳарфҳои лотинӣ, рақам, нуқта ё дефис</string>
     <string name="compat_too_few">Дар сабад камтар аз ду дору ҳаст</string>
-    <string name="compat_same_ingredient">Моддаи фаъоли «%1$s» дар доруҳои зерин такрор мешавад: %2$s. Миқдори умумӣ меафзояд; ягонеро интихоб кунед.</string>
-    <string name="compat_same_group">Доруҳои %1$s ба як гурӯҳи фармакологӣ тааллуқ доранд: таъсирҳо ҷамъ мешаванд. Вояро бо нақшаи табобат муқоиса кунед.</string>
+    <string name="compat_same_ingredient">Моддаи фаъол «%1$s» дар чанд дору нишон дода шудааст: %2$s. Эҳтимоли такрорӣ аз рӯи каталог аст; таъинот ва вояро санҷед.</string>
+    <string name="compat_same_group">Доруҳои %1$s дар як гурӯҳи каталогӣ сабт шудаанд. Ин танҳо ишора барои санҷиши иловагӣ аст, на тасдиқи ҳамтаъсирӣ.</string>
     <string name="compat_rx_count">Доруи дорухатӣ: %1$d адад. Пеш аз фурӯш дорухатро санҷед.</string>
     <string name="compat_ok_title">Мухолифати аён ёфт нашуд</string>
-    <string name="compat_ok_details">Санҷиш: моддаи фаъол (МНН), гурӯҳи фармакологӣ ва дорухатӣ будан.</string>
+    <string name="compat_ok_details">Санҷиши ибтидоӣ аз рӯи маълумоти каталог: МНН, гурӯҳи дору ва дорухатӣ будан. Ҳамаи ҳамтаъсириҳои доруро фаро намегирад.</string>
     <string name="compat_warn_title">Огоҳиро санҷед</string>
     <string name="compat_danger_title">Сабадро фавран санҷед</string>
 
@@ -423,4 +423,54 @@
     <string name="crash_log_device">Дастгоҳ: %1$s %2$s</string>
     <string name="crash_log_abi">Меъмории ABI: %1$s</string>
     <string name="crash_log_unknown">номаълум</string>
+    <string name="nav_settings">Танзимот</string>
+    <string name="action_clear">Тоза кардан</string>
+    <string name="inventory_sku_count">Номгӯй: %1$d</string>
+    <string name="settings_title">Танзимот</string>
+    <string name="settings_account_title">Ҳисоби корӣ</string>
+    <string name="settings_no_account">Ҳисоби корӣ нест</string>
+    <string name="settings_pharmacy">Дорухона</string>
+    <string name="settings_role">Нақш</string>
+    <string name="settings_language_title">Забони интерфейс</string>
+    <string name="settings_language_hint">Забони барномаро интихоб кунед</string>
+    <string name="settings_sync_title">Ҳолати ҳамоҳангсозӣ</string>
+    <string name="settings_sync_online">Интернет дастрас аст</string>
+    <string name="settings_sync_pending_count">Амалиёти интизор: %1$d</string>
+    <string name="settings_sync_last">Охирин ҳамоҳангсозии тасдиқшуда: %1$s</string>
+    <string name="settings_sync_never">Ҳанӯз ҳамоҳангсозӣ тасдиқ нашудааст</string>
+    <string name="settings_permissions_title">Иҷозатҳои барнома</string>
+    <string name="settings_permissions_hint">Иҷозатҳои камера ва огоҳиномаҳоро дар танзимоти Android идора кунед.</string>
+    <string name="settings_open_android">Танзимоти Android-ро кушодан</string>
+    <string name="settings_about_title">Дар бораи барнома</string>
+    <string name="settings_version">Версия: %1$s</string>
+    <string name="settings_creator">Офаранда: Парвиз Шарипов · SHARIPOV</string>
+    <string name="settings_sign_out">Баромадан аз ҳисоб</string>
+    <string name="settings_sign_out_confirm_title">Аз ҳисоб бароед?</string>
+    <string name="settings_sign_out_confirm_body">Барои идома додани кор, дубора ворид шудан лозим мешавад.</string>
+    <string name="settings_sign_out_confirm">Баромадан</string>
+    <string name="settings_sign_out_cancel">Дар ҳисоб мондан</string>
+    <string name="sync_error">Хатои ҳамоҳангсозӣ</string>
+    <string name="pos_cart_expand">Кушодани сабад</string>
+    <string name="pos_cart_collapse">Пӯшидани сабад</string>
+    <string name="sync_local_only">Танҳо дар дастгоҳ</string>
+    <string name="sync_waiting_first">Ҳанӯз тасдиқ нашудааст</string>
+    <string name="sync_queue_empty">Навбат холӣ</string>
+    <string name="sync_conflicts">Баррасӣ лозим: %1$d</string>
+    <string name="settings_sync_not_configured">Сервери ҳамоҳангсозӣ танзим нашудааст</string>
+    <string name="settings_sync_connection">Пайвасти интернет</string>
+    <string name="settings_sync_conflict_count">Амалиёти барои баррасӣ: %1$d</string>
+    <string name="settings_sync_error_hint">Ҳамоҳангсозии охирин тасдиқ нагардид</string>
+    <string name="settings_sync_request">Ҳозир ҳамоҳанг кардан</string>
+    <string name="settings_sync_hint">Ин амал ҳамоҳангсозиро дархост мекунад; анҷомёбӣ аз шабака ва ҷавоби сервер вобаста аст.</string>
+    <string name="pos_cart_title">Сабад</string>
+    <string name="pos_cart_summary">Сабад · %1$d мавқеъ</string>
+    <string name="pos_selected_count">Дар чек: %1$s</string>
+    <string name="pos_stock_indicator">Боқимонда: %1$s</string>
+    <string name="inventory_stock_current">Боқимонда: %1$s</string>
+    <string name="inventory_expiry_short">Муҳлат: %1$s</string>
+    <string name="settings_sync_configured">Параметрҳои сервер танзим шудаанд</string>
+    <string name="settings_sync_server">Сервер</string>
+    <string name="inventory_sku_label">Номгӯй</string>
+    <string name="receipts_search_hint">Ҷустуҷӯи рақами чек ё харидор</string>
+    <string name="receipts_no_matches">Чекҳои мувофиқ ёфт нашуданд</string>
 </resources>

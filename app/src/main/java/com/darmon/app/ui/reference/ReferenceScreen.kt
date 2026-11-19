@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,12 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -41,7 +39,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -69,6 +66,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.favorites.FavoritesStore
 import com.darmon.app.core.localizedDescription
@@ -270,9 +268,6 @@ fun ReferenceScreen(
                     IconButton(onClick = onOpenDictionary) {
                         Icon(Icons.Filled.MenuBook, contentDescription = androidx.compose.ui.res.stringResource(R.string.reference_dictionary))
                     }
-                    IconButton(onClick = { showScanner = true }) {
-                        Icon(Icons.Filled.QrCodeScanner, contentDescription = androidx.compose.ui.res.stringResource(R.string.reference_scan_barcode))
-                    }
                 },
             )
         },
@@ -292,22 +287,13 @@ fun ReferenceScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            OutlinedTextField(
+            CompactSearchField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
-                placeholder = { Text(androidx.compose.ui.res.stringResource(R.string.reference_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = null)
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                placeholder = androidx.compose.ui.res.stringResource(R.string.reference_search_hint),
+                onScan = { showScanner = true },
+                scanDescription = androidx.compose.ui.res.stringResource(R.string.reference_scan_barcode),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
 
             if (message != null) {
@@ -411,8 +397,8 @@ private fun CatalogList(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
     ) {
         items(items, key = { it.id }) { medicine ->
             MedicineRow(
@@ -438,6 +424,13 @@ private fun MedicineRow(
     onToggleFavorite: () -> Unit,
     onToggleCompare: () -> Unit,
 ) {
+    val primary = medicine.primaryName(lang) + (medicine.dosage?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+    val subtitle = listOfNotNull(
+        medicine.localizedIngredient(lang)?.let { stringResource(R.string.pos_mnn_prefix, it) }
+            ?: medicine.secondaryName(lang),
+        medicine.localizedForm(lang),
+    ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -446,65 +439,69 @@ private fun MedicineRow(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(BrandGreen.copy(alpha = 0.16f)),
+                    .background(BrandGreen.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = medicine.primaryName(lang).take(1).uppercase(),
                     color = BrandGreenDark,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
                 )
             }
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
-                    text = medicine.primaryName(lang) + (medicine.dosage?.let { " · $it" } ?: ""),
+                    text = primary,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
-                    Text(text = it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val sub = listOfNotNull(
-                    medicine.localizedIngredient(lang),
-                    medicine.localizedForm(lang),
-                ).joinToString(" · ")
-                if (sub.isNotBlank()) {
-                    Text(text = sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (medicine.isPrescription) {
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = stringResource(R.string.reference_rx),
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold,
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    contentDescription = null,
-                    tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
+            if (medicine.isPrescription) {
+                Text(
+                    text = stringResource(R.string.reference_rx),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                 )
             }
-            IconButton(onClick = onToggleCompare) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = stringResource(R.string.pos_favorites),
+                    tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(onClick = onToggleCompare, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.Filled.CompareArrows,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.reference_tab_compare),
                     tint = if (inCompare) BrandGreenVibrant else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

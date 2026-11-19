@@ -95,21 +95,26 @@ class SyncEngine @Inject constructor(
                     report = report.copy(networkError = true)
                 }
         } else {
-            // Прямая синхронизация с Supabase при отсутствии промежуточного Worker'а
+            // Прямая синхронизация с Supabase требует действующий токен. Без него
+            // пропущенные push/pull не должны выглядеть как подтверждённый успех.
             val token = settings.accessTokenValue()
-            runCatching { pushDirectToSupabase(token) }
-                .onSuccess { pushed -> report = report.copy(pushed = pushed) }
-                .onFailure {
-                    Timber.w(it, "Прямая отправка в Supabase отложена")
-                    report = report.copy(networkError = true, fatalError = it.message)
-                }
+            if (token.isNullOrBlank()) {
+                report = report.copy(fatalError = "Нет действующей сессии Supabase")
+            } else {
+                runCatching { pushDirectToSupabase(token) }
+                    .onSuccess { pushed -> report = report.copy(pushed = pushed) }
+                    .onFailure {
+                        Timber.w(it, "Прямая отправка в Supabase отложена")
+                        report = report.copy(networkError = true, fatalError = it.message)
+                    }
 
-            runCatching { pullDirectFromSupabase(token, pharmacyId) }
-                .onSuccess { count -> report = report.copy(pulledInventory = count) }
-                .onFailure {
-                    Timber.w(it, "Прямое получение остатков из Supabase отложено")
-                    report = report.copy(networkError = true)
-                }
+                runCatching { pullDirectFromSupabase(token, pharmacyId) }
+                    .onSuccess { count -> report = report.copy(pulledInventory = count) }
+                    .onFailure {
+                        Timber.w(it, "Прямое получение остатков из Supabase отложено")
+                        report = report.copy(networkError = true)
+                    }
+            }
         }
 
 
@@ -117,7 +122,9 @@ class SyncEngine @Inject constructor(
             settings.setLastSync(System.currentTimeMillis())
             settings.setLastError(null)
         } else {
-            settings.setLastError(report.fatalError)
+            // A failed pull can have no exception message in fatalError; keep a
+            // non-empty marker so the UI never reports an unconfirmed sync as OK.
+            settings.setLastError(report.fatalError?.takeIf { it.isNotBlank() } ?: "Синхронизация не подтверждена")
         }
         return report
     }

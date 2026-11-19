@@ -18,9 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -30,7 +28,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +47,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.core.AppLocale
 import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.entity.TranslationTermEntity
@@ -190,22 +188,11 @@ fun DictionaryScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            OutlinedTextField(
+            CompactSearchField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
-                placeholder = { Text(stringResource(R.string.dictionary_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = null)
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                placeholder = stringResource(R.string.dictionary_search_hint),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
 
             if (domains.isNotEmpty()) {

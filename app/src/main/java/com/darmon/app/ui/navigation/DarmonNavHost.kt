@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import com.darmon.app.ui.screens.LoginScreen
 import com.darmon.app.ui.reference.ReferenceScreen
 import com.darmon.app.ui.screens.ReceiptsScreen
 import com.darmon.app.ui.screens.ReturnsScreen
+import com.darmon.app.ui.screens.SettingsScreen
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenLight
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -85,6 +87,7 @@ object Routes {
     const val DIRECTOR = "director"
     const val REFERENCE = "reference"
     const val DICTIONARY = "dictionary"
+    const val SETTINGS = "settings"
 }
 
 private data class NavTab(
@@ -194,6 +197,7 @@ fun DarmonNavHost(
             if (PermissionMatrix.canReturnGoods(activeRole)) {
                 add(NavTab(Routes.RETURNS, R.string.nav_returns, Icons.Filled.KeyboardReturn))
             }
+            add(NavTab(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings))
         }
     }
 
@@ -210,7 +214,7 @@ fun DarmonNavHost(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(54.dp),
+                            .height(52.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -304,40 +308,25 @@ fun DarmonNavHost(
                 )
             }
             composable(Routes.POS) {
-                PosScreen(
-                    onOpenInventory = { navController.navigate(Routes.INVENTORY) },
-                    onSignOut = {
-                        sessionViewModel.signOut {
-                            navController.navigate(Routes.LOGIN) { popUpTo(0) }
-                        }
-                    },
-                )
+                PosScreen()
             }
             composable(Routes.INVENTORY) {
-                InventoryScreen(
-                    onBack = { navController.popBackStack() },
-                    onSignOut = {
-                        sessionViewModel.signOut {
-                            navController.navigate(Routes.LOGIN) { popUpTo(0) }
-                        }
-                    },
-                )
+                InventoryScreen()
             }
             composable(Routes.RETURNS) {
                 ReturnsScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.RECEIPTS) {
-                ReceiptsScreen(
-                    onSignOut = {
-                        sessionViewModel.signOut {
-                            navController.navigate(Routes.LOGIN) { popUpTo(0) }
-                        }
-                    },
-                )
+                ReceiptsScreen()
             }
             composable(Routes.DIRECTOR) {
                 DirectorScreen(
                     onOpenPos = { navController.navigate(Routes.POS) },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    session = session,
                     onSignOut = {
                         sessionViewModel.signOut {
                             navController.navigate(Routes.LOGIN) { popUpTo(0) }

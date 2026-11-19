@@ -52,6 +52,10 @@ interface SyncQueueDao {
     @Query("SELECT COUNT(*) FROM sync_queue WHERE status IN ('pending', 'in_flight', 'error')")
     fun observeUnsentCount(): Flow<Int>
 
+    /** Permanent server rejections are not retried, but must remain visible for review. */
+    @Query("SELECT COUNT(*) FROM sync_queue WHERE status = 'conflict'")
+    fun observeConflictCount(): Flow<Int>
+
     @Query("SELECT * FROM sync_queue WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun byClientUuid(clientUuid: String): SyncQueueEntity?
 

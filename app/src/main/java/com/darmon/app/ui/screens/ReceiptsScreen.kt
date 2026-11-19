@@ -16,10 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,6 +48,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.primaryName
 import com.darmon.app.data.local.dao.CatalogDao
@@ -120,7 +117,6 @@ class ReceiptsViewModel @Inject constructor(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceiptsScreen(
-    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ReceiptsViewModel = hiltViewModel(),
 ) {
@@ -130,7 +126,15 @@ fun ReceiptsScreen(
 
     var selectedSale by remember { mutableStateOf<SaleEntity?>(null) }
     var selectedItems by remember { mutableStateOf<List<ReceiptItemUi>>(emptyList()) }
+    var receiptQuery by remember { mutableStateOf("") }
 
+    val visibleSales = remember(sales, receiptQuery) {
+        val query = receiptQuery.trim().lowercase(Locale.ROOT).replace('ё', 'е')
+        if (query.isBlank()) sales else sales.filter { sale ->
+            listOfNotNull(sale.receiptNo, sale.customerName, sale.paymentMethod, sale.id)
+                .any { value -> value.lowercase(Locale.ROOT).replace('ё', 'е').contains(query) }
+        }
+    }
     val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
 
     selectedSale?.let { sale ->
@@ -228,29 +232,6 @@ fun ReceiptsScreen(
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 title = { Text(stringResource(R.string.nav_receipts), fontWeight = FontWeight.Bold) },
-                actions = {
-                    Surface(
-                        onClick = { AppLocale.toggle(context) },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    IconButton(onClick = onSignOut) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = stringResource(R.string.action_sign_out))
-                    }
-                },
             )
         },
     ) { padding ->
@@ -261,11 +242,17 @@ fun ReceiptsScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             SyncStatusHost()
+            CompactSearchField(
+                value = receiptQuery,
+                onValueChange = { receiptQuery = it },
+                placeholder = stringResource(R.string.receipts_search_hint),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (sales.isEmpty()) {
                     item {
@@ -275,8 +262,16 @@ fun ReceiptsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                } else if (visibleSales.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.receipts_no_matches),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                items(sales, key = { it.id }) { sale ->
+                items(visibleSales, key = { it.id }) { sale ->
                     val synced = sale.syncStatus == SyncStatus.DONE
                     val paymentMethodLabel = when (sale.paymentMethod.lowercase()) {
                         "cash" -> stringResource(R.string.pos_payment_cash_label)
@@ -298,7 +293,7 @@ fun ReceiptsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -322,11 +317,11 @@ fun ReceiptsScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = "${Money.format(sale.totalMinor)} ${stringResource(R.string.unit_tjs)}",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = BrandGreenDark,
                                 )
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(2.dp))
                                 StatusBadge(
                                     text = stringResource(if (synced) R.string.receipt_synced else R.string.receipt_local),
                                     bg = if (synced) BrandGreenLight else AccentAmberSoft,

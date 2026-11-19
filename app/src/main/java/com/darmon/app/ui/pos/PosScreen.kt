@@ -21,20 +21,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
@@ -46,19 +45,16 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.R
+import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.localizedDescription
@@ -93,7 +91,6 @@ import com.darmon.app.data.local.model.Money
 import com.darmon.app.ui.sync.SyncStatusHost
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
-import com.darmon.app.ui.theme.AccentBlue
 import com.darmon.app.ui.theme.AccentRed
 import com.darmon.app.ui.theme.AccentRedSoft
 import com.darmon.app.ui.theme.BrandGreen
@@ -103,8 +100,6 @@ import com.darmon.app.ui.theme.BrandGreenLight
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosScreen(
-    onOpenInventory: () -> Unit,
-    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PosViewModel = hiltViewModel(),
 ) {
@@ -218,34 +213,6 @@ fun PosScreen(
                         }
                     }
 
-                    Spacer(Modifier.width(6.dp))
-
-                    // Мгновенный переключатель языка ТҶ / РУ
-                    Surface(
-                        onClick = { AppLocale.toggle(context) },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(if (lang == AppLocale.TAJIK) R.string.lang_short_tg else R.string.lang_short_ru),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onSignOut) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = stringResource(R.string.action_sign_out),
-                        )
-                    }
                 },
             )
         },
@@ -282,43 +249,14 @@ fun PosScreen(
             }
 
             // Поисковая строка + быстрая кнопка сканера штрихкодов
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::onQueryChange,
-                    placeholder = { Text(stringResource(R.string.pos_search_hint), maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = null)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-
-                Button(
-                    onClick = { scannerOpen = true },
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen),
-                ) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.pos_scan))
-                }
-            }
+            CompactSearchField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                placeholder = stringResource(R.string.pos_search_hint),
+                onScan = { scannerOpen = true },
+                scanDescription = stringResource(R.string.pos_scan),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
 
             // Быстрые фильтры витрины
             Row(
@@ -359,8 +297,8 @@ fun PosScreen(
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (state.notFound) {
                     item(key = "no-results") {
@@ -404,40 +342,31 @@ fun PosScreen(
                 }
 
                 items(state.results, key = { it.id }) { item ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SearchResultCard(
-                            item = item,
-                            lang = lang,
-                            inCartMilli = state.cart.firstOrNull { it.medicineId == item.id }?.qtyMilli ?: 0,
-                            isFavorite = state.favorites.contains(item.id),
-                            onToggleFavorite = { viewModel.toggleFavorite(item.id) },
-                            onAdd = { viewModel.addToCart(item) },
-                            onInspect = { viewModel.openMedicineDetails(item) },
-                        )
-
-                        if (state.selectedDetailItem?.id == item.id) {
-                            MedicineDetailInlineCard(
-                                item = item,
-                                analogs = state.selectedDetailAnalogs,
-                                lang = lang,
-                                onAdd = { viewModel.addToCart(it); viewModel.closeMedicineDetails() },
-                                onDismiss = viewModel::closeMedicineDetails,
-                            )
-                        }
-
-                        val inlineAnalogs = state.autoAnalogsByMedId[item.id].orEmpty()
-                        if (item.isOutOfStock && inlineAnalogs.isNotEmpty()) {
-                            InlineAnalogsBlock(
-                                targetItem = item,
-                                analogs = inlineAnalogs,
-                                lang = lang,
-                                onAddAnalog = viewModel::addToCart,
-                            )
-                        }
-                    }
+                    SearchResultCard(
+                        item = item,
+                        lang = lang,
+                        inCartMilli = state.cart.firstOrNull { it.medicineId == item.id }?.qtyMilli ?: 0,
+                        isFavorite = state.favorites.contains(item.id),
+                        onToggleFavorite = { viewModel.toggleFavorite(item.id) },
+                        onAdd = { viewModel.addToCart(item) },
+                        onInspect = { viewModel.openMedicineDetails(item) },
+                    )
                 }
             }
         }
+    }
+
+    state.selectedDetailItem?.let { selected ->
+        MedicineDetailsDialog(
+            item = selected,
+            analogs = state.selectedDetailAnalogs,
+            lang = lang,
+            onAdd = { medicine ->
+                viewModel.addToCart(medicine)
+                viewModel.closeMedicineDetails()
+            },
+            onDismiss = viewModel::closeMedicineDetails,
+        )
     }
 }
 
@@ -479,229 +408,115 @@ private fun SearchResultCard(
     onInspect: () -> Unit,
 ) {
     val title = item.medicine.primaryName(lang)
-    val ingredient = item.medicine.localizedIngredient(lang)
-    val subtitleParts = listOfNotNull(
-        item.medicine.secondaryName(lang),
-        ingredient?.let { stringResource(R.string.pos_mnn_prefix, it) },
+    val subtitle = listOfNotNull(
+        item.medicine.localizedIngredient(lang)?.let { stringResource(R.string.pos_mnn_prefix, it) },
         item.dosage,
-    )
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+    val stockColor = when {
+        item.isOutOfStock -> AccentRed
+        item.isLowStock -> AccentAmber
+        else -> BrandGreen
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onInspect),
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.isOutOfStock) {
-                AccentAmberSoft.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
-        border = if (inCartMilli > 0) BorderStroke(1.5.dp, BrandGreen) else null,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = if (inCartMilli > 0) BorderStroke(1.dp, BrandGreen.copy(alpha = 0.7f)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (item.medicine.isPrescription) {
-                        StatusBadge(
+                        Text(
                             text = stringResource(R.string.pos_rx_badge),
-                            bg = AccentRedSoft,
-                            fg = AccentRed,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentRed,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                         )
                     }
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.size(30.dp),
-                    ) {
+                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                             contentDescription = stringResource(R.string.pos_favorites),
                             tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-
-                if (subtitleParts.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = subtitleParts.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    when {
-                        item.isOutOfStock -> StatusBadge(
-                            text = stringResource(R.string.pos_out_of_stock),
-                            bg = AccentRedSoft,
-                            fg = AccentRed,
-                        )
-                        item.isLowStock -> StatusBadge(
-                            text = "${stringResource(R.string.pos_stock, item.stockText)} · ${stringResource(R.string.pos_low_stock)}",
-                            bg = AccentAmberSoft,
-                            fg = AccentAmber,
-                        )
-                        else -> StatusBadge(
-                            text = stringResource(R.string.pos_stock, item.stockText),
-                            bg = BrandGreenLight,
-                            fg = BrandGreenDark,
-                        )
-                    }
-
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(stockColor),
+                    )
+                    Text(
+                        text = when {
+                            item.isOutOfStock -> stringResource(R.string.pos_out_of_stock)
+                            item.isLowStock -> "${stringResource(R.string.pos_low_stock)} · ${item.stockText}"
+                            else -> stringResource(R.string.pos_stock_indicator, item.stockText)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = stockColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (inCartMilli > 0) {
-                        StatusBadge(
-                            text = "${stringResource(R.string.pos_selected)}: ${(inCartMilli / Cart.ONE_PACK_MILLI)}",
-                            bg = AccentBlue.copy(alpha = 0.14f),
-                            fg = AccentBlue,
+                        Text(
+                            text = stringResource(R.string.pos_selected_count, Money.formatQty(inCartMilli)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrandGreenDark,
+                            maxLines = 1,
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.width(10.dp))
-
-            Column(horizontalAlignment = Alignment.End) {
+            Spacer(Modifier.width(5.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "${item.priceText} ${stringResource(R.string.unit_tjs)}",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = BrandGreenDark,
+                    maxLines = 1,
                 )
-                Spacer(Modifier.height(6.dp))
-                if (item.isOutOfStock) {
-                    FilledTonalButton(
-                        onClick = onInspect,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.reference_analogs), style = MaterialTheme.typography.labelSmall)
-                    }
-                } else {
-                    Button(
-                        onClick = onAdd,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.pos_add), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineAnalogsBlock(
-    targetItem: PosItemUi,
-    analogs: List<PosItemUi>,
-    lang: String,
-    onAddAnalog: (PosItemUi) -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = BrandGreenLight.copy(alpha = 0.65f)),
-        border = BorderStroke(1.dp, BrandGreen.copy(alpha = 0.35f)),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = BrandGreen,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = stringResource(R.string.pos_analogs_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = BrandGreenDark,
-                    )
-                    Text(
-                        text = stringResource(R.string.pos_analogs_auto_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BrandGreenDark.copy(alpha = 0.8f),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            analogs.forEach { analog ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp),
+                IconButton(
+                    onClick = if (item.isOutOfStock) onInspect else onAdd,
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = analog.medicine.primaryName(lang),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (analog.dosage != null && analog.dosage == targetItem.dosage) {
-                                    StatusBadge(
-                                        text = stringResource(R.string.pos_analog_same_dosage),
-                                        bg = BrandGreenLight,
-                                        fg = BrandGreenDark,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${stringResource(R.string.pos_stock, analog.stockText)} · ${analog.priceText} ${stringResource(R.string.unit_tjs)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Button(
-                            onClick = { onAddAnalog(analog) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text(stringResource(R.string.pos_add), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    Icon(
+                        imageVector = if (item.isOutOfStock) Icons.Filled.AutoAwesome else Icons.Filled.Add,
+                        contentDescription = stringResource(if (item.isOutOfStock) R.string.reference_analogs else R.string.pos_add),
+                        tint = if (item.isOutOfStock) BrandGreen else BrandGreenDark,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -709,98 +524,123 @@ private fun InlineAnalogsBlock(
 }
 
 @Composable
-private fun MedicineDetailInlineCard(
+private fun MedicineDetailsDialog(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = item.medicine.primaryName(lang),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close), modifier = Modifier.size(18.dp))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.medicine.primaryName(lang), fontWeight = FontWeight.Bold, maxLines = 2)
+                item.medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item.medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            HorizontalDivider()
-            InfoRow(
-                label = stringResource(R.string.pos_active_ingredient),
-                value = item.medicine.localizedIngredient(lang) ?: "—",
-            )
-            InfoRow(
-                label = stringResource(R.string.pos_dosage),
-                value = listOfNotNull(item.medicine.localizedForm(lang), item.medicine.dosage)
-                    .joinToString(" · ").ifBlank { "—" },
-            )
-            InfoRow(
-                label = stringResource(R.string.pos_manufacturer),
-                value = listOfNotNull(item.medicine.manufacturer, item.medicine.country)
-                    .joinToString(", ").ifBlank { "—" },
-            )
-            InfoRow(
-                label = stringResource(R.string.pos_barcode_registry),
-                value = listOfNotNull(item.medicine.barcode, item.medicine.registryNumber)
-                    .joinToString(" · ").ifBlank { "—" },
-            )
-            item.medicine.localizedDescription(lang)?.let { description ->
-                Text(description, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!item.isOutOfStock) {
-                Button(
-                    onClick = { onAdd(item) },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 7.dp),
-                ) {
-                    Text("${stringResource(R.string.pos_add)} · ${item.priceText} ${stringResource(R.string.unit_tjs)}")
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (item.medicine.isPrescription) {
+                    StatusBadge(stringResource(R.string.pos_rx_badge), AccentRedSoft, AccentRed)
                 }
-            }
-            if (analogs.isNotEmpty()) {
-                HorizontalDivider()
-                Text(
-                    stringResource(R.string.pos_analogs_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandGreenDark,
+                DetailInfoRow(
+                    stringResource(R.string.pos_active_ingredient),
+                    item.medicine.localizedIngredient(lang),
                 )
-                analogs.forEach { analog ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(analog.medicine.primaryName(lang), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${analog.priceText} ${stringResource(R.string.unit_tjs)} · ${stringResource(R.string.pos_stock, analog.stockText)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                DetailInfoRow(
+                    stringResource(R.string.pos_dosage),
+                    listOfNotNull(item.medicine.localizedForm(lang), item.medicine.dosage)
+                        .joinToString(" · ").ifBlank { null },
+                )
+                DetailInfoRow(
+                    stringResource(R.string.pos_manufacturer),
+                    listOfNotNull(item.medicine.manufacturer, item.medicine.country)
+                        .joinToString(" · ").ifBlank { null },
+                )
+                DetailInfoRow(
+                    stringResource(R.string.pos_barcode_registry),
+                    listOfNotNull(item.medicine.barcode, item.medicine.registryNumber)
+                        .joinToString(" · ").ifBlank { null },
+                )
+                DetailInfoRow(
+                    stringResource(R.string.pos_stock, item.stockText),
+                    "${item.priceText} ${stringResource(R.string.unit_tjs)}",
+                )
+                item.medicine.localizedDescription(lang)?.takeIf { it.isNotBlank() }?.let {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+                if (analogs.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
+                    Text(
+                        stringResource(R.string.pos_analogs_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandGreenDark,
+                    )
+                    Text(
+                        stringResource(R.string.pos_analogs_auto_subtitle),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    analogs.forEach { analog ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    analog.medicine.primaryName(lang),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${analog.priceText} ${stringResource(R.string.unit_tjs)} · ${stringResource(R.string.pos_stock_indicator, analog.stockText)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { onAdd(analog) }) {
+                                Text(stringResource(R.string.pos_add))
+                            }
                         }
-                        TextButton(onClick = { onAdd(analog) }) { Text(stringResource(R.string.pos_add)) }
                     }
                 }
             }
-        }
+        },
+        confirmButton = {
+            if (!item.isOutOfStock) {
+                Button(onClick = { onAdd(item) }) {
+                    Text("${stringResource(R.string.pos_add)} · ${item.priceText} ${stringResource(R.string.unit_tjs)}")
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        },
+        dismissButton = {
+            if (!item.isOutOfStock) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DetailInfoRow(label: String, value: String?) {
+    if (value.isNullOrBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -812,53 +652,71 @@ private fun CompanionSuggestionsBlock(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = BrandGreenLight.copy(alpha = 0.45f)),
-        border = BorderStroke(1.dp, BrandGreen.copy(alpha = 0.30f)),
+        colors = CardDefaults.cardColors(containerColor = BrandGreenLight.copy(alpha = 0.42f)),
+        border = BorderStroke(1.dp, BrandGreen.copy(alpha = 0.24f)),
     ) {
-        Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(R.string.pos_companions_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandGreenDark,
-                )
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Column {
+                    Text(
+                        stringResource(R.string.pos_companions_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandGreenDark,
+                    )
+                    Text(
+                        stringResource(R.string.pos_companions_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Text(
-                stringResource(R.string.pos_companions_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            items.forEach { item ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.medicine.primaryName(lang), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${item.priceText} ${stringResource(R.string.unit_tjs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { onAdd(item) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(stringResource(R.string.pos_add))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items.forEach { item ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .width(190.dp)
+                                .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.medicine.primaryName(lang),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${item.priceText} ${stringResource(R.string.unit_tjs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { onAdd(item) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.pos_add), modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -876,200 +734,240 @@ private fun CartPanel(
     onClearBuyer: () -> Unit,
     onCheckCompat: () -> Unit,
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
     Surface(
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        tonalElevation = 5.dp,
+        shadowElevation = 6.dp,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Row(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { expanded = !expanded },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                color = MaterialTheme.colorScheme.surface,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (state.cart.isEmpty()) {
-                            stringResource(R.string.pos_cart_empty)
-                        } else {
-                            stringResource(R.string.pos_items_count, state.itemsCount)
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (state.cart.isNotEmpty()) {
-                        TextButton(onClick = onClear) {
-                            Text(stringResource(R.string.pos_clear_cart), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.pos_total) + ": ",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = BrandGreenDark,
-                    )
-                }
-            }
-
-            // Строка покупателя: «Покупатель №N» по умолчанию или выбор из журнала
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .clickable(onClick = onEditBuyer)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = BrandGreenDark,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = state.customerName ?: state.anonymousBuyerPreview.takeIf { it.isNotBlank() } ?: stringResource(R.string.pos_customer),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (state.customerName != null) {
-                        IconButton(onClick = onClearBuyer, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pos_reset_customer), modifier = Modifier.size(16.dp))
-                        }
-                    } else {
-                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                }
-                if (state.cart.size >= 2) {
-                    FilledTonalButton(
-                        onClick = onCheckCompat,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Icon(Icons.Filled.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.pos_check_compatibility), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-
-            if (state.cart.isNotEmpty()) {
-                // Быстрая скидка: 0% / 5% / 10%
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "${stringResource(R.string.pos_discount)}:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    listOf(0, 5, 10).forEach { pct ->
-                        FilterChip(
-                            selected = state.discountPercent == pct,
-                            onClick = { onDiscountChange(pct) },
-                            label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .heightIn(max = 104.dp)
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(state.cart, key = { it.medicineId }) { line ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = if (lang == AppLocale.RUSSIAN && !line.nameRu.isNullOrBlank()) line.nameRu else line.nameTg,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = buildString {
-                                        append("${line.qtyText} × ${Money.format(line.priceMinor)}")
-                                        line.dosage?.let { append("  ·  $it") }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = { onDecrease(line.medicineId) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                            Text(line.qtyText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                            IconButton(onClick = { onIncrease(line.medicineId) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                            Text(
-                                text = line.totalText,
-                                modifier = Modifier.padding(start = 6.dp),
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            IconButton(onClick = { onRemove(line.medicineId) }, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pos_remove), modifier = Modifier.size(15.dp))
-                            }
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .heightIn(min = 54.dp)
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
-                        onClick = { onPay("cash") },
-                        enabled = !state.isPaying,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) { Text(stringResource(R.string.pos_pay_cash)) }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.cart.isEmpty()) {
+                                stringResource(R.string.pos_cart_title)
+                            } else {
+                                stringResource(R.string.pos_cart_summary, state.itemsCount)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (state.cart.isEmpty()) {
+                            Text(
+                                stringResource(R.string.pos_cart_empty),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (state.cart.isNotEmpty()) {
+                        Text(
+                            text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = BrandGreenDark,
+                            maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.pos_cart_collapse else R.string.pos_cart_expand,
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
 
-                    FilledTonalButton(
-                        onClick = { onPay("card") },
-                        enabled = !state.isPaying,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) { Text(stringResource(R.string.pos_pay_card)) }
+            if (expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 410.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    if (state.cart.isEmpty()) {
+                        Text(
+                            stringResource(R.string.pos_cart_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = onClear,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(stringResource(R.string.pos_clear_cart), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
 
-                    OutlinedButton(
-                        onClick = { onPay("qr") },
-                        enabled = !state.isPaying,
-                        modifier = Modifier.weight(0.8f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) { Text(stringResource(R.string.pos_pay_qr)) }
+                    // Customer selection remains available, but is hidden while the panel is collapsed.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .clickable(onClick = onEditBuyer)
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Person, contentDescription = null, tint = BrandGreenDark, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = state.customerName
+                                    ?: state.anonymousBuyerPreview.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.pos_customer),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.customerName != null) {
+                                IconButton(onClick = onClearBuyer, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pos_reset_customer), modifier = Modifier.size(15.dp))
+                                }
+                            } else {
+                                Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        if (state.cart.size >= 2) {
+                            FilledTonalButton(
+                                onClick = onCheckCompat,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Filled.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.pos_check_compatibility), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    if (state.cart.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pos_discount),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            listOf(0, 5, 10).forEach { pct ->
+                                FilterChip(
+                                    selected = state.discountPercent == pct,
+                                    onClick = { onDiscountChange(pct) },
+                                    label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 112.dp)
+                                .padding(vertical = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(state.cart, key = { it.medicineId }) { line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (lang == AppLocale.RUSSIAN && !line.nameRu.isNullOrBlank()) line.nameRu else line.nameTg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${line.qtyText} × ${Money.format(line.priceMinor)}" + (line.dosage?.let { " · $it" } ?: ""),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(onClick = { onDecrease(line.medicineId) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.action_less), modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(line.qtyText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    IconButton(onClick = { onIncrease(line.medicineId) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.action_more), modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(
+                                        text = line.totalText,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    IconButton(onClick = { onRemove(line.medicineId) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pos_remove), modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Button(
+                                onClick = { onPay("cash") },
+                                enabled = !state.isPaying,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.pos_pay_cash), style = MaterialTheme.typography.labelMedium) }
+                            FilledTonalButton(
+                                onClick = { onPay("card") },
+                                enabled = !state.isPaying,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.pos_pay_card), style = MaterialTheme.typography.labelMedium) }
+                            OutlinedButton(
+                                onClick = { onPay("qr") },
+                                enabled = !state.isPaying,
+                                modifier = Modifier.weight(0.8f),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
+                            ) { Text(stringResource(R.string.pos_pay_qr), style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
                 }
             }
         }

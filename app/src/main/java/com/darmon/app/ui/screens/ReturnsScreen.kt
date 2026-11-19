@@ -54,6 +54,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.CompactSearchField
+import com.darmon.app.ui.sync.SyncStatusHost
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.local.dao.ReturnsDao
@@ -286,6 +288,7 @@ fun ReturnsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            SyncStatusHost()
             when (step) {
                 // ---------------------------------------------------------- список
                 0 -> {
@@ -349,11 +352,10 @@ fun ReturnsScreen(
                 // ------------------------------------------------------ выбор чека
                 1 -> {
                     Column(Modifier.padding(16.dp)) {
-                        OutlinedTextField(
+                        CompactSearchField(
                             value = receiptQuery,
                             onValueChange = { receiptQuery = it; searchError = null },
-                            label = { Text(stringResource(R.string.returns_receipt_number)) },
-                            singleLine = true,
+                            placeholder = stringResource(R.string.returns_receipt_number),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))

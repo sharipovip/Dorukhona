@@ -12,7 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,7 +54,11 @@ class SyncScheduler @Inject constructor(@ApplicationContext context: Context) {
         )
     }
 
-    val isSyncing: Flow<Boolean> =
-        workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.UNIQUE_IMMEDIATE)
-            .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED } }
+    val isSyncing: Flow<Boolean> = combine(
+        workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.UNIQUE_IMMEDIATE),
+        workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.UNIQUE_PERIODIC),
+    ) { immediate, periodic ->
+        // ENQUEUED means scheduled (and may be waiting for a constraint), not sending.
+        (immediate + periodic).any { it.state == WorkInfo.State.RUNNING }
+    }
 }

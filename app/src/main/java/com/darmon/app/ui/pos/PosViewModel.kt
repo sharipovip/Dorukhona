@@ -81,8 +81,6 @@ data class PosUiState(
     val query: String = "",
     val activeFilter: PosFilter = PosFilter.ALL,
     val results: List<PosItemUi> = emptyList(),
-    /** Автоматические аналоги для отсутствующих препаратов прямо в выдаче */
-    val autoAnalogsByMedId: Map<String, List<PosItemUi>> = emptyMap(),
     val selectedDetailItem: PosItemUi? = null,
     val selectedDetailAnalogs: List<PosItemUi> = emptyList(),
     /** Одна ближайшая подсказка, когда поиск с опечаткой ничего не нашёл. */
@@ -207,7 +205,6 @@ class PosViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     results = emptyList(),
-                    autoAnalogsByMedId = emptyMap(),
                     suggestedItem = null,
                     notFound = false,
                     searchTooShort = true,
@@ -244,24 +241,6 @@ class PosViewModel @Inject constructor(
             }
         }
 
-        // Умный авто-подбор аналогов: для первых отсутствующих позиций (остаток = 0)
-        // мгновенно достаём из локального SQLite доступные заменители (stock > 0)!
-        val autoAnalogs = mutableMapOf<String, List<PosItemUi>>()
-        val outTargets = if (query.isNotEmpty() || filter == PosFilter.OUT_OF_STOCK) {
-            filtered.filter { it.isOutOfStock }.take(5)
-        } else {
-            emptyList()
-        }
-        for (outItem in outTargets) {
-            val substitutes = runCatching {
-                catalogRepository.analogsInStock(outItem.medicine, pharmacy, limit = 6)
-            }.getOrDefault(emptyList()).map(::toUi)
-            substitutes.forEach { knownItems[it.id] = it }
-            if (substitutes.isNotEmpty()) {
-                autoAnalogs[outItem.id] = substitutes
-            }
-        }
-
         val notFound = query.length >= 2 && filtered.isEmpty()
         val fuzzySuggestion = if (notFound && rawItems.isEmpty() && query.length >= 3) {
             runCatching { catalogRepository.closestMatch(query, pharmacy)?.let(::toUi) }
@@ -276,7 +255,6 @@ class PosViewModel @Inject constructor(
         _state.update {
             it.copy(
                 results = orderedResults,
-                autoAnalogsByMedId = autoAnalogs,
                 suggestedItem = fuzzySuggestion,
                 isSearching = false,
                 notFound = notFound,
@@ -285,17 +263,21 @@ class PosViewModel @Inject constructor(
     }
 
     fun openMedicineDetails(item: PosItemUi) {
+        _state.update {
+            it.copy(selectedDetailItem = item, selectedDetailAnalogs = emptyList())
+        }
         val pharmacy = pharmacyId ?: return
         viewModelScope.launch {
             val analogs = runCatching {
                 catalogRepository.analogsInStock(item.medicine, pharmacy, limit = 10)
             }.getOrDefault(emptyList()).map(::toUi)
             analogs.forEach { knownItems[it.id] = it }
-            _state.update {
-                it.copy(
-                    selectedDetailItem = item,
-                    selectedDetailAnalogs = analogs,
-                )
+            _state.update { current ->
+                if (current.selectedDetailItem?.id == item.id) {
+                    current.copy(selectedDetailAnalogs = analogs)
+                } else {
+                    current
+                }
             }
         }
     }
