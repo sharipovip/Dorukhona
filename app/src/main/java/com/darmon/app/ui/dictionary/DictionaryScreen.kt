@@ -49,6 +49,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.entity.TranslationTermEntity

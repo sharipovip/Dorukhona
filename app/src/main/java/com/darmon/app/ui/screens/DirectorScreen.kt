@@ -595,6 +595,7 @@ fun DirectorScreen(
             when (selectedTab) {
                 0 -> AnalyticsOverviewTab(
                     state = state,
+                    lang = lang,
                     onPeriodSelect = viewModel::selectPeriod,
                     onBranchSelect = viewModel::selectBranchFilter,
                     onOpenTaxReport = { showTaxReportDialog = true },
@@ -619,6 +620,7 @@ fun DirectorScreen(
 @Composable
 private fun AnalyticsOverviewTab(
     state: DirectorUiState,
+    lang: String,
     onPeriodSelect: (AnalyticsPeriod) -> Unit,
     onBranchSelect: (String?) -> Unit,
     onOpenTaxReport: () -> Unit,
