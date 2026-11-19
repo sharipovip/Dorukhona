@@ -53,6 +53,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,10 +87,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.R
+import com.darmon.app.ui.components.CenterCardDialog
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.ui.components.LanguageToggleButton
 import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.DrugText
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.localizedDescription
 import com.darmon.app.core.localizedIngredient
@@ -179,25 +183,45 @@ fun PosScreen(
                     )
                 },
                 actions = {
-                    // Смена: компактная иконка (было — широкая плашка с текстом)
+                    // Смена: как раньше — с надписью «Открыть смену» / «Закрыть смену»
                     val shiftOpen = state.activeShift != null
-                    IconButton(
+                    Surface(
                         onClick = viewModel::toggleShift,
-                        modifier = Modifier.size(38.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (shiftOpen) BrandGreenLight else AccentAmberSoft,
+                        modifier = Modifier.height(30.dp),
                     ) {
-                        Icon(
-                            imageVector = if (shiftOpen) Icons.Filled.StopCircle else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(
-                                if (shiftOpen) R.string.pos_shift_active else R.string.pos_shift_open,
-                            ),
-                            tint = if (shiftOpen) BrandGreen else AccentAmber,
-                            modifier = Modifier.size(19.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (shiftOpen) Icons.Filled.StopCircle else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = if (shiftOpen) BrandGreen else AccentAmber,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (shiftOpen) R.string.pos_shift_active else R.string.pos_shift_open,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (shiftOpen) BrandGreenDark else AccentAmber,
+                                maxLines = 1,
+                            )
+                        }
                     }
+                    // Воздух между сменой и иконками
+                    Spacer(Modifier.width(8.dp))
                     // Синхронизация: только иконка состояния (подробности — в шторке)
                     SyncStatusTopBarAction()
+                    // Отступ между «облачком» и языком — как просили
+                    Spacer(Modifier.width(6.dp))
                     // Язык: «ТҶ» / «РУ» — переключение прямо из шапки
                     LanguageToggleButton()
+                    Spacer(Modifier.width(4.dp))
                 },
             )
         },
@@ -340,7 +364,7 @@ fun PosScreen(
     }
 
     state.selectedDetailItem?.let { selected ->
-        MedicineDetailsSheet(
+        MedicineDetailsCard(
             item = selected,
             analogs = state.selectedDetailAnalogs,
             lang = lang,
@@ -437,7 +461,7 @@ private fun SearchResultCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    item.dosage?.takeIf { it.isNotBlank() }?.let { dose ->
+                    DrugText.shortDose(item.dosage)?.let { dose ->
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = dose,
@@ -498,15 +522,19 @@ private fun SearchResultCard(
                 color = BrandGreenDark,
                 maxLines = 1,
             )
-            IconButton(
+            // Добавление — крупная залитая кнопка, её видно сразу.
+            FilledIconButton(
                 onClick = if (item.isOutOfStock) onInspect else onAdd,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = if (item.isOutOfStock) BrandGreenLight else BrandGreen,
+                    contentColor = if (item.isOutOfStock) BrandGreenDark else Color.White,
+                ),
             ) {
                 Icon(
                     imageVector = if (item.isOutOfStock) Icons.Filled.AutoAwesome else Icons.Filled.Add,
                     contentDescription = stringResource(if (item.isOutOfStock) R.string.reference_analogs else R.string.pos_add),
-                    tint = if (item.isOutOfStock) BrandGreen else BrandGreenDark,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -514,31 +542,24 @@ private fun SearchResultCard(
 }
 
 /**
- * Карточка препарата открывается СНИЗУ (ModalBottomSheet), а не диалогом
- * по центру: список под ней не сдвигается и не меняет высоту, а сама
- * карточка выглядит аккуратно и читаемо.
+ * Карточка препарата — по центру экрана, с анимацией появления.
+ *
+ * Раньше это была выдвижная шторка снизу: она прижималась к нижней навигации
+ * и спорила с ней, а нажатие на препарат открывало блок «где-то внизу».
+ * Теперь карточка компактная, по центру, появляется с ростом от 90 %,
+ * а список под ней не сдвигается.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MedicineDetailsSheet(
+private fun MedicineDetailsCard(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    CenterCardDialog(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Шапка карточки
@@ -565,7 +586,7 @@ private fun MedicineDetailsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 430.dp)
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -575,8 +596,7 @@ private fun MedicineDetailsSheet(
                 )
                 DetailInfoRow(
                     stringResource(R.string.pos_dosage),
-                    listOfNotNull(item.medicine.localizedForm(lang), item.medicine.dosage)
-                        .joinToString(" · ").ifBlank { null },
+                    DrugText.formAndDose(item.medicine.localizedForm(lang), item.medicine.dosage),
                 )
                 DetailInfoRow(
                     stringResource(R.string.pos_manufacturer),
@@ -636,7 +656,7 @@ private fun MedicineDetailsSheet(
                 }
             }
 
-            // Действия внизу шторки — под большим пальцем
+            // Действия — внизу карточки
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -663,7 +683,7 @@ private fun MedicineDetailsSheet(
                     Text(stringResource(R.string.action_close), style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -954,7 +974,7 @@ private fun CartPanel(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${line.qtyText} × ${Money.format(line.priceMinor)}" + (line.dosage?.let { " · $it" } ?: ""),
+                                            text = "${line.qtyText} × ${Money.format(line.priceMinor)}" + (DrugText.shortDose(line.dosage)?.let { " · $it" } ?: ""),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

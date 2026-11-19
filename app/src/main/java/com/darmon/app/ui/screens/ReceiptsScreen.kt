@@ -244,7 +244,10 @@ fun ReceiptsScreen(
                 },
                 actions = {
                     SyncStatusTopBarAction()
+                    // Отступ между «облачком» синхронизации и переключателем языка
+                    Spacer(Modifier.width(6.dp))
                     LanguageToggleButton()
+                    Spacer(Modifier.width(4.dp))
                 },
             )
         },

@@ -101,7 +101,7 @@ class ExpiryStockWorker @AssistedInject constructor(
         )
 
         val notification = NotificationCompat.Builder(applicationContext, DarmonApplication.CHANNEL_LOW_STOCK)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

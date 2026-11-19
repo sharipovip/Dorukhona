@@ -19,8 +19,10 @@ import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.sync.SyncScheduler
 import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.sync.SyncSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import timber.log.Timber
@@ -571,6 +573,79 @@ class AuthRepository @Inject constructor(
 
     suspend fun setStaffActive(staffId: String, isActive: Boolean) {
         staffDao.setActive(staffId, isActive)
+    }
+
+    /**
+     * Удаление сотрудника вместе с его данными — навсегда.
+     *
+     * Решение владельца: не анонимизируем и не оставляем чеки, а удаляем всё:
+     * чеки, позиции, возвраты, смены, движения склада и саму учётную запись.
+     * Поэтому операция возможна только при живом интернете — иначе на сервере
+     * останутся данные, а приложение будет думать, что их нет.
+     *
+     * Предупреждение пользователю (см. диалог): после удаления прошлые отчёты
+     * за периоды, где сотрудник работал, станут меньше — его чеки исчезнут.
+     */
+    suspend fun deleteStaffMember(staffId: String): Result<Unit> = runCatching {
+        val texts = localizedContext()
+        val current = currentStaff() ?: error(texts.getString(R.string.auth_not_signed_in))
+        check(PermissionMatrix.canManageStaffAndBranches(current.role)) {
+            texts.getString(R.string.auth_director_only)
+        }
+        check(staffId != current.id) { texts.getString(R.string.error_delete_self) }
+        check(supabaseApi.isConfigured) { texts.getString(R.string.error_cloud_not_configured) }
+        val token = syncSettings.accessTokenValue()
+        check(!token.isNullOrBlank()) { texts.getString(R.string.error_delete_offline) }
+
+        supabaseApi.deleteStaffMember(token, staffId)
+
+        // Локальная чистка: на этом устройстве сотрудника и его чеков больше нет.
+        salesDao.deleteItemsOfCashier(staffId)
+        salesDao.deleteOfCashier(staffId)
+        staffDao.deleteShiftsOf(staffId)
+        staffDao.deleteById(staffId)
+    }
+
+    /**
+     * Удаление своего аккаунта владельцем: вместе с аккаунтом уходит вся
+     * организация — филиалы, склад, чеки, возвраты, сотрудники, файлы.
+     *
+     * @param orgName название организации, введённое вручную. Сервер сверяет
+     *   его сам: случайным нажатием аккаунт не удалить.
+     */
+    suspend fun deleteMyAccount(orgName: String): Result<Unit> = runCatching {
+        val texts = localizedContext()
+        val current = currentStaff() ?: error(texts.getString(R.string.auth_not_signed_in))
+        check(PermissionMatrix.canManageStaffAndBranches(current.role)) {
+            texts.getString(R.string.auth_director_only)
+        }
+        check(supabaseApi.isConfigured) { texts.getString(R.string.error_cloud_not_configured) }
+        val token = syncSettings.accessTokenValue()
+        check(!token.isNullOrBlank()) { texts.getString(R.string.error_delete_offline) }
+        val typed = orgName.trim()
+        require(typed.isNotBlank()) { texts.getString(R.string.error_delete_name_required) }
+
+        supabaseApi.deleteMyAccount(token, typed)
+
+        // 1) отписываем телефон от уведомлений удалённой аптеки,
+        // 2) стираем сессию, 3) стираем рабочую базу целиком.
+        PushTokens.unsubscribeFromAll(syncSettings.pharmacyIdValue())
+        syncSettings.clearAll()
+        withContext(Dispatchers.IO) { appDatabase.clearAllTables() }
+    }
+
+    /**
+     * Название организации с сервера.
+     *
+     * Локально организации не хранятся (только филиалы), а для подтверждения
+     * удаления аккаунта нужно именно название организации — его же сверяет
+     * серверная функция. Нет сети → null, и диалог честно скажет, что нужен интернет.
+     */
+    suspend fun currentOrganizationName(): String? {
+        val orgId = syncSettings.orgIdValue()?.takeIf { it.isNotBlank() } ?: return null
+        val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: return null
+        if (!supabaseApi.isConfigured) return null
+        return runCatching { supabaseApi.fetchOrganization(token, orgId)?.name }.getOrNull()
     }
 
     suspend fun createBranch(name: String, address: String, phone: String): Result<PharmacyEntity> = runCatching {

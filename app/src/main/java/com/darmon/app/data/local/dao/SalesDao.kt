@@ -94,6 +94,13 @@ interface SalesDao {
     @Query("SELECT COUNT(*) FROM sales")
     suspend fun totalCount(): Int
 
+    /** Локальная чистка чеков сотрудника после его удаления на сервере. */
+    @Query("DELETE FROM sale_items WHERE sale_id IN (SELECT id FROM sales WHERE cashier_id = :cashierId)")
+    suspend fun deleteItemsOfCashier(cashierId: String)
+
+    @Query("DELETE FROM sales WHERE cashier_id = :cashierId")
+    suspend fun deleteOfCashier(cashierId: String)
+
     @Query("SELECT * FROM sales WHERE pharmacy_id = :pharmacyId AND needs_review = 1 ORDER BY occurred_at DESC")
     fun observeNeedsReview(pharmacyId: String): Flow<List<SaleEntity>>
 }

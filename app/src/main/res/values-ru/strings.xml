@@ -497,4 +497,23 @@
     <string name="pos_in_stock">В наличии</string>
     <string name="director_top_line">%1$s уп. · %2$s</string>
     <string name="pos_open_payment">К оплате</string>
+    <string name="error_delete_offline">Для удаления нужен интернет — данные удаляются на сервере</string>
+    <string name="error_delete_self">Себя этой кнопкой удалить нельзя — используйте «Удалить аккаунт»</string>
+    <string name="error_delete_name_required">Введите название организации для подтверждения</string>
+    <string name="settings_delete_account">Удалить аккаунт</string>
+    <string name="settings_delete_account_title">Удалить аккаунт и все данные?</string>
+    <string name="settings_delete_account_body">Ваш аккаунт, сотрудники, склад, чеки, возвраты и вся история будут удалены полностью. Восстановить их нельзя.</string>
+    <string name="settings_delete_account_warning">Отчёты за прошлые периоды станут меньше: удалённых чеков в них больше не будет.</string>
+    <string name="settings_delete_account_hint">Для подтверждения введите название организации:</string>
+    <string name="settings_delete_account_field">Название организации</string>
+    <string name="settings_delete_account_confirm">Удалить навсегда</string>
+    <string name="settings_delete_account_cancel">Отмена</string>
+    <string name="settings_delete_account_offline">Чтобы удалить аккаунт, нужен интернет</string>
+    <string name="director_staff_delete">Удалить</string>
+    <string name="director_staff_delete_title">Удалить сотрудника?</string>
+    <string name="director_staff_delete_body">%1$s и все его данные — чеки, возвраты, смены — будут удалены полностью. Восстановить их нельзя.</string>
+    <string name="director_staff_delete_confirm">Удалить</string>
+    <string name="director_staff_delete_cancel">Отмена</string>
+    <string name="director_staff_deleted">✅ Сотрудник удалён</string>
+    <string name="common_loading">Загрузка…</string>
 </resources>

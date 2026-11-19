@@ -53,7 +53,7 @@ from typing import Any, Iterable
 # Константы
 # ============================================================================
 NS = uuid.UUID("6d617274-6f6e-5f64-6f72-75786f6e6100")  # namespace для uuid5
-SOURCE_PRIORITY = {"tj_moh": 10, "who_atc": 20, "rxnorm": 30, "openfda": 40}
+SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "openfda": 40}
 REQUIRED_LANGS = ("tg",)
 
 
@@ -71,6 +71,59 @@ def norm(text: str | None) -> str:
     s = s.replace("тс", "ц").replace("си", "ци")
     s = re.sub(r"[^\w\s\-\.]", " ", s, flags=re.UNICODE)
     return re.sub(r"\s+", " ", s).strip()
+
+
+# --- Нормализация «грязных» полей реестра ---------------------------------
+# В выгрузке Минздрава поле dosage часто содержит несколько форм выпуска,
+# разделённых точкой с запятой, пустые куски (;;) и мусор вида «(ABC)».
+# Пример реальной записи:
+#   "Хока барои тайёр кардани маҳлул...; 100 мг; 167 мг; 250 мг ... Ҳабҳо; 25 мг; 50 мг"
+# Такие строки попадали в приложение как есть — владелец видел «старые ;» в
+# карточке препарата. Здесь приводим их к читаемому виду ещё на этапе сборки
+# каталога; та же логика продублирована в приложении (core/DrugText.kt), чтобы
+# починить уже установленные базы без переустановки.
+
+_JUNK_SEGMENT = re.compile(r"^[\(\)\[\]\{\}\-–—\.,;:/\s]*$")
+_PAREN_ONLY = re.compile(r"^\([A-Za-zА-Яа-я0-9\s\.]{1,8}\)$")
+
+
+def _clean_segment(seg: str) -> str:
+    s = (seg or "").strip()
+    s = re.sub(r"^[\s;,\.\-–—]+", "", s)
+    s = re.sub(r"[\s;,\.\-–—]+$", "", s)
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
+def split_dosage(raw: str | None) -> list[str]:
+    """Разбить поле на осмысленные куски, убрать пустые, мусор и дубли."""
+    if not raw:
+        return []
+    parts = re.split(r"[;]+", raw)
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        seg = _clean_segment(part)
+        if not seg or _JUNK_SEGMENT.match(seg) or _PAREN_ONLY.match(seg):
+            continue
+        key = seg.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(seg)
+    return out
+
+
+def normalize_form(raw: str | None) -> str:
+    """Основная лекарственная форма: первый валидный кусок без ';'."""
+    parts = split_dosage(raw)
+    return parts[0] if parts else ""
+
+
+def normalize_dosage(raw: str | None, max_parts: int = 3) -> str:
+    """Читаемая дозировка: до max_parts уникальных кусков через ' · '."""
+    parts = split_dosage(raw)[:max_parts]
+    return " · ".join(parts)
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -281,9 +334,9 @@ def load_tj_moh(path: Path) -> list[MedicineRecord]:
             name_en=r.get("name_en", ""),
             active_ingredient_tg=r.get("active_ingredient_tg", ""),
             active_ingredient_ru=r.get("active_ingredient_ru", ""),
-            dosage=r.get("dosage", ""),
-            dosage_form_tg=r.get("dosage_form_tg", ""),
-            dosage_form_ru=r.get("dosage_form_ru", ""),
+            dosage=normalize_dosage(r.get("dosage", "")),
+            dosage_form_tg=normalize_form(r.get("dosage_form_tg", "")),
+            dosage_form_ru=normalize_form(r.get("dosage_form_ru", "")),
             manufacturer=r.get("manufacturer", ""),
             country=(r.get("country", "") or "")[:2].upper(),
             barcode=r.get("barcode", ""),
@@ -292,6 +345,51 @@ def load_tj_moh(path: Path) -> list[MedicineRecord]:
             unit=r.get("unit", "") or "шт",
             is_prescription=(r.get("is_prescription", "").lower() in ("1", "true", "да", "ҳа", "yes")),
             is_verified=True,
+        )
+        out.append(rec.finalize())
+    return out
+
+
+def load_who_eml(path: Path) -> list[MedicineRecord]:
+    """
+    Дополнение из «WHO Model List of Essential Medicines» (докладывает то,
+    чего нет в национальном перечне РТ).
+
+    Файл готовит tools/catalog/who_eml_import.py из официального eEML
+    (list.essentialmeds.org). Здесь только чтение уже подготовленного CSV —
+    конвейер сборки остаётся офлайновым и воспроизводимым.
+
+    Особенность: таджикские названия в этом источнике — транслитерация
+    русского названия, поэтому is_verified=False: такие строки попадают
+    в отчёт «на проверку провизору» и не считаются проверенными.
+    """
+    rows = read_csv_rows(path)
+    out: list[MedicineRecord] = []
+    for r in rows:
+        if not (r.get("name_tg") or r.get("name_ru")):
+            continue
+        atc = (r.get("atc_code") or "").strip().upper()
+        ing = norm(r.get("active_ingredient_ru") or r.get("active_ingredient_tg") or "")
+        group_key = f"atc:{atc}" if atc else (f"ing:{ing}" if ing else "")
+        rec = MedicineRecord(
+            source="who_eml",
+            priority=SOURCE_PRIORITY["who_eml"],
+            name_tg=r.get("name_tg", "") or r.get("name_ru", ""),
+            name_ru=r.get("name_ru", ""),
+            name_en=r.get("name_en", ""),
+            active_ingredient_tg=r.get("active_ingredient_tg", ""),
+            active_ingredient_ru=r.get("active_ingredient_ru", ""),
+            dosage=normalize_dosage(r.get("dosage", "")),
+            dosage_form_tg=normalize_form(r.get("dosage_form_tg", "")),
+            dosage_form_ru=normalize_form(r.get("dosage_form_ru", "")),
+            manufacturer=r.get("manufacturer", ""),
+            country=(r.get("country", "") or "")[:2].upper(),
+            barcode=r.get("barcode", ""),
+            registry_number=r.get("registry_number", ""),
+            analog_group_key=group_key,
+            unit=r.get("unit", "") or "шт",
+            is_prescription=(r.get("is_prescription", "").lower() in ("1", "true", "да", "ҳа", "yes")),
+            is_verified=False,   # названия ждут проверки провизором
         )
         out.append(rec.finalize())
     return out
@@ -544,6 +642,15 @@ def cmd_build(args: argparse.Namespace) -> int:
         records += got
     else:
         print(f"[warn] нет файла реестра: {tj}", file=sys.stderr)
+
+    eml = src_dir / "who_eml.csv"
+    if eml.exists():
+        got = load_who_eml(eml)
+        print(f"[who_eml]  загружено записей: {len(got)}")
+        records += got
+    else:
+        print("[warn] нет файла дополнения WHO eEML (who_eml.csv) — каталог будет "
+              "только из национального перечня", file=sys.stderr)
 
     atc = src_dir / "who_atc.csv"
     if atc.exists():

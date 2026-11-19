@@ -1,0 +1,149 @@
+name: Desktop (Windows EXE)
+
+# =============================================================================
+#  Дорухона — ПК-версия для директора.
+#
+#  ОТДЕЛЬНАЯ кнопка сборки: Actions → «Desktop (Windows EXE)» → Run workflow.
+#  Android-сборку этот файл не трогает: другой workflow, другой проект Gradle
+#  (папка desktop/ со своим settings.gradle.kts), другой раннер.
+#
+#  Что получается на выходе:
+#    * Dorukhona-<версия>.exe — установщик (ярлык на рабочем столе и в «Пуск»)
+#    * Dorukhona-<версия>.msi — установщик для организаций (через GPO/Intune)
+#    * Dorukhona-<версия>-portable.zip — папка, работает без установки
+#
+#  Требования к машине: Windows 10/11, 64-бит. Windows 7/8.1 не поддерживаются
+#  современным Compose Desktop и JDK 17 — это ограничение платформы, а не
+#  настройка сборки.
+# =============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия сборки (цифры через точку), например 1.0.0"
+        type: string
+        default: "1.0.0"
+      make_release:
+        description: "Прикрепить EXE/MSI/ZIP к GitHub Releases"
+        type: boolean
+        default: true
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows-exe:
+    name: Сборка EXE / MSI
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17 (нужен и для сборки, и для jpackage)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle 8.9 + кэш
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Адрес сервера и публичный (anon) ключ Supabase.
+      # Если секреты не заданы — сборка НЕ падает: EXE соберётся без настроек,
+      # и при первом запуске директор введёт адрес и ключ вручную.
+      - name: Настройки сервера (необязательно)
+        shell: pwsh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          $url = "$env:SUPABASE_URL".Trim()
+          $key = "$env:SUPABASE_ANON_KEY".Trim()
+          if ([string]::IsNullOrWhiteSpace($url) -or [string]::IsNullOrWhiteSpace($key)) {
+            Write-Host "::warning title=Секреты не заданы::SUPABASE_URL / SUPABASE_ANON_KEY пусты. EXE соберётся без адреса сервера — его введут при первом запуске."
+            exit 0
+          }
+          New-Item -ItemType Directory -Force -Path "desktop/src/main/resources" | Out-Null
+          $content = "supabase.url=$url`nsupabase.anon_key=$key`n"
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Get-Location) "desktop/src/main/resources/config.properties"),
+            $content,
+            [System.Text.Encoding]::ASCII
+          )
+          Write-Host "config.properties записан (длина адреса: $($url.Length), ключа: $($key.Length))"
+
+      - name: WiX 3.14 (jpackage делает на нём .exe и .msi)
+        shell: pwsh
+        run: |
+          choco install wixtoolset --version=3.14.1 -y --no-progress
+          Write-Host "WiX установлен"
+
+      - name: Сборка установщика EXE и MSI
+        shell: pwsh
+        run: |
+          gradle -p desktop packageExe packageMsi `
+            -PappVersion="${{ inputs.version }}" `
+            --no-daemon --stacktrace
+          if ($LASTEXITCODE -ne 0) { throw "gradle packageExe/packageMsi завершился с кодом $LASTEXITCODE" }
+
+      - name: Портативная версия (папка без установки)
+        shell: pwsh
+        run: |
+          gradle -p desktop createDistributable -PappVersion="${{ inputs.version }}" --no-daemon
+          if ($LASTEXITCODE -ne 0) { throw "gradle createDistributable завершился с кодом $LASTEXITCODE" }
+
+      - name: Собрать ZIP из портативной папки
+        shell: pwsh
+        run: |
+          $appDir = Get-ChildItem -Path "desktop/build/compose/binaries/main/app" -Directory | Select-Object -First 1
+          if ($null -eq $appDir) { throw "Портативная папка не найдена" }
+          $zip = "Dorukhona-${{ inputs.version }}-portable.zip"
+          Compress-Archive -Path "$($appDir.FullName)\*" -DestinationPath $zip -Force
+          Write-Host "ZIP: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) МБ)"
+
+      - name: Показать, что собралось
+        shell: pwsh
+        run: |
+          Get-ChildItem desktop/build/compose/binaries/main -Recurse -Include *.exe,*.msi |
+            Select-Object FullName, @{n = "МБ"; e = { [math]::Round($_.Length / 1MB, 1) } } |
+            Format-Table -AutoSize
+
+      - name: Выгрузка артефактов
+        uses: actions/upload-artifact@v4
+        with:
+          name: dorukhona-desktop-${{ inputs.version }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            desktop/build/compose/binaries/main/exe/*.exe
+            desktop/build/compose/binaries/main/msi/*.msi
+            Dorukhona-${{ inputs.version }}-portable.zip
+
+      - name: Прикрепить к GitHub Releases
+        if: ${{ inputs.make_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-v${{ inputs.version }}
+          name: Дорухона для ПК ${{ inputs.version }}
+          body: |
+            ПК-версия для директора (Windows 10/11, 64-бит).
+
+            - `Dorukhona-${{ inputs.version }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
+            - `Dorukhona-${{ inputs.version }}.msi` — установщик для установки через домен/Intune.
+            - `Dorukhona-${{ inputs.version }}-portable.zip` — без установки: распаковать и запустить `Dorukhona\Dorukhona.exe`.
+
+            Windows 7 и 8.1 не поддерживаются — ограничение Compose Desktop и JDK 17.
+          files: |
+            desktop/build/compose/binaries/main/exe/*.exe
+            desktop/build/compose/binaries/main/msi/*.msi
+            Dorukhona-${{ inputs.version }}-portable.zip
+          fail_on_unmatched_files: false

@@ -64,4 +64,21 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
         it.remove(Keys.staffId)
         it.remove(Keys.accessToken)
     }
+
+    /**
+     * Полная чистка сессии — при удалении аккаунта.
+     *
+     * clearSession() оставляет организацию и филиал: для «вышел и зашёл снова»
+     * это удобно. Но если аккаунта больше нет, настройки указывают в пустоту,
+     * и приложение при следующем входе может показать «пустую» аптеку.
+     */
+    suspend fun clearAll() = context.dataStore.edit {
+        it.remove(Keys.staffId)
+        it.remove(Keys.accessToken)
+        it.remove(Keys.orgId)
+        it.remove(Keys.pharmacyId)
+        it.remove(Keys.cursor)
+        it.remove(Keys.lastSyncAt)
+        it.remove(Keys.lastError)
+    }
 }

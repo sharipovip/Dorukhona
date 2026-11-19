@@ -1,5 +1,10 @@
 package com.darmon.app.ui.navigation
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -214,7 +219,7 @@ fun DarmonNavHost(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(44.dp),
+                            .height(50.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -233,7 +238,7 @@ fun DarmonNavHost(
                                             }
                                         }
                                     }
-                                    .padding(vertical = 1.dp),
+                                    .padding(vertical = 2.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
@@ -241,19 +246,19 @@ fun DarmonNavHost(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(if (selected) BrandGreenLight else MaterialTheme.colorScheme.surface)
-                                        .padding(horizontal = 9.dp, vertical = 1.dp),
+                                        .padding(horizontal = 10.dp, vertical = 2.dp),
                                 ) {
                                     Icon(
                                         tab.icon,
                                         contentDescription = stringResource(tab.labelRes),
-                                        modifier = Modifier.size(17.dp),
+                                        modifier = Modifier.size(20.dp),
                                         tint = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Text(
                                     text = stringResource(tab.labelRes),
-                                    fontSize = 8.sp,
-                                    lineHeight = 9.sp,
+                                    fontSize = 9.sp,
+                                    lineHeight = 10.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -272,6 +277,28 @@ fun DarmonNavHost(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
+            // Плавный переход между разделами: короткий сдвиг + проявление.
+            // 180-220 мс — достаточно, чтобы ощущалось живо, и не тормозит работу.
+            enterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 180)) +
+                    slideInHorizontally(
+                        animationSpec = tween(durationMillis = 200),
+                        initialOffsetX = { full -> full / 24 },
+                    )
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 140))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 180))
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 140)) +
+                    slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 180),
+                        targetOffsetX = { full -> full / 24 },
+                    )
+            },
         ) {
             composable(Routes.LOGIN) {
                 LoginScreen(

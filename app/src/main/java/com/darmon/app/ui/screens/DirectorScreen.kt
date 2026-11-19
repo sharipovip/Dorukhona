@@ -25,11 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -236,6 +238,28 @@ class DirectorViewModel @Inject constructor(
     fun toggleStaffActive(staffId: String, active: Boolean) {
         viewModelScope.launch {
             authRepository.setStaffActive(staffId, active)
+        }
+    }
+
+    /**
+     * Удаление сотрудника навсегда — вместе с чеками, возвратами и сменами.
+     *
+     * Удаление делает сервер (fn_staff_delete), поэтому нужен интернет:
+     * без него человек решил бы, что данные удалены, а они остались.
+     */
+    fun deleteStaff(staff: StaffEntity) {
+        viewModelScope.launch {
+            authRepository.deleteStaffMember(staff.id)
+                .onSuccess {
+                    _state.update { s ->
+                        s.copy(message = text(R.string.director_staff_deleted) + " · " + staff.fullName)
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { s ->
+                        s.copy(message = text(R.string.error_with_details, error.message.orEmpty()))
+                    }
+                }
         }
     }
 
@@ -533,7 +557,10 @@ fun DirectorScreen(
                 },
                 actions = {
                     SyncStatusTopBarAction()
+                    // Отступ между «облачком» синхронизации и переключателем языка
+                    Spacer(Modifier.width(6.dp))
                     LanguageToggleButton()
+                    Spacer(Modifier.width(4.dp))
                 },
             )
         },
@@ -594,6 +621,7 @@ fun DirectorScreen(
                     pharmacies = state.pharmacies,
                     onAddStaff = { showAddStaffDialog = true },
                     onToggleActive = viewModel::toggleStaffActive,
+                    onDeleteStaff = { member -> viewModel.deleteStaff(member) },
                 )
                 2 -> BranchesManagementTab(
                     pharmacies = state.pharmacies,
@@ -995,7 +1023,34 @@ private fun StaffManagementTab(
     pharmacies: List<PharmacyEntity>,
     onAddStaff: () -> Unit,
     onToggleActive: (String, Boolean) -> Unit,
+    onDeleteStaff: (StaffEntity) -> Unit,
 ) {
+    var pendingDelete by remember { mutableStateOf<StaffEntity?>(null) }
+
+    pendingDelete?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            icon = { Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.director_staff_delete_title)) },
+            text = { Text(stringResource(R.string.director_staff_delete_body, member.fullName)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteStaff(member)
+                        pendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.director_staff_delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.director_staff_delete_cancel))
+                }
+            },
+        )
+    }
     val pharmNames = remember(pharmacies) { pharmacies.associateBy({ it.id }, { it.name }) }
 
     Column(Modifier.fillMaxSize()) {
@@ -1049,6 +1104,14 @@ private fun StaffManagementTab(
                         }
 
                         if (member.role != PermissionMatrix.DIRECTOR) {
+                            IconButton(onClick = { pendingDelete = member }) {
+                                Icon(
+                                    Icons.Filled.DeleteForever,
+                                    contentDescription = stringResource(R.string.director_staff_delete),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             Switch(
                                 checked = member.isActive,
                                 onCheckedChange = { onToggleActive(member.id, it) },

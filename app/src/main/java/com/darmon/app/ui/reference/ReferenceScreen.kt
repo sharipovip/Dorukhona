@@ -69,6 +69,7 @@ import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.DrugText
 import com.darmon.app.core.favorites.FavoritesStore
 import com.darmon.app.core.localizedDescription
 import com.darmon.app.core.localizedForm
@@ -425,7 +426,7 @@ private fun MedicineRow(
     onToggleFavorite: () -> Unit,
     onToggleCompare: () -> Unit,
 ) {
-    val primary = medicine.primaryName(lang) + (medicine.dosage?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+    val primary = medicine.primaryName(lang) + (DrugText.shortDose(medicine.dosage)?.let { " · $it" } ?: "")
     // Без подписи «МНН:» и двоеточий: в плотном списке это лишний шум.
     val subtitle = listOfNotNull(
         medicine.localizedIngredient(lang) ?: medicine.secondaryName(lang),
@@ -556,7 +557,7 @@ private fun MedicineDetailDialog(
                 DetailLine(stringResource(R.string.reference_detail_ingredient), medicine.localizedIngredient(lang))
                 DetailLine(
                     stringResource(R.string.reference_detail_form_dosage),
-                    listOfNotNull(medicine.localizedForm(lang), medicine.dosage).joinToString(" · "),
+                    DrugText.formAndDose(medicine.localizedForm(lang), medicine.dosage),
                 )
                 DetailLine(stringResource(R.string.reference_detail_manufacturer), listOfNotNull(medicine.manufacturer, medicine.country).joinToString(" · "))
                 DetailLine(stringResource(R.string.reference_detail_barcode), medicine.barcode)
@@ -652,7 +653,7 @@ private fun ComparePane(items: List<MedicineEntity>, lang: String) {
         CompareRow(label = stringResource(R.string.reference_row_medicine), cells = items.map { it.primaryName(lang) + (it.dosage?.let { d -> " ($d)" } ?: "") }, bold = true)
         CompareRow(label = stringResource(R.string.reference_row_mnn), cells = items.map { it.localizedIngredient(lang) ?: "—" })
         CompareRow(label = stringResource(R.string.reference_row_form), cells = items.map { it.localizedForm(lang) ?: "—" })
-        CompareRow(label = stringResource(R.string.reference_row_dosage), cells = items.map { it.dosage ?: "—" })
+        CompareRow(label = stringResource(R.string.reference_row_dosage), cells = items.map { DrugText.readable(it.dosage, 2) ?: "—" })
         CompareRow(label = stringResource(R.string.reference_row_manufacturer), cells = items.map { listOfNotNull(it.manufacturer, it.country).joinToString(" · ").ifBlank { "—" } })
         CompareRow(label = stringResource(R.string.reference_row_rx), cells = items.map { if (it.isPrescription) stringResource(R.string.reference_yes) else stringResource(R.string.reference_no) })
         CompareRow(label = stringResource(R.string.reference_row_barcode), cells = items.map { it.barcode ?: "—" })

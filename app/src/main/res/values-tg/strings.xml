@@ -15,7 +15,7 @@
     <string name="tab_register_org">Дорухонаи нав</string>
     <string name="field_email">Почтаи электронӣ</string>
     <string name="field_password">Рамз</string>
-    <string name="field_full_name">Ному насаб (Ф.И.О.)</string>
+    <string name="field_full_name">Ному насаб</string>
     <string name="field_pharmacy_name">Номи дорухона</string>
     <string name="field_pharmacy_address">Суроғаи филиал</string>
     <string name="field_phone">Телефон</string>
@@ -497,4 +497,23 @@
     <string name="pos_in_stock">Дар анбор ҳаст</string>
     <string name="director_top_line">%1$s баста · %2$s</string>
     <string name="pos_open_payment">Ба пардохт</string>
+    <string name="error_delete_offline">Барои нест кардан интернет лозим аст — маълумот дар сервер нест мешавад</string>
+    <string name="error_delete_self">Худатонро бо ин тугма нест кардан мумкин нест — «Нест кардани ҳисоб»-ро истифода баред</string>
+    <string name="error_delete_name_required">Барои тасдиқ номи ташкилотро нависед</string>
+    <string name="settings_delete_account">Нест кардани ҳисоб</string>
+    <string name="settings_delete_account_title">Ҳисоб ва ҳамаи маълумот нест карда шавад?</string>
+    <string name="settings_delete_account_body">Ҳисоби шумо, кормандон, анбор, чекҳо, баргардонидаҳо ва тамоми таърих пурра нест мешаванд. Барқарор кардан мумкин нест.</string>
+    <string name="settings_delete_account_warning">Ҳисоботҳои давраҳои гузашта кам мешаванд: чекҳои нестшуда дигар дар ҳисобот нестанд.</string>
+    <string name="settings_delete_account_hint">Барои тасдиқ номи ташкилоти худро нависед:</string>
+    <string name="settings_delete_account_field">Номи ташкилот</string>
+    <string name="settings_delete_account_confirm">Пурра нест кардан</string>
+    <string name="settings_delete_account_cancel">Бекор кардан</string>
+    <string name="settings_delete_account_offline">Барои нест кардани ҳисоб интернет лозим аст</string>
+    <string name="director_staff_delete">Нест кардан</string>
+    <string name="director_staff_delete_title">Корманд нест карда шавад?</string>
+    <string name="director_staff_delete_body">%1$s ва ҳамаи маълумоти ӯ — чекҳо, баргардонидаҳо, сменаҳо — пурра нест мешаванд. Барқарор кардан мумкин нест.</string>
+    <string name="director_staff_delete_confirm">Нест кардан</string>
+    <string name="director_staff_delete_cancel">Бекор кардан</string>
+    <string name="director_staff_deleted">✅ Корманд нест карда шуд</string>
+    <string name="common_loading">Боргирӣ…</string>
 </resources>

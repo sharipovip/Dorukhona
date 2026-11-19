@@ -74,7 +74,7 @@ fun ScreenTitleRow(
 @Composable
 fun LanguageToggleButton(
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 38.dp,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
 ) {
     val context = LocalContext.current
     // Берём из потока, а не читаем SharedPreferences на каждой перерисовке.
@@ -96,7 +96,7 @@ fun LanguageToggleButton(
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )

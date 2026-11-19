@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.ui.screens.SyncStatusBar
@@ -47,6 +48,7 @@ fun SyncStatusHost(
  */
 @Composable
 fun SyncStatusTopBarAction(
+    size: androidx.compose.ui.unit.Dp = 32.dp,
     viewModel: SyncViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -65,6 +67,7 @@ fun SyncStatusTopBarAction(
     SyncStatusIconButton(
         status = status,
         onClick = { showDetails = true },
+        size = size,
     )
 
     if (showDetails) {

@@ -283,7 +283,7 @@ class SalesRepository @Inject constructor(
             val language = AppLocale.current(context)
             val texts = AppLocale.contextFor(context, language)
             val notification = NotificationCompat.Builder(context, DarmonApplication.CHANNEL_LOW_STOCK)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(texts.getString(R.string.inventory_low_stock))
                 .setContentText(names.joinToString(", "))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

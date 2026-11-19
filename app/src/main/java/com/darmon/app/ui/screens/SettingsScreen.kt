@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,12 +28,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.BuildConfig
@@ -63,11 +69,104 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     syncViewModel: SyncViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
     val syncState by syncViewModel.state.collectAsStateWithLifecycle()
+    val deleteState by settingsViewModel.state.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmDeleteAccount by remember { mutableStateOf(false) }
+    var typedOrgName by remember { mutableStateOf("") }
+
+    // Название организации нужно только для диалога удаления — грузим по открытию.
+    LaunchedEffect(confirmDeleteAccount) {
+        if (confirmDeleteAccount) settingsViewModel.loadOrgName()
+    }
+
+    if (confirmDeleteAccount) {
+        val expected = deleteState.orgName
+        val matches = expected != null && typedOrgName.trim().equals(expected.trim(), ignoreCase = true)
+        AlertDialog(
+            onDismissRequest = { if (!deleteState.isDeleting) confirmDeleteAccount = false },
+            icon = { Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.settings_delete_account_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_delete_account_body))
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AccentRed,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (expected == null) {
+                        Text(
+                            text = stringResource(
+                                if (deleteState.isLoadingOrg) R.string.common_loading
+                                else R.string.settings_delete_account_offline,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        // Показываем точное название: человек должен ввести его
+                        // символ в символ, иначе сервер откажет.
+                        Text(
+                            text = expected,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = typedOrgName,
+                        onValueChange = { typedOrgName = it },
+                        singleLine = true,
+                        enabled = expected != null && !deleteState.isDeleting,
+                        label = { Text(stringResource(R.string.settings_delete_account_field)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    deleteState.error?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        settingsViewModel.deleteAccount(typedOrgName)
+                    },
+                    enabled = matches && !deleteState.isDeleting,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.settings_delete_account_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteAccount = false
+                        typedOrgName = ""
+                        settingsViewModel.clearError()
+                    },
+                    enabled = !deleteState.isDeleting,
+                ) {
+                    Text(stringResource(R.string.settings_delete_account_cancel))
+                }
+            },
+        )
+    }
 
     if (confirmSignOut) {
         AlertDialog(
@@ -282,6 +381,37 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // ---- удаление аккаунта: только директору/владельцу ----------------
+            if (PermissionMatrix.canManageStaffAndBranches(session?.staff?.role.orEmpty())) {
+                SettingsCard(title = stringResource(R.string.settings_delete_account)) {
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AccentRed,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            typedOrgName = ""
+                            settingsViewModel.clearError()
+                            confirmDeleteAccount = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_delete_account))
+                    }
+                }
             }
 
             Button(

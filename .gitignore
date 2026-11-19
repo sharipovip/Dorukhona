@@ -35,3 +35,11 @@ release.keystore
 serviceAccountKey*.json
 service-account*.json
 *-adminsdk-*.json
+
+# ---------------------------------------------------------------------------
+#  ПК-версия: настройки сервера, вшитые при сборке (пишет GitHub Actions).
+#  В репозиторий не попадают — адрес и anon-ключ берутся из Secrets.
+# ---------------------------------------------------------------------------
+desktop/src/main/resources/config.properties
+desktop/build/
+desktop/.gradle/

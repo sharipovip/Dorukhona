@@ -185,7 +185,7 @@ fun SyncStatusIconButton(
     status: SyncVisual,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 38.dp,
+    size: Dp = 32.dp,
 ) {
     FilledTonalIconButton(
         onClick = onClick,
@@ -196,7 +196,7 @@ fun SyncStatusIconButton(
             imageVector = status.icon,
             contentDescription = status.label,
             tint = status.color,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(16.dp),
         )
     }
 }

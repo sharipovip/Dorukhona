@@ -158,6 +158,18 @@ class SupabaseCloudApi @Inject constructor(
         return list.firstOrNull()
     }
 
+    /** Название организации — для подтверждения удаления аккаунта. */
+    suspend fun fetchOrganization(accessToken: String, orgId: String): SupabaseOrgDto? {
+        val list: List<SupabaseOrgDto> = client.get("$url/rest/v1/organizations") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            parameter("id", "eq.$orgId")
+            parameter("select", "id,name,owner_id")
+            parameter("limit", "1")
+        }.body()
+        return list.firstOrNull()
+    }
+
     suspend fun fetchPharmacies(accessToken: String, orgId: String): List<SupabasePharmacyDto> =
         client.get("$url/rest/v1/pharmacies") {
             header("apikey", anonKey)
@@ -227,6 +239,35 @@ class SupabaseCloudApi @Inject constructor(
             setBody(body)
         }.body()
     }
+
+    /**
+     * Удаление сотрудника вместе со всеми его данными (чеки, возвраты, смены,
+     * движения склада). Решение принимает сервер: функция public.fn_staff_delete
+     * проверяет, что вызывающий — директор этой же организации.
+     *
+     * Только online: без сети вызывать нельзя, иначе на сервере останутся данные.
+     */
+    suspend fun deleteStaffMember(accessToken: String, staffId: String): JsonObject =
+        client.post("$url/rest/v1/rpc/fn_staff_delete") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("p_staff_id", staffId) })
+        }.body()
+
+    /**
+     * Удаление своего аккаунта владельцем организации: вместе с аккаунтом
+     * удаляется вся организация (филиалы, склад, чеки, сотрудники, файлы).
+     *
+     * p_org_name — название организации, введённое вручную для подтверждения.
+     */
+    suspend fun deleteMyAccount(accessToken: String, orgName: String): JsonObject =
+        client.post("$url/rest/v1/rpc/fn_account_delete") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("p_org_name", orgName) })
+        }.body()
 
     /**
      * Загрузка файла в Supabase Storage (PUT, идемпотентно — x-upsert).

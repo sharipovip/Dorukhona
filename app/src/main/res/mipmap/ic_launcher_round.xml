@@ -1,12 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Круглая иконка для Android 7.x: тот же рисунок в круге.
+  Один и тот же рисунок используется в APK и в ПК-версии (EXE):
+  зелёный градиент, белый аптечный крест, светлая точка в центре.
+  Менять рисунок нужно сразу в трёх местах — см. docs/17_ИКОНКА.md.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#0D6E52"
-        android:pathData="M54,0 A54,54 0 1,1 53.99,0 Z" />
+    <path android:pathData="M54,0 A54,54 0 1,1 53.99,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF0D6E52" />
+                <item android:offset="0.55" android:color="#FF158463" />
+                <item android:offset="1.0" android:color="#FF094936" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M48,27 C48,24.8 49.8,23 52,23 L56,23 C58.2,23 60,24.8 60,27 L60,48 L81,48 C83.2,48 85,49.8 85,52 L85,56 C85,58.2 83.2,60 81,60 L60,60 L60,81 C60,83.2 58.2,85 56,85 L52,85 C49.8,85 48,83.2 48,81 L48,60 L27,60 C24.8,60 23,58.2 23,56 L23,52 C23,49.8 24.8,48 27,48 L48,48 Z" />

@@ -80,11 +80,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.CenterCardDialog
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.ui.components.LanguageToggleButton
 import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.ui.pos.BarcodeScannerDialog
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.DrugText
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.core.localizedForm
 import com.darmon.app.core.localizedIngredient
@@ -409,7 +411,10 @@ fun InventoryScreen(
                         }
                     }
                     SyncStatusTopBarAction()
+                    // Отступ между «облачком» синхронизации и переключателем языка
+                    Spacer(Modifier.width(6.dp))
                     LanguageToggleButton()
+                    Spacer(Modifier.width(4.dp))
                 },
             )
         },
@@ -636,7 +641,7 @@ private fun WarehouseItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    item.medicine.dosage?.takeIf { it.isNotBlank() }?.let { dose ->
+                    DrugText.shortDose(item.medicine.dosage)?.let { dose ->
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = dose,
@@ -716,7 +721,6 @@ private fun WarehouseItemCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WarehouseItemDetailDialog(
     item: WarehouseItem,
@@ -729,18 +733,10 @@ private fun WarehouseItemDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val days = item.daysToExpiry()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    // Центральная карточка с анимацией появления — не поверх нижней навигации.
+    CenterCardDialog(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -762,15 +758,14 @@ private fun WarehouseItemDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 WarehouseInfoRow(stringResource(R.string.pos_active_ingredient), item.medicine.localizedIngredient(lang))
                 WarehouseInfoRow(
                     stringResource(R.string.pos_dosage),
-                    listOfNotNull(item.medicine.localizedForm(lang), item.medicine.dosage)
-                        .joinToString(" · ").ifBlank { null },
+                    DrugText.formAndDose(item.medicine.localizedForm(lang), item.medicine.dosage),
                 )
                 WarehouseInfoRow(
                     stringResource(R.string.inventory_stock_current, Money.formatQty(item.availableMilli)),
@@ -802,7 +797,7 @@ private fun WarehouseItemDetailDialog(
                 }
             }
 
-            // Действия склада — внизу шторки, под большим пальцем
+            // Действия склада — внизу карточки
             if (canManage) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                 Text(stringResource(R.string.action_choose), fontWeight = FontWeight.SemiBold)
@@ -819,7 +814,7 @@ private fun WarehouseItemDetailDialog(
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.action_close))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
