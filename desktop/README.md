@@ -21,7 +21,7 @@ Compose Desktop и JDK 17, а не настройка сборки.
 
 | Файл | Что это |
 |---|---|
-| `Dorukhona-<версия>.exe` | Установщик: ярлык на рабочем столе и в меню «Пуск» |
+| `Dorukhona-Setup-<версия>.exe` | Установщик: ярлык на рабочем столе и в меню «Пуск» |
 
 Установщик ставит приложение в профиль пользователя (без прав администратора).
 
@@ -51,11 +51,15 @@ gradle run
 
 ```bat
 cd desktop
-gradle packageExe
+gradle createDistributable -PappVersion=1.0.0
+mkdir build\installer
+"%ProgramFiles(x86)%\NSIS\makensis.exe" /DAPP_VERSION=1.0.0 installer\dorukhona.nsi
 ```
 
-Нужен [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases) — jpackage
-использует его для `.exe`. Готовый установщик: `build/compose/binaries/main/exe/`.
+Нужен NSIS 3. Сначала Gradle создаёт папку приложения с Java, затем NSIS
+упаковывает её в `build/installer/Dorukhona-Setup-1.0.0.exe`. WiX не нужен.
+Приложение устанавливается в `%LOCALAPPDATA%\Programs\Dorukhona`.
+Установщик не подписан цифровым сертификатом; Windows может показать предупреждение.
 
 ## Из чего состоит
 
