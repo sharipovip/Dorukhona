@@ -24,6 +24,8 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 data class WarehouseItem(
     val medicine: MedicineEntity,
@@ -111,7 +113,7 @@ class InventoryRepository @Inject constructor(
         batchNumber: String,
         expiryDaysFromNow: Int,
     ) {
-        require(quantityMilli > 0) { "Количество должно быть больше 0" }
+        require(quantityMilli > 0) { AppStrings.get(R.string.inventory_error_qty_positive) }
         val now = System.currentTimeMillis()
         val expiryMillis = now + expiryDaysFromNow.coerceAtLeast(1) * 86_400_000L
 
@@ -181,12 +183,12 @@ class InventoryRepository @Inject constructor(
         quantityMilli: Long,
         reason: String,
     ) {
-        require(quantityMilli > 0) { "Количество должно быть больше 0" }
+        require(quantityMilli > 0) { AppStrings.get(R.string.inventory_error_qty_positive) }
         val now = System.currentTimeMillis()
 
         appDatabase.withTransaction {
             val current = inventoryDao.get(pharmacyId, medicineId)
-                ?: error("Препарат отсутствует на складе")
+                ?: error(AppStrings.get(R.string.inventory_error_not_on_stock))
             val deduct = minOf(quantityMilli, current.quantityMilli)
             val newQty = (current.quantityMilli - deduct).coerceAtLeast(0L)
 
@@ -239,7 +241,7 @@ class InventoryRepository @Inject constructor(
         minThresholdMilli: Long? = null,
         retailPriceMinor: Long? = null,
     ) {
-        require(countedMilli >= 0) { "Остаток не может быть отрицательным" }
+        require(countedMilli >= 0) { AppStrings.get(R.string.inventory_error_negative_stock) }
         val now = System.currentTimeMillis()
 
         appDatabase.withTransaction {

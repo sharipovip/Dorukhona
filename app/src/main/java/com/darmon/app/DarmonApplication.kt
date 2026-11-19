@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.AppStrings
 import com.darmon.app.core.CrashGuard
 import com.darmon.app.core.alerts.ExpiryScheduler
 import com.darmon.app.core.push.PushTokens
@@ -72,6 +73,10 @@ class DarmonApplication : Application(), Configuration.Provider {
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
 
         // CrashGuard уже установлен в attachBaseContext — раньше, чем здесь.
+
+        // Строки из ресурсов для слоя данных и фоновых задач: без этого
+        // AppStrings.get() вернёт пустоту, и сообщения об ошибках пропадут.
+        runCatching { AppStrings.init(this) }
 
         // Sentry и каналы уведомлений тоже не должны ронять старт:
         // на некоторых прошивках getSystemService(NotificationManager) ведёт себя странно.

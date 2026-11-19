@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.ui.components.CompactSearchField
+import com.darmon.app.ui.components.LanguageToggleButton
+import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.primaryName
 import com.darmon.app.data.local.dao.CatalogDao
@@ -59,7 +62,7 @@ import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.ui.pos.StatusBadge
-import com.darmon.app.ui.sync.SyncStatusHost
+import com.darmon.app.ui.sync.SyncStatusTopBarAction
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
 import com.darmon.app.ui.theme.AccentRed
@@ -118,6 +121,8 @@ class ReceiptsViewModel @Inject constructor(
 @Composable
 fun ReceiptsScreen(
     modifier: Modifier = Modifier,
+    /** Название аптеки для шапки (передаётся из навигации, где есть сессия). */
+    pharmacyName: String? = null,
     viewModel: ReceiptsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -231,7 +236,16 @@ fun ReceiptsScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                title = { Text(stringResource(R.string.nav_receipts), fontWeight = FontWeight.Bold) },
+                title = {
+                    ScreenTitleRow(
+                        title = stringResource(R.string.nav_receipts),
+                        pharmacyName = pharmacyName,
+                    )
+                },
+                actions = {
+                    SyncStatusTopBarAction()
+                    LanguageToggleButton()
+                },
             )
         },
     ) { padding ->
@@ -241,7 +255,6 @@ fun ReceiptsScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            SyncStatusHost()
             CompactSearchField(
                 value = receiptQuery,
                 onValueChange = { receiptQuery = it },
@@ -293,15 +306,17 @@ fun ReceiptsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp),
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column {
                                 Text(
                                     text = stringResource(R.string.pos_receipt_number, sale.receiptNo ?: sale.id.take(6)),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
                                 )
                                 Text(
                                     text = buildString {

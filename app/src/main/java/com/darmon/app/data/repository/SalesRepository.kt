@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.core.AppStrings
 
 /** Строка корзины на кассе. */
 data class CartLine(
@@ -118,7 +119,7 @@ class SalesRepository @Inject constructor(
         hasPrescription: Boolean = false,
         now: Long = System.currentTimeMillis(),
     ): CheckoutResult {
-        require(lines.isNotEmpty()) { "Корзина пуста" }
+        require(lines.isNotEmpty()) { AppStrings.get(R.string.pos_error_cart_empty) }
 
         val stocksBefore = inventoryDao.getMany(pharmacyId, lines.map { it.medicineId })
             .associateBy { it.medicineId }
@@ -127,7 +128,11 @@ class SalesRepository @Inject constructor(
             lines.forEach { line ->
                 val available = stocksBefore[line.medicineId]?.availableMilli ?: 0
                 require(available >= line.qtyMilli) {
-                    "Недостаточно товара: ${line.nameTg} (есть ${Money.formatQty(available)})"
+                    AppStrings.get(
+                        R.string.pos_error_not_enough_stock,
+                        line.nameTg,
+                        Money.formatQty(available),
+                    )
                 }
             }
         }

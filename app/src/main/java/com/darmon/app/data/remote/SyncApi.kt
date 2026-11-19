@@ -16,6 +16,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 /**
  * Единственная точка выхода в сеть.
@@ -35,7 +37,7 @@ class SyncApi @Inject constructor(
     val isConfigured: Boolean get() = base.isNotBlank()
 
     private fun requireConfigured() {
-        check(isConfigured) { "Адрес шлюза не задан (API_BASE_URL)" }
+        check(isConfigured) { AppStrings.get(R.string.error_api_not_configured) }
     }
 
     suspend fun manifest(): CatalogManifest {

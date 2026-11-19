@@ -30,6 +30,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.core.AppStrings
 
 class EmailConfirmationRequiredException(message: String) : IllegalStateException(message)
 
@@ -139,8 +140,8 @@ class AuthRepository @Inject constructor(
         if (supabaseApi.isConfigured) {
             val onlineResult = runCatching {
                 val auth = supabaseApi.signInWithPassword(cleanEmail, password)
-                val token = auth.accessToken ?: error("Токен не получен")
-                val userId = auth.user?.id ?: error("ID пользователя не получен")
+                val token = auth.accessToken ?: error(AppStrings.get(R.string.auth_error_no_token))
+                val userId = auth.user?.id ?: error(AppStrings.get(R.string.auth_error_no_user_id))
                 val remoteStaff = supabaseApi.fetchMyStaffProfile(token, userId)
                 val now = System.currentTimeMillis()
 

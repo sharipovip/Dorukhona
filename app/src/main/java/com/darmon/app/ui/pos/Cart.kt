@@ -2,6 +2,8 @@ package com.darmon.app.ui.pos
 
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.repository.CartLine
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 /**
  * Корзина кассы. Чистая логика без Android — её проверяют JVM-тесты.
@@ -21,7 +23,7 @@ data class Cart(val lines: List<CartLine> = emptyList()) {
         lines.firstOrNull { it.medicineId == medicineId }?.qtyMilli ?: 0
 
     fun add(line: CartLine, stockMilli: Long): Cart {
-        require(line.qtyMilli > 0) { "Количество должно быть положительным" }
+        require(line.qtyMilli > 0) { AppStrings.get(R.string.pos_error_qty_positive) }
 
         val existing = lines.firstOrNull { it.medicineId == line.medicineId }
         return if (existing == null) {

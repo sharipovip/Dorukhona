@@ -74,6 +74,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.ui.components.LanguageToggleButton
+import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.local.dao.CatalogDao
@@ -87,7 +89,7 @@ import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.ui.pos.StatusBadge
 import com.darmon.app.ui.export.shareReportFile
-import com.darmon.app.ui.sync.SyncStatusHost
+import com.darmon.app.ui.sync.SyncStatusTopBarAction
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
 import com.darmon.app.ui.theme.AccentBlue
@@ -383,6 +385,12 @@ fun DirectorScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
 
+    // Название аптеки (филиала) для шапки: активный филиал, иначе — первый из списка.
+    val activeBranchName = remember(state.pharmacies, state.activePharmacyId) {
+        val id = state.activePharmacyId
+        (state.pharmacies.firstOrNull { it.id == id } ?: state.pharmacies.firstOrNull())?.name
+    }
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddStaffDialog by remember { mutableStateOf(false) }
     var showAddBranchDialog by remember { mutableStateOf(false) }
@@ -517,7 +525,16 @@ fun DirectorScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                title = { Text(stringResource(R.string.director_title), fontWeight = FontWeight.Bold) },
+                title = {
+                    ScreenTitleRow(
+                        title = stringResource(R.string.director_title),
+                        pharmacyName = activeBranchName,
+                    )
+                },
+                actions = {
+                    SyncStatusTopBarAction()
+                    LanguageToggleButton()
+                },
             )
         },
     ) { padding ->
@@ -527,8 +544,6 @@ fun DirectorScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            SyncStatusHost()
-
             state.message?.let { msg ->
                 Surface(
                     onClick = viewModel::clearMessage,
@@ -827,7 +842,11 @@ private fun AnalyticsOverviewTab(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = "${Money.formatQty(stat.qtyMilli)} уп. · ${Money.format(stat.revenueMinor)}",
+                                    text = stringResource(
+                                        R.string.director_top_line,
+                                        Money.formatQty(stat.qtyMilli),
+                                        Money.format(stat.revenueMinor),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -37,8 +44,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -48,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +80,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.ui.components.CompactSearchField
+import com.darmon.app.ui.components.LanguageToggleButton
+import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.ui.pos.BarcodeScannerDialog
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
@@ -80,7 +94,7 @@ import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.data.repository.InventoryRepository
 import com.darmon.app.data.repository.WarehouseItem
-import com.darmon.app.ui.sync.SyncStatusHost
+import com.darmon.app.ui.sync.SyncStatusTopBarAction
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
 import com.darmon.app.ui.theme.AccentBlue
@@ -357,29 +371,44 @@ fun InventoryScreen(
         )
     }
 
+    // Сообщения показываем снекбаром: список под ним не сдвигается и не
+    // «прыгает», когда пришёл ответ склада.
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearMessage()
+    }
+
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 title = {
-                    Column {
-                        Text(stringResource(R.string.inventory_title), fontWeight = FontWeight.Bold)
-                        if (state.pharmacyName.isNotBlank()) {
-                            Text(
-                                text = state.pharmacyName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    // Название аптеки — на одной строке с разделом (не под ним).
+                    ScreenTitleRow(
+                        title = stringResource(R.string.inventory_title),
+                        pharmacyName = state.pharmacyName,
+                    )
                 },
                 actions = {
                     if (state.canManage) {
-                        TextButton(onClick = { showAddMedicineDialog = true }) {
-                            Text(stringResource(R.string.inventory_add_medicine), fontWeight = FontWeight.Bold)
+                        IconButton(
+                            onClick = { showAddMedicineDialog = true },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.inventory_add_medicine),
+                                tint = BrandGreenDark,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
+                    SyncStatusTopBarAction()
+                    LanguageToggleButton()
                 },
             )
         },
@@ -390,8 +419,6 @@ fun InventoryScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            SyncStatusHost()
-
             // Сводные карточки склада
             Row(
                 modifier = Modifier
@@ -433,25 +460,6 @@ fun InventoryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                 )
-            }
-
-            state.statusMessage?.let { msg ->
-                Surface(
-                    onClick = viewModel::clearMessage,
-                    color = BrandGreenLight,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = BrandGreenDark,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
             }
 
             CompactSearchField(
@@ -559,9 +567,20 @@ private fun KpiMiniCard(
         shape = RoundedCornerShape(14.dp),
         color = bg,
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.85f))
-            Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = fg)
+        Column(
+            modifier = Modifier
+                .heightIn(max = 52.dp)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(text = value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 1)
         }
     }
 }
@@ -581,13 +600,13 @@ private fun WarehouseItemCard(
         item.isLowStock -> AccentAmber
         else -> BrandGreen
     }
-    val subtitle = listOfNotNull(
-        (item.medicine.localizedIngredient(lang)?.let { ingredient ->
-            stringResource(R.string.pos_mnn_prefix, ingredient)
-        } ?: item.medicine.secondaryName(lang)),
-        item.medicine.localizedForm(lang),
-        item.medicine.dosage,
-    ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    // Компактно: иконка вместо подписи «Остаток: …», полная расшифровка —
+    // в карточке препарата снизу.
+    val stockIcon = when {
+        item.isOutOfStock -> Icons.Filled.Cancel
+        item.isLowStock -> Icons.Filled.Warning
+        else -> Icons.Filled.Inventory2
+    }
 
     Card(
         modifier = Modifier
@@ -596,84 +615,107 @@ private fun WarehouseItemCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
-                    text = item.medicine.primaryName(lang),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${Money.format(item.retailPriceMinor)} ${stringResource(R.string.unit_tjs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BrandGreenDark,
-                    maxLines = 1,
-                )
-            }
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(stockColor),
-                )
-                Text(
-                    text = when {
-                        item.isOutOfStock -> stringResource(R.string.pos_out_of_stock)
-                        item.isLowStock -> "${stringResource(R.string.inventory_low_stock)} · ${Money.formatQty(item.availableMilli)}"
-                        else -> stringResource(R.string.inventory_stock_current, Money.formatQty(item.availableMilli))
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = stockColor,
-                    maxLines = 1,
-                )
-                if (isExpired || isExpiring) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "· " + if (isExpired) stringResource(R.string.inventory_expired)
-                        else stringResource(R.string.inventory_expiring_days, days ?: 0),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isExpired) AccentRed else AccentAmber,
+                        text = item.medicine.primaryName(lang),
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    item.medicine.dosage?.takeIf { it.isNotBlank() }?.let { dose ->
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = dose,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                if (showOrderSuggestion && item.suggestedOrderMilli > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = stockIcon,
+                        contentDescription = if (item.isOutOfStock) {
+                            stringResource(R.string.pos_out_of_stock)
+                        } else {
+                            stringResource(R.string.pos_in_stock)
+                        },
+                        tint = stockColor,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.inventory_order_units, Money.formatQty(item.suggestedOrderMilli)),
+                        text = Money.formatQty(item.availableMilli),
                         style = MaterialTheme.typography.labelSmall,
-                        color = AccentBlue,
+                        color = stockColor,
                         maxLines = 1,
                     )
+                    if (isExpired || isExpiring) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Filled.EventBusy,
+                            contentDescription = if (isExpired) {
+                                stringResource(R.string.inventory_expired)
+                            } else {
+                                stringResource(R.string.inventory_expiring_days, days ?: 0)
+                            },
+                            tint = if (isExpired) AccentRed else AccentAmber,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        if (!isExpired) {
+                            Text(
+                                text = (days ?: 0).toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentAmber,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (showOrderSuggestion && item.suggestedOrderMilli > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = Money.formatQty(item.suggestedOrderMilli),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentBlue,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+
+            Text(
+                text = Money.format(item.retailPriceMinor),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = BrandGreenDark,
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = stringResource(R.string.pos_details_more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(17.dp),
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WarehouseItemDetailDialog(
     item: WarehouseItem,
@@ -686,19 +728,39 @@ private fun WarehouseItemDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val days = item.daysToExpiry()
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.medicine.primaryName(lang), fontWeight = FontWeight.Bold, maxLines = 2)
+                Text(
+                    item.medicine.primaryName(lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                )
                 item.medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-        },
-        text = {
+
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -737,25 +799,28 @@ private fun WarehouseItemDetailDialog(
                         )
                     }
                 }
-                if (canManage) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    Text(stringResource(R.string.action_choose), fontWeight = FontWeight.SemiBold)
-                    FilledTonalButton(onClick = onReceive, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.inventory_receive))
-                    }
-                    OutlinedButton(onClick = onStocktake, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.inventory_stocktake))
-                    }
-                    OutlinedButton(onClick = onWriteOff, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.inventory_write_off))
-                    }
+            }
+
+            // Действия склада — внизу шторки, под большим пальцем
+            if (canManage) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Text(stringResource(R.string.action_choose), fontWeight = FontWeight.SemiBold)
+                FilledTonalButton(onClick = onReceive, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.inventory_receive))
+                }
+                OutlinedButton(onClick = onStocktake, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.inventory_stocktake))
+                }
+                OutlinedButton(onClick = onWriteOff, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.inventory_write_off))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
-        },
-    )
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.action_close))
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
 }
 
 @Composable

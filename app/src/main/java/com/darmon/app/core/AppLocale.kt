@@ -46,6 +46,8 @@ object AppLocale {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_LOCALE, valid).apply()
         Locale.setDefault(Locale(valid))
+        // Строки для слоя данных (AppStrings) должны перечитаться на новом языке.
+        AppStrings.invalidate()
         _localeFlow.value = valid
     }
 

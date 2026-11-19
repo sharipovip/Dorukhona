@@ -20,6 +20,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 @Serializable
 data class SupabaseAuthResponse(
@@ -92,7 +94,7 @@ class SupabaseCloudApi @Inject constructor(
         get() = url.startsWith("https://") && anonKey.isNotBlank() && !url.contains("xxxx")
 
     suspend fun signInWithPassword(email: String, password: String): SupabaseAuthResponse {
-        check(isConfigured) { "Supabase не настроен" }
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         return client.post("$url/auth/v1/token?grant_type=password") {
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
@@ -109,7 +111,7 @@ class SupabaseCloudApi @Inject constructor(
         fullName: String,
         emailRedirectTo: String? = null,
     ): SupabaseAuthResponse {
-        check(isConfigured) { "Supabase не настроен" }
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         return client.post("$url/auth/v1/signup") {
             emailRedirectTo?.let { parameter("redirect_to", it) }
             header("apikey", anonKey)
@@ -123,7 +125,7 @@ class SupabaseCloudApi @Inject constructor(
     }
 
     suspend fun sendPasswordRecovery(email: String) {
-        check(isConfigured) { "Supabase не настроен" }
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         client.post("$url/auth/v1/recover") {
             parameter("redirect_to", "com.darmon.app://auth/reset")
             header("apikey", anonKey)
@@ -136,7 +138,7 @@ class SupabaseCloudApi @Inject constructor(
     }
 
     suspend fun updatePassword(recoveryAccessToken: String, newPassword: String) {
-        check(isConfigured) { "Supabase не настроен" }
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         client.put("$url/auth/v1/user") {
             header("apikey", anonKey)
             header(HttpHeaders.Authorization, "Bearer $recoveryAccessToken")

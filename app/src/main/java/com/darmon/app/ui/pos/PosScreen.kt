@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
@@ -53,6 +57,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -80,6 +86,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.R
 import com.darmon.app.ui.components.CompactSearchField
+import com.darmon.app.ui.components.LanguageToggleButton
+import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.localizedDescription
@@ -88,7 +96,7 @@ import com.darmon.app.core.localizedForm
 import com.darmon.app.core.primaryName
 import com.darmon.app.core.secondaryName
 import com.darmon.app.data.local.model.Money
-import com.darmon.app.ui.sync.SyncStatusHost
+import com.darmon.app.ui.sync.SyncStatusTopBarAction
 import com.darmon.app.ui.theme.AccentAmber
 import com.darmon.app.ui.theme.AccentAmberSoft
 import com.darmon.app.ui.theme.AccentRed
@@ -164,55 +172,32 @@ fun PosScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
                 title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.pos_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (state.pharmacyName.isNotBlank()) {
-                            Text(
-                                text = state.pharmacyName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    // Название аптеки — на одной строке с разделом (не под ним).
+                    ScreenTitleRow(
+                        title = stringResource(R.string.pos_title),
+                        pharmacyName = state.pharmacyName,
+                    )
                 },
                 actions = {
-                    // Кнопка открытия / закрытия смены
+                    // Смена: компактная иконка (было — широкая плашка с текстом)
                     val shiftOpen = state.activeShift != null
-                    Surface(
+                    IconButton(
                         onClick = viewModel::toggleShift,
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (shiftOpen) BrandGreenLight else AccentAmberSoft,
+                        modifier = Modifier.size(38.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = if (shiftOpen) Icons.Filled.StopCircle else Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = if (shiftOpen) BrandGreen else AccentAmber,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (shiftOpen) {
-                                    stringResource(R.string.pos_shift_active)
-                                } else {
-                                    stringResource(R.string.pos_shift_open)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (shiftOpen) BrandGreenDark else AccentAmber,
-                            )
-                        }
+                        Icon(
+                            imageVector = if (shiftOpen) Icons.Filled.StopCircle else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (shiftOpen) R.string.pos_shift_active else R.string.pos_shift_open,
+                            ),
+                            tint = if (shiftOpen) BrandGreen else AccentAmber,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
-
+                    // Синхронизация: только иконка состояния (подробности — в шторке)
+                    SyncStatusTopBarAction()
+                    // Язык: «ТҶ» / «РУ» — переключение прямо из шапки
+                    LanguageToggleButton()
                 },
             )
         },
@@ -238,8 +223,6 @@ fun PosScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            SyncStatusHost()
-
             state.message?.let { text ->
                 Banner(
                     text = text,
@@ -357,7 +340,7 @@ fun PosScreen(
     }
 
     state.selectedDetailItem?.let { selected ->
-        MedicineDetailsDialog(
+        MedicineDetailsSheet(
             item = selected,
             analogs = state.selectedDetailAnalogs,
             lang = lang,
@@ -408,14 +391,22 @@ private fun SearchResultCard(
     onInspect: () -> Unit,
 ) {
     val title = item.medicine.primaryName(lang)
-    val subtitle = listOfNotNull(
-        item.medicine.localizedIngredient(lang)?.let { stringResource(R.string.pos_mnn_prefix, it) },
-        item.dosage,
-    ).filter { it.isNotBlank() }.joinToString(" · ")
     val stockColor = when {
         item.isOutOfStock -> AccentRed
         item.isLowStock -> AccentAmber
         else -> BrandGreen
+    }
+    // Статус наличия — иконкой (текст «Доступно/Нет в наличии» остался только
+    // в подробностях и в описании для TalkBack), чтобы строка была низкой.
+    val stockIcon = when {
+        item.isOutOfStock -> Icons.Filled.Cancel
+        item.isLowStock -> Icons.Filled.Warning
+        else -> Icons.Filled.Inventory2
+    }
+    val stockDescription = when {
+        item.isOutOfStock -> stringResource(R.string.pos_out_of_stock)
+        item.isLowStock -> stringResource(R.string.pos_low_stock)
+        else -> stringResource(R.string.pos_in_stock)
     }
 
     Card(
@@ -429,20 +420,34 @@ private fun SearchResultCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 5.dp),
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    item.dosage?.takeIf { it.isNotBlank() }?.let { dose ->
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = dose,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                     if (item.medicine.isPrescription) {
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = stringResource(R.string.pos_rx_badge),
                             style = MaterialTheme.typography.labelSmall,
@@ -451,43 +456,23 @@ private fun SearchResultCard(
                             maxLines = 1,
                         )
                     }
-                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = stringResource(R.string.pos_favorites),
-                            tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = stockIcon,
+                        contentDescription = stockDescription,
+                        tint = stockColor,
+                        modifier = Modifier.size(15.dp),
                     )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(stockColor),
-                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = when {
-                            item.isOutOfStock -> stringResource(R.string.pos_out_of_stock)
-                            item.isLowStock -> "${stringResource(R.string.pos_low_stock)} · ${item.stockText}"
-                            else -> stringResource(R.string.pos_stock_indicator, item.stockText)
-                        },
+                        text = item.stockText,
                         style = MaterialTheme.typography.labelSmall,
                         color = stockColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (inCartMilli > 0) {
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.pos_selected_count, Money.formatQty(inCartMilli)),
                             style = MaterialTheme.typography.labelSmall,
@@ -498,59 +483,92 @@ private fun SearchResultCard(
                 }
             }
 
-            Spacer(Modifier.width(5.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "${item.priceText} ${stringResource(R.string.unit_tjs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandGreenDark,
-                    maxLines = 1,
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = stringResource(R.string.pos_favorites),
+                    tint = if (isFavorite) Color(0xFFE7A614) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
                 )
-                IconButton(
-                    onClick = if (item.isOutOfStock) onInspect else onAdd,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = if (item.isOutOfStock) Icons.Filled.AutoAwesome else Icons.Filled.Add,
-                        contentDescription = stringResource(if (item.isOutOfStock) R.string.reference_analogs else R.string.pos_add),
-                        tint = if (item.isOutOfStock) BrandGreen else BrandGreenDark,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            }
+            Text(
+                text = item.priceText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = BrandGreenDark,
+                maxLines = 1,
+            )
+            IconButton(
+                onClick = if (item.isOutOfStock) onInspect else onAdd,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = if (item.isOutOfStock) Icons.Filled.AutoAwesome else Icons.Filled.Add,
+                    contentDescription = stringResource(if (item.isOutOfStock) R.string.reference_analogs else R.string.pos_add),
+                    tint = if (item.isOutOfStock) BrandGreen else BrandGreenDark,
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
     }
 }
 
+/**
+ * Карточка препарата открывается СНИЗУ (ModalBottomSheet), а не диалогом
+ * по центру: список под ней не сдвигается и не меняет высоту, а сама
+ * карточка выглядит аккуратно и читаемо.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MedicineDetailsDialog(
+private fun MedicineDetailsSheet(
     item: PosItemUi,
     analogs: List<PosItemUi>,
     lang: String,
     onAdd: (PosItemUi) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Шапка карточки
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.medicine.primaryName(lang), fontWeight = FontWeight.Bold, maxLines = 2)
+                Text(
+                    item.medicine.primaryName(lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                )
                 item.medicine.secondaryName(lang)?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-        },
-        text = {
+
+            if (item.medicine.isPrescription) {
+                StatusBadge(stringResource(R.string.pos_rx_badge), AccentRedSoft, AccentRed)
+            }
+
             Column(
                 modifier = Modifier
-                    .heightIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 430.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (item.medicine.isPrescription) {
-                    StatusBadge(stringResource(R.string.pos_rx_badge), AccentRedSoft, AccentRed)
-                }
                 DetailInfoRow(
                     stringResource(R.string.pos_active_ingredient),
                     item.medicine.localizedIngredient(lang),
@@ -605,34 +623,49 @@ private fun MedicineDetailsDialog(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${analog.priceText} ${stringResource(R.string.unit_tjs)} · ${stringResource(R.string.pos_stock_indicator, analog.stockText)}",
+                                    analog.priceText + " " + stringResource(R.string.unit_tjs),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             TextButton(onClick = { onAdd(analog) }) {
-                                Text(stringResource(R.string.pos_add))
+                                Text(stringResource(R.string.pos_add), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (!item.isOutOfStock) {
-                Button(onClick = { onAdd(item) }) {
-                    Text("${stringResource(R.string.pos_add)} · ${item.priceText} ${stringResource(R.string.unit_tjs)}")
+
+            // Действия внизу шторки — под большим пальцем
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!item.isOutOfStock) {
+                    Button(
+                        onClick = { onAdd(item) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.pos_add) + " · " + item.priceText + " " +
+                                stringResource(R.string.unit_tjs),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
-            } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = if (item.isOutOfStock) Modifier.weight(1f) else Modifier,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(stringResource(R.string.action_close), style = MaterialTheme.typography.labelMedium)
+                }
             }
-        },
-        dismissButton = {
-            if (!item.isOutOfStock) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
-            }
-        },
-    )
+            Spacer(Modifier.height(10.dp))
+        }
+    }
 }
 
 @Composable
@@ -751,39 +784,45 @@ private fun CartPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                        .heightIn(min = 44.dp)
+                        .padding(horizontal = 12.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (state.cart.isEmpty()) {
-                                stringResource(R.string.pos_cart_title)
-                            } else {
-                                stringResource(R.string.pos_cart_summary, state.itemsCount)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (state.cart.isEmpty()) {
-                            Text(
-                                stringResource(R.string.pos_cart_empty),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Одна строка: что в чеке · итог · быстрая оплата · развернуть.
+                    Text(
+                        text = if (state.cart.isEmpty()) {
+                            stringResource(R.string.pos_cart_title)
+                        } else {
+                            stringResource(R.string.pos_cart_summary, state.itemsCount)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (state.cart.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else BrandGreenDark,
+                        maxLines = 1,
+                    )
+                    if (state.cart.isNotEmpty()) {
+                        // Не оплачиваем одним касанием: открываем способы оплаты,
+                        // иначе кассир может случайно закрыть чек «наличными».
+                        IconButton(
+                            onClick = { expanded = true },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = stringResource(R.string.pos_open_payment),
+                                tint = BrandGreen,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                    }
-                    if (state.cart.isNotEmpty()) {
-                        Text(
-                            text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = BrandGreenDark,
-                            maxLines = 1,
-                        )
                     }
                     Icon(
                         imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -800,8 +839,8 @@ private fun CartPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 410.dp)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .heightIn(max = 380.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     if (state.cart.isEmpty()) {
                         Text(

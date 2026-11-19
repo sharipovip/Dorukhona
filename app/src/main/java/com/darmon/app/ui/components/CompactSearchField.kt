@@ -47,29 +47,29 @@ fun CompactSearchField(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
-            modifier = Modifier.weight(1f).height(48.dp),
-            shape = RoundedCornerShape(13.dp),
+            modifier = Modifier.weight(1f).height(40.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(
-                modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                modifier = Modifier.padding(start = 10.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 8.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = 7.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(BrandGreen),
@@ -79,7 +79,7 @@ fun CompactSearchField(
                             if (value.isEmpty()) {
                                 Text(
                                     text = placeholder,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
@@ -91,12 +91,12 @@ fun CompactSearchField(
                 if (value.isNotEmpty()) {
                     IconButton(
                         onClick = { onValueChange("") },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = stringResource(R.string.action_clear),
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -106,8 +106,8 @@ fun CompactSearchField(
         if (onScan != null) {
             Surface(
                 onClick = onScan,
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = BrandGreenLight,
                 contentColor = BrandGreen,
             ) {
@@ -115,7 +115,7 @@ fun CompactSearchField(
                     Icon(
                         imageVector = Icons.Filled.QrCodeScanner,
                         contentDescription = scanDescription ?: stringResource(R.string.pos_scan),
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }

@@ -24,6 +24,8 @@ import timber.log.Timber
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 data class SyncReport(
     val pushed: Int = 0,
@@ -61,10 +63,10 @@ class SyncEngine @Inject constructor(
         runCatching { catalogUpdater.seedCatalogIfEmpty() }
 
         val pharmacyId = settings.pharmacyIdValue()
-            ?: return SyncReport(fatalError = "Филиал не выбран")
+            ?: return SyncReport(fatalError = AppStrings.get(R.string.sync_error_no_pharmacy))
 
         if (!api.isConfigured && !supabaseApi.isConfigured) {
-            return SyncReport(fatalError = "Работаем автономно (локальный SQLite)")
+            return SyncReport(fatalError = AppStrings.get(R.string.sync_local_only_report))
         }
 
         syncQueueDao.resetStuck()
@@ -85,7 +87,10 @@ class SyncEngine @Inject constructor(
                 }
                 .onFailure {
                     Timber.w(it, "Отправка через шлюз не удалась")
-                    report = report.copy(networkError = true, fatalError = it.message)
+                    report = report.copy(
+                        networkError = true,
+                        fatalError = AppStrings.get(R.string.sync_error_gateway_push),
+                    )
                 }
 
             runCatching { pullViaGateway(pharmacyId) }
@@ -99,13 +104,16 @@ class SyncEngine @Inject constructor(
             // пропущенные push/pull не должны выглядеть как подтверждённый успех.
             val token = settings.accessTokenValue()
             if (token.isNullOrBlank()) {
-                report = report.copy(fatalError = "Нет действующей сессии Supabase")
+                report = report.copy(fatalError = AppStrings.get(R.string.sync_error_no_session))
             } else {
                 runCatching { pushDirectToSupabase(token) }
                     .onSuccess { pushed -> report = report.copy(pushed = pushed) }
                     .onFailure {
                         Timber.w(it, "Прямая отправка в Supabase отложена")
-                        report = report.copy(networkError = true, fatalError = it.message)
+                        report = report.copy(
+                            networkError = true,
+                            fatalError = AppStrings.get(R.string.sync_error_direct_push),
+                        )
                     }
 
                 runCatching { pullDirectFromSupabase(token, pharmacyId) }
@@ -124,7 +132,10 @@ class SyncEngine @Inject constructor(
         } else {
             // A failed pull can have no exception message in fatalError; keep a
             // non-empty marker so the UI never reports an unconfirmed sync as OK.
-            settings.setLastError(report.fatalError?.takeIf { it.isNotBlank() } ?: "Синхронизация не подтверждена")
+            settings.setLastError(
+                report.fatalError?.takeIf { it.isNotBlank() }
+                    ?: AppStrings.get(R.string.sync_error_not_confirmed),
+            )
         }
         return report
     }
@@ -200,10 +211,10 @@ class SyncEngine @Inject constructor(
                 val item = byUuid[op.clientUuid] ?: return@forEach
                 syncQueueDao.markConflict(
                     id = item.localId,
-                    error = op.reason ?: "операция отклонена",
+                    error = op.reason ?: AppStrings.get(R.string.sync_op_rejected),
                     neverAt = Long.MAX_VALUE,
                 )
-                salesDao.markNeedsReview(op.clientUuid, op.reason ?: "операция отклонена")
+                salesDao.markNeedsReview(op.clientUuid, op.reason ?: AppStrings.get(R.string.sync_op_rejected))
                 rejected++
             }
 
@@ -213,7 +224,7 @@ class SyncEngine @Inject constructor(
                 val attempts = item.attempts + 1
                 syncQueueDao.markError(
                     id = item.localId,
-                    error = "операция не подтверждена",
+                    error = AppStrings.get(R.string.sync_op_unconfirmed),
                     nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
                 )
             }
@@ -436,7 +447,7 @@ class SyncEngine @Inject constructor(
                 val attempts = item.attempts + 1
                 syncQueueDao.markError(
                     id = item.localId,
-                    error = "ожидание синхронизации",
+                    error = AppStrings.get(R.string.sync_op_waiting),
                     nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
                 )
             }

@@ -19,6 +19,8 @@ import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.darmon.app.R
+import com.darmon.app.core.AppStrings
 
 /**
  * Возвраты покупателей (сторно).
@@ -86,22 +88,25 @@ class ReturnsRepository @Inject constructor(
         deviceId: String? = null,
         now: Long = System.currentTimeMillis(),
     ): Result<SaleReturnEntity> = runCatching {
-        require(lines.isNotEmpty()) { "Не выбрано ни одной позиции" }
-        require(lines.values.all { it > 0 }) { "Количество должно быть больше нуля" }
+        require(lines.isNotEmpty()) { AppStrings.get(R.string.returns_error_no_lines) }
+        require(lines.values.all { it > 0 }) { AppStrings.get(R.string.returns_error_qty_positive) }
 
-        val sale = salesDao.byId(saleId) ?: error("Чек не найден")
+        val sale = salesDao.byId(saleId) ?: error(AppStrings.get(R.string.returns_error_receipt_not_found))
         val items = salesDao.items(saleId).associateBy { it.medicineId }
 
         // проверка «не больше, чем продано»
         val checked = mutableListOf<Triple<String, Long, Long>>() // medicineId, qty, price
         lines.forEach { (medicineId, qty) ->
             val item = items[medicineId]
-                ?: error("В чеке нет такой позиции — возврат невозможен")
+                ?: error(AppStrings.get(R.string.returns_error_item_not_in_receipt))
             val already = returnsDao.returnedQtyFor(saleId, medicineId)
             val remaining = item.quantityMilli - already
             require(qty <= remaining) {
-                "По «${item.medicineNameTg}» можно вернуть не больше " +
-                    "${Money.formatQty(remaining)} — остальное уже возвращено"
+                AppStrings.get(
+                    R.string.returns_error_exceeds_remaining,
+                    item.medicineNameTg,
+                    Money.formatQty(remaining),
+                )
             }
             checked += Triple(medicineId, qty, item.priceMinor)
         }

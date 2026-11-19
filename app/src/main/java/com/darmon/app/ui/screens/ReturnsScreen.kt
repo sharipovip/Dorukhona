@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.ui.components.CompactSearchField
-import com.darmon.app.ui.sync.SyncStatusHost
+import com.darmon.app.ui.sync.SyncStatusTopBarAction
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.local.dao.ReturnsDao
@@ -274,10 +274,14 @@ fun ReturnsScreen(
                         Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
+                actions = {
+                    SyncStatusTopBarAction()
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = BrandGreen,
                     titleContentColor = Color.White,
                     navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White,
                 ),
             )
         },
@@ -288,7 +292,6 @@ fun ReturnsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            SyncStatusHost()
             when (step) {
                 // ---------------------------------------------------------- список
                 0 -> {

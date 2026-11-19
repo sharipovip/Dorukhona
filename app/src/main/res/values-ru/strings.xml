@@ -464,4 +464,37 @@
     <string name="inventory_sku_label">Позиций</string>
     <string name="receipts_search_hint">Поиск по номеру чека или покупателю</string>
     <string name="receipts_no_matches">Подходящие чеки не найдены</string>
+
+    <!-- ==== Сообщения из слоя данных (локализованы через AppStrings) ==== -->
+    <string name="error_cloud_not_configured">Сервер не настроен</string>
+    <string name="error_api_not_configured">Адрес сервера не задан</string>
+    <string name="sync_error_no_pharmacy">Филиал не выбран</string>
+    <string name="sync_local_only_report">Работаем автономно (локальная база)</string>
+    <string name="sync_error_no_session">Нет активной сессии сервера</string>
+    <string name="sync_error_not_confirmed">Синхронизация не подтверждена</string>
+    <string name="sync_error_gateway_push">Не удалось отправить данные на сервер</string>
+    <string name="sync_error_direct_push">Не удалось отправить данные в облако</string>
+    <string name="sync_op_rejected">Операция отклонена</string>
+    <string name="sync_op_unconfirmed">Операция не подтверждена</string>
+    <string name="sync_op_waiting">Ожидание синхронизации</string>
+    <string name="auth_error_no_token">Не удалось получить доступ к серверу</string>
+    <string name="auth_error_no_user_id">Не удалось определить пользователя</string>
+    <string name="inventory_error_qty_positive">Количество должно быть больше нуля</string>
+    <string name="inventory_error_not_on_stock">Препарат отсутствует на складе</string>
+    <string name="inventory_error_negative_stock">Остаток не может быть отрицательным</string>
+    <string name="returns_error_no_lines">Не выбрано ни одной позиции</string>
+    <string name="returns_error_qty_positive">Количество должно быть больше нуля</string>
+    <string name="returns_error_receipt_not_found">Чек не найден</string>
+    <string name="returns_error_item_not_in_receipt">Такой позиции нет в чеке — возврат невозможен</string>
+    <string name="returns_error_exceeds_remaining">По «%1$s» можно вернуть не больше %2$s — остальное уже возвращено</string>
+    <string name="pos_error_cart_empty">Корзина пуста</string>
+    <string name="pos_error_not_enough_stock">Недостаточно товара: %1$s (в наличии %2$s)</string>
+    <string name="pos_error_qty_positive">Количество должно быть положительным</string>
+    <string name="sync_details_title">Синхронизация</string>
+    <string name="sync_details_no_network">Нет сети</string>
+    <string name="common_units_short">уп.</string>
+    <string name="pos_details_more">Подробнее</string>
+    <string name="pos_in_stock">В наличии</string>
+    <string name="director_top_line">%1$s уп. · %2$s</string>
+    <string name="pos_open_payment">К оплате</string>
 </resources>

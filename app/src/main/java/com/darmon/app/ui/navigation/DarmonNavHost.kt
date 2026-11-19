@@ -214,7 +214,7 @@ fun DarmonNavHost(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(52.dp),
+                            .height(44.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -233,27 +233,27 @@ fun DarmonNavHost(
                                             }
                                         }
                                     }
-                                    .padding(vertical = 3.dp),
+                                    .padding(vertical = 1.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(if (selected) BrandGreenLight else MaterialTheme.colorScheme.surface)
-                                        .padding(horizontal = 11.dp, vertical = 2.dp),
+                                        .padding(horizontal = 9.dp, vertical = 1.dp),
                                 ) {
                                     Icon(
                                         tab.icon,
                                         contentDescription = stringResource(tab.labelRes),
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(17.dp),
                                         tint = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Text(
                                     text = stringResource(tab.labelRes),
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -317,7 +317,7 @@ fun DarmonNavHost(
                 ReturnsScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.RECEIPTS) {
-                ReceiptsScreen()
+                ReceiptsScreen(pharmacyName = session?.pharmacy?.name)
             }
             composable(Routes.DIRECTOR) {
                 DirectorScreen(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -425,9 +426,9 @@ private fun MedicineRow(
     onToggleCompare: () -> Unit,
 ) {
     val primary = medicine.primaryName(lang) + (medicine.dosage?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+    // Без подписи «МНН:» и двоеточий: в плотном списке это лишний шум.
     val subtitle = listOfNotNull(
-        medicine.localizedIngredient(lang)?.let { stringResource(R.string.pos_mnn_prefix, it) }
-            ?: medicine.secondaryName(lang),
+        medicine.localizedIngredient(lang) ?: medicine.secondaryName(lang),
         medicine.localizedForm(lang),
     ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
 
@@ -439,12 +440,15 @@ private fun MedicineRow(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(BrandGreen.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
@@ -488,7 +492,7 @@ private fun MedicineRow(
                     maxLines = 1,
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                     contentDescription = stringResource(R.string.pos_favorites),
@@ -496,7 +500,7 @@ private fun MedicineRow(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(onClick = onToggleCompare, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onToggleCompare, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Filled.CompareArrows,
                     contentDescription = stringResource(R.string.reference_tab_compare),

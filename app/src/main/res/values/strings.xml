@@ -198,7 +198,7 @@
     <string name="action_allow">Иҷозат додан</string>
     <string name="error_title">Хатогӣ</string>
     <string name="pos_favorites">★ Дӯстдошта</string>
-    <string name="pos_mnn_prefix">МНН: %1$s</string>
+    <string name="pos_mnn_prefix">Номи байналмилалӣ: %1$s</string>
     <string name="pos_barcode_registry">Рамзи штрихӣ / Реестр</string>
     <string name="pos_customer">Харидор</string>
     <string name="pos_reset_customer">Бозгашт ба харидори беном</string>
@@ -277,7 +277,7 @@
     <string name="reference_equiv_group">Гурӯҳи дору якхела аст — аналогҳо эҳтимол доранд. Вояро муқоиса кунед.</string>
     <string name="reference_equiv_different">Гурӯҳҳои дору гуногунанд — доруҳо якдигарро иваз намекунанд.</string>
     <string name="reference_row_medicine">Дору</string>
-    <string name="reference_row_mnn">МНН</string>
+    <string name="reference_row_mnn">Номи байналмилалӣ</string>
     <string name="reference_row_form">Шакл</string>
     <string name="reference_row_dosage">Воя</string>
     <string name="reference_row_manufacturer">Истеҳсолкунанда</string>
@@ -473,4 +473,37 @@
     <string name="inventory_sku_label">Номгӯй</string>
     <string name="receipts_search_hint">Ҷустуҷӯи рақами чек ё харидор</string>
     <string name="receipts_no_matches">Чекҳои мувофиқ ёфт нашуданд</string>
+
+    <!-- ==== Сообщения из слоя данных (локализованы через AppStrings) ==== -->
+    <string name="error_cloud_not_configured">Сервер танзим нашудааст</string>
+    <string name="error_api_not_configured">Суроғаи сервер муайян нашудааст</string>
+    <string name="sync_error_no_pharmacy">Филиал интихоб нашудааст</string>
+    <string name="sync_local_only_report">Мустақилона кор мекунем (базаи маҳаллӣ)</string>
+    <string name="sync_error_no_session">Сессияи фаъоли сервер нест</string>
+    <string name="sync_error_not_confirmed">Ҳамоҳангсозӣ тасдиқ нашуд</string>
+    <string name="sync_error_gateway_push">Ирсоли маълумот ба сервер муяссар нашуд</string>
+    <string name="sync_error_direct_push">Ирсоли маълумот ба абр муяссар нашуд</string>
+    <string name="sync_op_rejected">Амалиёт рад карда шуд</string>
+    <string name="sync_op_unconfirmed">Амалиёт тасдиқ нашуд</string>
+    <string name="sync_op_waiting">Интизори ҳамоҳангсозӣ</string>
+    <string name="auth_error_no_token">Дастрасӣ ба сервер гирифта нашуд</string>
+    <string name="auth_error_no_user_id">Корбар муайян нашуд</string>
+    <string name="inventory_error_qty_positive">Миқдор бояд аз сифр зиёд бошад</string>
+    <string name="inventory_error_not_on_stock">Дору дар анбор нест</string>
+    <string name="inventory_error_negative_stock">Боқимонда манфӣ шуда наметавонад</string>
+    <string name="returns_error_no_lines">Ягон мавқеъ интихоб нашудааст</string>
+    <string name="returns_error_qty_positive">Миқдор бояд аз сифр зиёд бошад</string>
+    <string name="returns_error_receipt_not_found">Чек ёфт нашуд</string>
+    <string name="returns_error_item_not_in_receipt">Чунин мавқеъ дар чек нест — баргардондан мумкин нест</string>
+    <string name="returns_error_exceeds_remaining">Аз «%1$s» на бештар аз %2$s баргардондан мумкин нест — боқимонда аллакай баргардонда шудааст</string>
+    <string name="pos_error_cart_empty">Сабад холӣ аст</string>
+    <string name="pos_error_not_enough_stock">Дору нокифоя аст: %1$s (дар анбор %2$s)</string>
+    <string name="pos_error_qty_positive">Миқдор бояд мусбат бошад</string>
+    <string name="sync_details_title">Ҳамоҳангсозӣ</string>
+    <string name="sync_details_no_network">Интернет нест</string>
+    <string name="common_units_short">баста</string>
+    <string name="pos_details_more">Муфассал</string>
+    <string name="pos_in_stock">Дар анбор ҳаст</string>
+    <string name="director_top_line">%1$s баста · %2$s</string>
+    <string name="pos_open_payment">Ба пардохт</string>
 </resources>
