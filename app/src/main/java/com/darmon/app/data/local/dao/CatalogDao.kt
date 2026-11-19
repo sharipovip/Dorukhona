@@ -45,6 +45,23 @@ interface CatalogDao {
     @Query("SELECT * FROM medicines WHERE deleted = 0 ORDER BY name_tg ASC LIMIT :limit")
     suspend fun fuzzyCandidates(limit: Int = 5000): List<MedicineEntity>
 
+    /**
+     * Витрина «бе ретсепт»: препараты одной категории.
+     * Сортировка по дозе (сначала самое сильное) — прямо в SQL, чтобы
+     * не тянуть весь каталог в память на слабых телефонах.
+     */
+    @Query(
+        """
+        SELECT * FROM medicines
+        WHERE deleted = 0
+          AND (:category = '' OR category_key = :category)
+          AND (:otcOnly = 0 OR is_otc = 1)
+        ORDER BY dose_mg DESC, name_tg ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun byCategory(category: String, otcOnly: Int, limit: Int): List<MedicineEntity>
+
     @Query("SELECT * FROM medicines WHERE barcode = :barcode AND deleted = 0 LIMIT 1")
     suspend fun byBarcode(barcode: String): MedicineEntity?
 

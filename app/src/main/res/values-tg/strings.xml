@@ -308,7 +308,7 @@
     <string name="fallback_copy_done">Нусха шуд ✓</string>
     <string name="fallback_clip_title">Дорухона, хатои оғоз</string>
     <string name="fallback_close">Пӯшидан</string>
-    <string name="fallback_version">Версия: </string>
+    <string name="fallback_version">Нусха: </string>
     <string name="fallback_device">Дастгоҳ: </string>
     <string name="fallback_time">Вақт: </string>
     <string name="auth_invalid_username">Логин бояд 3–32 аломат дошта бошад: ҳарфҳои лотинӣ, рақам, нуқта, дефис ё хатти зер.</string>
@@ -409,7 +409,7 @@
     <!-- Локализация интерфейса, кассы и авторизации -->
     <string name="crash_log_time">Вақт: %1$s</string>
     <string name="crash_log_thread">Ҷараён: %1$s</string>
-    <string name="crash_log_version">Версия: %1$s</string>
+    <string name="crash_log_version">Нусха: %1$s</string>
     <string name="crash_log_android">Android: %1$s (SDK %2$d)</string>
     <string name="crash_log_device">Дастгоҳ: %1$s %2$s</string>
     <string name="crash_log_abi">Меъмории ABI: %1$s</string>
@@ -433,7 +433,7 @@
     <string name="settings_permissions_hint">Иҷозатҳои камера ва огоҳиномаҳоро дар танзимоти Android идора кунед.</string>
     <string name="settings_open_android">Танзимоти Android-ро кушодан</string>
     <string name="settings_about_title">Дар бораи барнома</string>
-    <string name="settings_version">Версия: %1$s</string>
+    <string name="settings_version">Нусха: %1$s</string>
     <string name="settings_creator">Офаранда: Парвиз Шарипов · SHARIPOV</string>
     <string name="settings_sign_out">Баромадан аз ҳисоб</string>
     <string name="settings_sign_out_confirm_title">Аз ҳисоб бароед?</string>
@@ -541,4 +541,31 @@
     <string name="qr_setup_note">Матни QR танҳо дар ин дастгоҳ нигоҳ дошта мешавад ва ба сервер намеравад.</string>
     <string name="qr_setup_save">Нигоҳ доштан</string>
     <string name="qr_setup_saved">Танзимоти QR нигоҳ дошта шуд</string>
+
+
+    <!-- Категории «бе ретсепт» (обновление 9) -->
+    <string name="cat_all">Ҳама</string>
+    <string name="cat_pain">Дарди сар ва табларза</string>
+    <string name="cat_stomach">Дарди шикам</string>
+    <string name="cat_heart">Дил ва фишор</string>
+    <string name="cat_cold">Шамолхӯрӣ ва гулӯ</string>
+    <string name="cat_allergy">Аллергия</string>
+    <string name="cat_skin">Пӯст ва захм</string>
+    <string name="cat_eyes">Чашм ва гӯш</string>
+    <string name="cat_nerves">Асаб ва хоб</string>
+    <string name="cat_vitamins">Витаминҳо</string>
+    <string name="cat_antibiotics">Зидди микробҳо</string>
+    <string name="cat_womens">Барои занон</string>
+    <string name="cat_diabetes">Диабет</string>
+    <string name="cat_liver">Ҷигар</string>
+    <string name="cat_blood">Хун ва инфузия</string>
+    <string name="cat_hormones">Ҳормонҳо</string>
+    <string name="cat_vaccines">Ваксинаҳо</string>
+    <string name="cat_oncology">Саратон</string>
+    <string name="cat_other">Дигар</string>
+    <string name="cat_pick_hint">Категория — барои фурӯши бе ретсепт</string>
+    <string name="sort_title">Тартиб:</string>
+    <string name="sort_dose">Воя (калон→хурд)</string>
+    <string name="sort_price">Нарх (арзон→қиммат)</string>
+    <string name="sort_name">Ном (А→Я)</string>
 </resources>

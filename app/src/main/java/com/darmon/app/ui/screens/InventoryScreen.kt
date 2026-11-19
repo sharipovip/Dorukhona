@@ -80,6 +80,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.catalog.MedCategory
+import com.darmon.app.ui.pos.CategoryPickerRow
+import com.darmon.app.core.catalog.MedCategory
 import com.darmon.app.ui.components.CenterCardDialog
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.ui.components.LanguageToggleButton
@@ -251,6 +254,7 @@ class InventoryViewModel @Inject constructor(
         qtyText: String,
         purchaseText: String,
         retailText: String,
+        categoryKey: String = "other",
     ) {
         val pharm = state.value.pharmacyId ?: return
         viewModelScope.launch {
@@ -270,6 +274,7 @@ class InventoryViewModel @Inject constructor(
                     purchasePriceMinor = purchase,
                     retailPriceMinor = retail,
                     minThresholdMilli = 10_000L,
+                    categoryKey = categoryKey,
                 )
             }.onSuccess {
                 msgFlow.value = text(R.string.inventory_medicine_added)
@@ -320,9 +325,9 @@ fun InventoryScreen(
 
     if (showAddMedicineDialog) {
         AddCustomMedicineDialog(
-            onSave = { tg, ru, ing, dos, bc, qty, pur, ret ->
+            onSave = { tg, ru, ing, dos, bc, qty, pur, ret, cat ->
                 showAddMedicineDialog = false
-                viewModel.addMedicine(tg, ru, ing, dos, bc, qty, pur, ret)
+                viewModel.addMedicine(tg, ru, ing, dos, bc, qty, pur, ret, cat)
             },
             onDismiss = { showAddMedicineDialog = false },
         )
@@ -988,13 +993,15 @@ private fun StockOperationDialog(
 
 @Composable
 private fun AddCustomMedicineDialog(
-    onSave: (tg: String, ru: String, ing: String, dos: String, bc: String, qty: String, pur: String, ret: String) -> Unit,
+    onSave: (tg: String, ru: String, ing: String, dos: String, bc: String, qty: String, pur: String, ret: String, category: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var nameTg by remember { mutableStateOf("") }
     var nameRu by remember { mutableStateOf("") }
     var ingredient by remember { mutableStateOf("") }
     var dosage by remember { mutableStateOf("500 мг") }
+    // Категория нового препарата: по умолчанию «Дигар», можно выбрать любую
+    var category by remember { mutableStateOf(MedCategory.OTHER.key) }
     var barcode by remember { mutableStateOf("") }
     var scannerOpen by remember { mutableStateOf(false) }
     var qty by remember { mutableStateOf("30") }
@@ -1028,6 +1035,10 @@ private fun AddCustomMedicineDialog(
                         label = { Text(stringResource(R.string.inventory_name_ru)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    CategoryPickerRow(
+                        selected = category,
+                        onSelect = { category = it },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -1096,7 +1107,7 @@ private fun AddCustomMedicineDialog(
                 }
             },
             confirmButton = {
-                Button(onClick = { onSave(nameTg, nameRu, ingredient, dosage, barcode, qty, purchase, retail) }) {
+                Button(onClick = { onSave(nameTg, nameRu, ingredient, dosage, barcode, qty, purchase, retail, category) }) {
                     Text(stringResource(R.string.action_save))
                 }
             },

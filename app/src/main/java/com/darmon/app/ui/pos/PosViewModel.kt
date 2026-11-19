@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
+import com.darmon.app.core.catalog.MedCategory
+import com.darmon.app.core.catalog.MedSort
 import com.darmon.app.core.compat.CompatibilityChecker
 import com.darmon.app.core.customers.CustomerJournal
 import com.darmon.app.core.payments.QrPaymentConfig
@@ -84,6 +86,10 @@ data class PosUiState(
     val staffName: String = "",
     val query: String = "",
     val activeFilter: PosFilter = PosFilter.ALL,
+    /** Выбранная категория «бе ретсепт»; null — обычная витрина/поиск. */
+    val activeCategory: String? = null,
+    /** Как отсортирован список внутри категории. */
+    val sortMode: MedSort = MedSort.DOSE_DESC,
     val results: List<PosItemUi> = emptyList(),
     val selectedDetailItem: PosItemUi? = null,
     val selectedDetailAnalogs: List<PosItemUi> = emptyList(),
@@ -217,6 +223,24 @@ class PosViewModel @Inject constructor(
         onQueryChange(suggested.medicine.nameTg)
     }
 
+    /**
+     * Раздел «бе ретсепт»: покупатель без рецепта выбирает категорию
+     * («дарди сар», «дарди шикам», «дил»…), а не ищет по названию.
+     * null — вернуться к обычной витрине и поиску.
+     */
+    fun onCategoryChange(categoryKey: String?) {
+        _state.update { it.copy(activeCategory = categoryKey, query = "") }
+        queryFlow.value = ""
+        viewModelScope.launch { refreshList("") }
+    }
+
+    /** Сортировка: по дозе (самое сильное сверху), по цене, по названию. */
+    fun onSortChange(mode: MedSort) {
+        if (_state.value.sortMode == mode) return
+        _state.update { it.copy(sortMode = mode) }
+        viewModelScope.launch { refreshList(_state.value.query) }
+    }
+
     fun onFilterChange(filter: PosFilter) {
         _state.update { it.copy(activeFilter = filter) }
         viewModelScope.launch { refreshList(_state.value.query) }
@@ -241,11 +265,12 @@ class PosViewModel @Inject constructor(
 
         _state.update { it.copy(isSearching = true, searchTooShort = false) }
 
+        val category = _state.value.activeCategory
         val rawItems = runCatching {
-            if (query.isEmpty()) {
-                catalogRepository.browse(pharmacy, limit = 80)
-            } else {
-                catalogRepository.search(query, pharmacy, limit = 40)
+            when {
+                query.isNotEmpty() -> catalogRepository.search(query, pharmacy, limit = 40)
+                category != null -> catalogRepository.byCategory(category, pharmacy, otcOnly = true)
+                else -> catalogRepository.browse(pharmacy, limit = 80)
             }
         }.getOrElse {
             Timber.w(it, "Ошибка загрузки каталога кассы")
@@ -275,7 +300,21 @@ class PosViewModel @Inject constructor(
         fuzzySuggestion?.let { knownItems[it.id] = it }
 
         val pinnedIds = _state.value.companionSuggestions.map { it.id }.toSet()
-        val orderedResults = filtered.sortedBy { if (it.id in pinnedIds) 0 else 1 }
+        val orderedResults = when {
+            // внутри категории действует выбранная сортировка
+            query.isEmpty() && category != null -> when (_state.value.sortMode) {
+                // «самое высокодозное» — первым, как просил владелец аптеки
+                MedSort.DOSE_DESC -> filtered.sortedWith(
+                    compareByDescending<PosItemUi> { it.medicine.doseMg }.thenBy { it.nameTg }
+                )
+                // сначала то, что есть на складе, и самое дешёвое
+                MedSort.PRICE_ASC -> filtered.sortedWith(
+                    compareBy<PosItemUi> { it.isOutOfStock }.thenBy { it.priceMinor }.thenBy { it.nameTg }
+                )
+                MedSort.NAME -> filtered.sortedBy { it.nameTg }
+            }
+            else -> filtered.sortedBy { if (it.id in pinnedIds) 0 else 1 }
+        }
 
         _state.update {
             it.copy(

@@ -315,6 +315,7 @@ class InventoryRepository @Inject constructor(
         purchasePriceMinor: Long,
         retailPriceMinor: Long,
         minThresholdMilli: Long,
+        categoryKey: String = "other",
     ): MedicineEntity {
         val cleanTg = nameTg.trim()
         val cleanRu = nameRu.trim().ifBlank { cleanTg }
@@ -344,6 +345,11 @@ class InventoryRepository @Inject constructor(
             dosage = dosage.trim().ifBlank { null },
             dosageFormTg = "ҳабҳо",
             dosageFormRu = "таблетки",
+            // категория выбирается при добавлении — иначе новый препарат
+            // не попадёт в раздел «бе ретсепт» на кассе
+            categoryKey = categoryKey.ifBlank { "other" },
+            isOtc = true,
+            doseMg = parseDoseMg(dosage),
             barcode = barcode.trim().ifBlank { null },
             analogGroupId = groupId,
             updatedAt = System.currentTimeMillis(),
@@ -363,5 +369,26 @@ class InventoryRepository @Inject constructor(
             )
         }
         return entity
+    }
+
+    /**
+     * Наибольшая доза в миллиграммах из строки дозировки.
+     * «Ҳабҳо 500 мг» → 500.0, «Маҳлул 2,5 г» → 2500.0.
+     * Нужна, чтобы в категории на кассе можно было отсортировать
+     * «сначала самое сильное». Непонятные единицы (ВБ, МЕ, %) → 0.
+     */
+    private fun parseDoseMg(dosage: String): Double {
+        val regex = Regex("(\\d+(?:[.,]\\d+)?)\\s*(мкг|мг|г)\\b", RegexOption.IGNORE_CASE)
+        var best = 0.0
+        regex.findAll(dosage).forEach { match ->
+            val value = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return@forEach
+            val factor = when (match.groupValues[2].lowercase()) {
+                "мкг" -> 0.001
+                "г" -> 1000.0
+                else -> 1.0
+            }
+            best = maxOf(best, value * factor)
+        }
+        return best
     }
 }

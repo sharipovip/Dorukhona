@@ -46,6 +46,12 @@ data class MedicineEntity(
     val unit: String = "дона",
     @ColumnInfo(name = "is_prescription") val isPrescription: Boolean = false,
     @ColumnInfo(name = "is_verified") val isVerified: Boolean = true,
+    /** Простая категория («дард», «дил», «ҳозима»…) — см. core/catalog/MedCategories.kt */
+    @ColumnInfo(name = "category_key") val categoryKey: String? = null,
+    /** true — продаётся без рецепта: раздел «бе ретсепт» на кассе. */
+    @ColumnInfo(name = "is_otc") val isOtc: Boolean = true,
+    /** Наибольшая доза в мг — чтобы сортировать «сначала самое сильное». */
+    @ColumnInfo(name = "dose_mg") val doseMg: Double = 0.0,
     @ColumnInfo(name = "image_url") val imageUrl: String? = null,
     val deleted: Boolean = false,
     val version: Long = 1,

@@ -19,7 +19,10 @@ import com.darmon.app.data.local.entity.TranslationTermEntity
         TranslationTermEntity::class,
         CatalogMetaEntity::class,
     ],
-    version = 1,
+    // v2 (2026-11-19): категории, признак «без рецепта», доза в мг.
+    // Каталог пересоздаётся из снапшота, поэтому миграция не нужна —
+    // в DI стоит fallbackToDestructiveMigration(), данные кассы в другой БД.
+    version = 2,
     exportSchema = true,
 )
 abstract class CatalogDatabase : RoomDatabase() {

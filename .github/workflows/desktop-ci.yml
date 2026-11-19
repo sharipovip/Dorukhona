@@ -135,10 +135,22 @@ jobs:
         run: |
           Write-Host "candle.exe: $((Get-Command candle.exe -ErrorAction SilentlyContinue).Source)"
           Write-Host "light.exe:  $((Get-Command light.exe -ErrorAction SilentlyContinue).Source)"
-          gradle -p desktop packageExe packageMsi `
-            -PappVersion="${{ inputs.version }}" `
-            --no-daemon --stacktrace
-          if ($LASTEXITCODE -ne 0) { throw "gradle packageExe/packageMsi завершился с кодом $LASTEXITCODE" }
+          # Две попытки: сборка EXE уже падала на сетевой ошибке
+          # (java.net.UnknownHostException при разрешении зависимостей,
+          # прогон 44544075277). Повтор лечит временный сбой DNS у раннера.
+          $ok = $false
+          for ($attempt = 1; $attempt -le 2; $attempt++) {
+            Write-Host "Попытка $attempt из 2"
+            gradle -p desktop packageExe packageMsi `
+              -PappVersion="${{ inputs.version }}" `
+              --no-daemon --stacktrace
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            if ($attempt -lt 2) {
+              Write-Host "::warning::Сборка не удалась (код $LASTEXITCODE). Повтор через 20 с — вероятна сетевая ошибка."
+              Start-Sleep -Seconds 20
+            }
+          }
+          if (-not $ok) { throw "gradle packageExe/packageMsi завершился с ошибкой после двух попыток" }
 
       - name: Портативная версия (папка без установки)
         shell: pwsh

@@ -11,16 +11,19 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
-        // Compose Multiplatform берётся из стабильного Maven Central,
-        // dev-репозиторий оставлен на случай отладки предрелизных версий.
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+        // Compose Multiplatform 1.7.3 — стабильная версия, все артефакты есть
+        // на Maven Central. Репозиторий maven.pkg.jetbrains.space удалён:
+        // сборка EXE падала с java.net.UnknownHostException на этом хосте
+        // (прогон 44544075277), и Gradle не мог продолжить разрешение зависимостей.
     }
 }
 
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+        // Никаких dev-репозиториев JetBrains: только Maven Central.
+        // Если когда-нибудь понадобится предрелизная версия Compose —
+        // добавляйте репозиторий вместе с retry-обёрткой в workflow.
     }
 }
 

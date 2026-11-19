@@ -47,13 +47,15 @@ import uuid
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+from categories import category_for, category_for_name, max_dose_mg
 from typing import Any, Iterable
 
 # ============================================================================
 # Константы
 # ============================================================================
 NS = uuid.UUID("6d617274-6f6e-5f64-6f72-75786f6e6100")  # namespace для uuid5
-SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "openfda": 40}
+SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "curated": 30, "openfda": 40}
 REQUIRED_LANGS = ("tg",)
 
 
@@ -272,12 +274,35 @@ class MedicineRecord:
     is_prescription: bool = False
     is_verified: bool = False
     search_name: str = ""
+    # Покупатель без рецепта ищет «от головы», а не МНН: простая категория
+    # (см. tools/catalog/categories.py) и признак «продаётся без рецепта».
+    category_key: str = ""
+    is_otc: bool = False
+    # Наибольшая доза в мг — для сортировки «сначала самое сильное».
+    dose_mg: float = 0.0
 
     def finalize(self) -> "MedicineRecord":
         if not self.external_key:
             base = self.registry_number or self.barcode or f"{self.name_tg}|{self.dosage}|{self.manufacturer}"
             self.external_key = hashlib.sha1(base.strip().lower().encode("utf-8")).hexdigest()[:20]
         self.id = make_id("med:" + self.external_key)
+        # категория и доза считаются ВСЕГДА, а не только у источника,
+        # который их прислал: иначе после слияния поле останется пустым
+        atc = ""
+        if self.analog_group_key.startswith("atc:"):
+            atc = self.analog_group_key[4:]
+        if not self.category_key:
+            # 1) по коду АТХ (точнее), 2) по действующему веществу — у 94 %
+            # строк реестра кода АТХ нет, но название есть всегда
+            self.category_key = category_for(atc)
+            if self.category_key == "other":
+                self.category_key = category_for_name(
+                    self.name_tg, self.name_ru, self.name_en,
+                    self.active_ingredient_tg, self.active_ingredient_ru,
+                )
+        self.is_otc = not self.is_prescription
+        if not self.dose_mg:
+            self.dose_mg = max_dose_mg(self.dosage)
         self.search_name = norm(" ".join(filter(None, [
             self.name_tg, self.name_ru, self.name_en,
             self.active_ingredient_tg, self.active_ingredient_ru,
@@ -394,6 +419,47 @@ def load_who_eml(path: Path) -> list[MedicineRecord]:
         out.append(rec.finalize())
     return out
 
+
+def load_curated(path: Path) -> list[MedicineRecord]:
+    """
+    Дополнение «частые препараты аптек ТЧ» (data/incoming/curated_common.csv).
+
+    Зачем: в национальном перечне и в WHO eEML нет части ходовых препаратов
+    (диклофенак, метамизол, индапамид и т. п.), поэтому кассир не мог их
+    пробить. Список собран вручную, формы и дозировки — стандартные.
+
+    is_verified=False: строки попадают в отчёт «на проверку провизору».
+    """
+    rows = read_csv_rows(path)
+    out: list[MedicineRecord] = []
+    for r in rows:
+        if not (r.get("name_tg") or r.get("name_ru")):
+            continue
+        atc = (r.get("atc_code") or "").strip().upper()
+        ing = norm(r.get("active_ingredient_ru") or r.get("active_ingredient_tg") or "")
+        group_key = f"atc:{atc}" if atc else (f"ing:{ing}" if ing else "")
+        rec = MedicineRecord(
+            source="curated",
+            priority=SOURCE_PRIORITY["curated"],
+            name_tg=r.get("name_tg", "") or r.get("name_ru", ""),
+            name_ru=r.get("name_ru", ""),
+            name_en=r.get("name_en", ""),
+            active_ingredient_tg=r.get("active_ingredient_tg", ""),
+            active_ingredient_ru=r.get("active_ingredient_ru", ""),
+            dosage=normalize_dosage(r.get("dosage", "")),
+            dosage_form_tg=normalize_form(r.get("dosage_form_tg", "")),
+            dosage_form_ru=normalize_form(r.get("dosage_form_ru", "")),
+            manufacturer=r.get("manufacturer", ""),
+            country=(r.get("country", "") or "")[:2].upper(),
+            barcode=r.get("barcode", ""),
+            registry_number=r.get("registry_number", ""),
+            analog_group_key=group_key,
+            unit=r.get("unit", "") or "шт",
+            is_prescription=(r.get("is_prescription", "").lower() in ("1", "true", "да", "ҳа", "yes")),
+            is_verified=False,
+        )
+        out.append(rec.finalize())
+    return out
 
 def load_who_atc(path: Path) -> tuple[list[AnalogGroup], dict[str, dict[str, str]]]:
     """WHO ATC/DDD index: коды АТХ → фармакологические группы (МНН)."""
@@ -651,6 +717,12 @@ def cmd_build(args: argparse.Namespace) -> int:
     else:
         print("[warn] нет файла дополнения WHO eEML (who_eml.csv) — каталог будет "
               "только из национального перечня", file=sys.stderr)
+
+    cur = src_dir / "curated_common.csv"
+    if cur.exists():
+        got = load_curated(cur)
+        print(f"[curated]  загружено записей: {len(got)}")
+        records += got
 
     atc = src_dir / "who_atc.csv"
     if atc.exists():

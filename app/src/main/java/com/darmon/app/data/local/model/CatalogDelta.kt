@@ -41,6 +41,10 @@ data class MedicineJson(
     @SerialName("is_prescription") val isPrescription: Boolean = false,
     @SerialName("is_verified") val isVerified: Boolean = true,
     @SerialName("image_url") val imageUrl: String? = null,
+    /** Категория для покупателя без рецепта (см. core/catalog/MedCategories). */
+    @SerialName("category_key") val categoryKey: String? = null,
+    @SerialName("is_otc") val isOtc: Boolean = true,
+    @SerialName("dose_mg") val doseMg: Double = 0.0,
 )
 
 /** Манифест каталога — ответ шлюза GET /v1/catalog/manifest */

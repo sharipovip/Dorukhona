@@ -541,4 +541,31 @@
     <string name="qr_setup_note">Текст QR хранится только на этом устройстве и не уходит на сервер.</string>
     <string name="qr_setup_save">Сохранить</string>
     <string name="qr_setup_saved">Настройки QR сохранены</string>
+
+
+    <!-- Категории «бе ретсепт» (обновление 9) -->
+    <string name="cat_all">Все</string>
+    <string name="cat_pain">Головная боль и жар</string>
+    <string name="cat_stomach">Живот</string>
+    <string name="cat_heart">Сердце и давление</string>
+    <string name="cat_cold">Простуда и горло</string>
+    <string name="cat_allergy">Аллергия</string>
+    <string name="cat_skin">Кожа и раны</string>
+    <string name="cat_eyes">Глаза и уши</string>
+    <string name="cat_nerves">Нервы и сон</string>
+    <string name="cat_vitamins">Витамины</string>
+    <string name="cat_antibiotics">Противомикробные</string>
+    <string name="cat_womens">Для женщин</string>
+    <string name="cat_diabetes">Диабет</string>
+    <string name="cat_liver">Печень</string>
+    <string name="cat_blood">Кровь и инфузии</string>
+    <string name="cat_hormones">Гормоны</string>
+    <string name="cat_vaccines">Вакцины</string>
+    <string name="cat_oncology">Онкология</string>
+    <string name="cat_other">Прочее</string>
+    <string name="cat_pick_hint">Категория — для продажи без рецепта</string>
+    <string name="sort_title">Сортировка:</string>
+    <string name="sort_dose">Доза (больше→меньше)</string>
+    <string name="sort_price">Цена (дешевле→дороже)</string>
+    <string name="sort_name">Название (А→Я)</string>
 </resources>

@@ -335,6 +335,20 @@ fun PosScreen(
                 )
             }
 
+            // «Бе ретсепт»: категории для покупателя без рецепта
+            CategoryChipsRow(
+                selected = state.activeCategory,
+                onSelect = viewModel::onCategoryChange,
+            )
+
+            // Сортировка внутри категории: доза / цена / название
+            if (state.activeCategory != null) {
+                SortChipsRow(
+                    selected = state.sortMode,
+                    onSelect = viewModel::onSortChange,
+                )
+            }
+
             if (state.searchTooShort) Hint(stringResource(R.string.pos_search_min))
 
             LazyColumn(

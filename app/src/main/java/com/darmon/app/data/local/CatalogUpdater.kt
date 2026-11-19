@@ -296,4 +296,7 @@ private fun MedicineJson.toEntity() = MedicineEntity(
     isPrescription = isPrescription,
     isVerified = isVerified,
     imageUrl = imageUrl,
+    categoryKey = categoryKey,
+    isOtc = isOtc,
+    doseMg = doseMg,
 )

@@ -96,6 +96,24 @@ class CatalogRepository @Inject constructor(
         return previous[b.length]
     }
 
+    /**
+     * Препараты одной категории для раздела «бе ретсепт».
+     * categoryKey = null → все категории; otcOnly = true → только без рецепта.
+     */
+    suspend fun byCategory(
+        categoryKey: String?,
+        pharmacyId: String,
+        otcOnly: Boolean = true,
+        limit: Int = 120,
+    ): List<PosItem> {
+        val found = catalogDao.byCategory(
+            category = categoryKey.orEmpty(),
+            otcOnly = if (otcOnly) 1 else 0,
+            limit = limit,
+        )
+        return decorate(found, pharmacyId)
+    }
+
     suspend fun findByBarcode(barcode: String, pharmacyId: String): PosItem? {
         val medicine = catalogDao.byBarcode(barcode.trim()) ?: return null
         return decorate(listOf(medicine), pharmacyId).firstOrNull()
