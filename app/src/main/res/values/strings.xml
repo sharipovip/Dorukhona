@@ -2,7 +2,7 @@
 <!-- ТАДЖИКСКИЙ — ОСНОВНОЙ ЯЗЫК ПО УМОЛЧАНИЮ -->
 <resources>
     <string name="app_name">Дорухона</string>
-    <string name="app_tagline">Идоракунии дорухона ва шабакаи дорухонаҳо · Offline-First</string>
+    <string name="app_tagline">Идоракунии дорухона ва шабакаи дорухонаҳо · кор бе интернет</string>
 
     <!-- Язык -->
     <string name="lang_tg">Тоҷикӣ</string>
@@ -577,4 +577,30 @@
     <string name="sort_dose">Воя (калон→хурд)</string>
     <string name="sort_price">Нарх (арзон→қиммат)</string>
     <string name="sort_name">Ном (А→Я)</string>
+
+
+    <!-- Реквизиты карты для оплаты (обновление 10) -->
+    <string name="qr_setup_card_dc">Рақами корти Душанбе Сити</string>
+    <string name="qr_setup_card_amonat">Рақами корти Амонатбонк</string>
+    <string name="qr_setup_card_hint">16 рақам — бе фосила</string>
+    <string name="qr_card_invalid">Рақами корт бояд 16 ё 20 рақам бошад</string>
+    <string name="qr_pay_card_title">Ё ба корт гузаронед</string>
+    <string name="qr_pay_card_hint">Мизоҷ штрих-кодро месконад ё рақамро дастӣ ворид мекунад</string>
+    <string name="qr_pay_copy_card">Нусхаи рақами корт</string>
+
+
+    <!-- Разбор очереди синхронизации (обновление 10) -->
+    <string name="sync_issues_title">Амалиётҳое, ки тафтиш мехоҳанд</string>
+    <string name="sync_issues_hint">Сервер ин амалиётҳоро қабул накард. Сабаб дар поён навишта шудааст. Метавонед аз нав кӯшиш кунед ё аз навбат нест кунед.</string>
+    <string name="sync_issues_empty">Ҳама амалиётҳо қабул шудаанд.</string>
+    <string name="sync_issue_retry_all">Ҳамаро аз нав кӯшиш кардан</string>
+    <string name="sync_issue_drop">Нест кардан</string>
+    <string name="sync_issue_drop_confirm">Ин амалиёт аз навбати фиристодан нест мешавад. Маълумоти дар телефон буда боқӣ мемонад.</string>
+    <string name="sync_issue_unknown_reason">Сабаб номаълум аст</string>
+    <string name="settings_sync_conflicts_open">Барои дидани сабаб зер кунед</string>
+
+
+    <!-- Скрытие цен на кассе (обновление 10) -->
+    <string name="pos_hide_prices">Нархҳоро пинҳон кардан</string>
+    <string name="pos_show_prices">Нархҳоро нишон додан</string>
 </resources>

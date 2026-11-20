@@ -1,12 +1,14 @@
 package com.darmon.app.ui.navigation
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -219,17 +223,30 @@ fun DarmonNavHost(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(50.dp),
+                            // Более крупные значки и комфортная зона касания.
+                            .height(74.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (selected) 1.08f else 1f,
+                                animationSpec = tween(180), label = "navigationIconScale",
+                            )
+                            val itemColor by animateColorAsState(
+                                targetValue = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(180), label = "navigationIconColor",
+                            )
+                            val indicatorColor by animateColorAsState(
+                                targetValue = if (selected) BrandGreenLight else MaterialTheme.colorScheme.surface,
+                                animationSpec = tween(180), label = "navigationIndicatorColor",
+                            )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clickable {
+                                    .selectable(selected = selected, role = Role.Tab) {
                                         if (!selected) {
                                             navController.navigate(tab.route) {
                                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -244,21 +261,21 @@ fun DarmonNavHost(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) BrandGreenLight else MaterialTheme.colorScheme.surface)
-                                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(indicatorColor)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
                                 ) {
                                     Icon(
                                         tab.icon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        contentDescription = null, // Название уже озвучивается текстом вкладки.
+                                        modifier = Modifier.size(32.dp).scale(iconScale),
+                                        tint = itemColor,
                                     )
                                 }
                                 Text(
                                     text = stringResource(tab.labelRes),
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

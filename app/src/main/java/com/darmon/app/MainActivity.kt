@@ -8,11 +8,14 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.CrashGuard
 import com.darmon.app.core.FallbackErrorView
@@ -51,13 +54,9 @@ class MainActivity : ComponentActivity() {
     /**
      * Язык интерфейса через системный механизм Android.
      *
-     * ВАЖНО, что здесь НЕ делается: мы больше не подменяем Context в Compose
-     * (LocalContext). Именно эта подмена ломала hiltViewModel(): он ищет
-     * Activity по цепочке ContextWrapper → baseContext, а контекст с другой
-     * локалью (ContextImpl) эту цепочку обрывает.
-     *
-     * applyOverrideConfiguration — штатный способ Android: Activity остаётся
-     * тем же объектом, цепочка цела, а getString() отдаёт нужный язык.
+     * Базовая локаль Activity задаётся здесь. В Compose дополнительно
+     * используется обёртка ContextWrapper с локализованными ресурсами;
+     * её baseContext остаётся Activity для совместимости с Hilt.
      */
     override fun attachBaseContext(newBase: Context) {
         val locale = runCatching { AppLocale.current(newBase) }.getOrDefault(AppLocale.DEFAULT)
@@ -98,6 +97,15 @@ class MainActivity : ComponentActivity() {
                     if (language != appliedLanguage) recreate()
                 }
 
+                // Явно даём Compose ресурсы выбранного языка; обёртка сохраняет
+                // цепочку ContextWrapper → Activity, необходимую hiltViewModel().
+                val localizedContext = remember(language) {
+                    AppLocale.composeContextFor(this@MainActivity, language)
+                }
+                CompositionLocalProvider(
+                    LocalContext provides localizedContext,
+                    LocalConfiguration provides localizedContext.resources.configuration,
+                ) {
                 DarmonTheme {
                     val report = crashReport
                     when {
@@ -114,6 +122,7 @@ class MainActivity : ComponentActivity() {
                             openInventoryOnStart = openInventoryRequested,
                         )
                     }
+                }
                 }
             }
         }.exceptionOrNull()

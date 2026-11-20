@@ -86,17 +86,28 @@ object AppLocale {
     fun applyOverride(base: Context, tag: String): Context {
         val locale = Locale(tag)
         Locale.setDefault(locale)
-        val config = Configuration()
+
+        // Конфигурацию берём ОТ БАЗЫ и меняем только локаль: тогда плотность
+        // экрана, размеры и ориентация остаются прежними, а не сбрасываются.
+        val config = Configuration(base.resources.configuration)
         config.setLocale(locale)
 
-        // applyOverrideConfiguration объявлен в android.view.ContextThemeWrapper,
-        // а не в Context. В attachBaseContext объект Activity на этом этапе
-        // уже является ContextThemeWrapper, поэтому приведение безопасно.
-        // Если по какой-то причине нет — тихо возвращаем base без переопределения,
-        // чтобы не ронять старт из-за косметики.
-        val themed = base as? android.view.ContextThemeWrapper ?: return base
-        themed.applyOverrideConfiguration(config)
-        return base
+        // Путь 1: base — уже ContextThemeWrapper (редкий случай, например
+        // вложенный контекст). Штатный applyOverrideConfiguration.
+        val themed = base as? android.view.ContextThemeWrapper
+        if (themed != null) {
+            runCatching { themed.applyOverrideConfiguration(config) }
+            return base
+        }
+
+        // Путь 2 (основной): base — обычный ContextImpl, как в
+        // attachBaseContext у Activity. applyOverrideConfiguration здесь
+        // недоступен, поэтому отдаём локализованный контекст как новую базу.
+        //
+        // ЭТО И БЫЛ БАГ: раньше в этой ветке просто возвращался base, то есть
+        // язык не применялся вообще, и телефон с русской системой показывал
+        // русские строки, хотя в настройках стоял «Тоҷикӣ».
+        return runCatching { base.createConfigurationContext(config) }.getOrDefault(base)
     }
 
     /** Обернуть базовый контекст выбранной локалью. */
@@ -178,6 +189,7 @@ fun MedicineEntity.localizedIngredient(lang: String): String? =
     if (lang == AppLocale.RUSSIAN) activeIngredientRu ?: activeIngredientTg
     else activeIngredientTg ?: activeIngredientRu
 
+// Названия форм сохраняем как в каталоге/на упаковке; не переводим автоматически.
 fun MedicineEntity.localizedForm(lang: String): String? =
     if (lang == AppLocale.RUSSIAN) dosageFormRu ?: dosageFormTg
     else dosageFormTg ?: dosageFormRu
