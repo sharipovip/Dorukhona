@@ -302,12 +302,24 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/out"
 
       - name: Сохранить APK как артефакт workflow
+        id: upload_apk_artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: Dorukhona-${{ inputs.signing }}-${{ github.run_number }}
           path: out/Dorukhona-1.0.*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+
+      - name: Предупредить о лимите хранилища Actions
+        if: steps.upload_apk_artifact.outcome == 'failure'
+        run: |
+          echo "::warning::APK/AAB собраны, но GitHub Actions не сохранил artifact (возможен исчерпанный quota)."
+          echo "Выберите make_release=true при запуске, чтобы сохранить APK через GitHub Releases."
+          {
+            echo "### ⚠️ Artifact Actions не сохранён"
+            echo "Проверьте место в Actions artifacts или запускайте workflow с make_release=true: тогда готовый APK будет приложен к prerelease/release."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Опубликовать в GitHub Releases (signed)
         if: ${{ inputs.make_release && inputs.signing == 'signed' }}
