@@ -35,6 +35,15 @@ object NetworkModule {
         install(Logging) {
             // В релизе тело запроса не логируем: в нём суммы и состав чека
             level = if (BuildConfig.DEBUG) LogLevel.INFO else LogLevel.NONE
+            // INFO может включать заголовки даже без тела. Никогда не писать
+            // токены, ключи и cookies в журналы debug-сборки.
+            sanitizeHeader { name ->
+                name.equals(HttpHeaders.Authorization, ignoreCase = true) ||
+                    name.equals(HttpHeaders.Cookie, ignoreCase = true) ||
+                    name.equals(HttpHeaders.SetCookie, ignoreCase = true) ||
+                    name.equals("apikey", ignoreCase = true) ||
+                    name.equals("x-api-key", ignoreCase = true)
+            }
         }
         defaultRequest {
             headers {

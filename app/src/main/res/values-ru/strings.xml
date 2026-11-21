@@ -568,4 +568,100 @@
     <string name="sort_dose">Доза (больше→меньше)</string>
     <string name="sort_price">Цена (дешевле→дороже)</string>
     <string name="sort_name">Название (А→Я)</string>
+
+
+    <!-- Реквизиты карты для оплаты (обновление 10) -->
+    <string name="qr_setup_card_dc">Номер карты Душанбе Сити</string>
+    <string name="qr_setup_card_amonat">Номер карты Амонатбонк</string>
+    <string name="qr_setup_card_hint">16 цифр — без пробелов</string>
+    <string name="qr_card_invalid">Номер карты должен содержать 16 или 20 цифр</string>
+    <string name="qr_pay_card_title">Или переведите на карту</string>
+    <string name="qr_pay_card_hint">Клиент сканирует штрих-код или вводит номер вручную</string>
+    <string name="qr_pay_copy_card">Копировать номер карты</string>
+
+
+    <!-- Разбор очереди синхронизации (обновление 10) -->
+    <string name="sync_issues_title">Операции, требующие проверки</string>
+    <string name="sync_issues_hint">Сервер не принял эти операции. Причина указана ниже. Можно повторить отправку или убрать из очереди.</string>
+    <string name="sync_issues_empty">Все операции приняты.</string>
+    <string name="sync_issue_retry_all">Повторить все</string>
+    <string name="sync_issue_drop">Убрать</string>
+    <string name="sync_issue_drop_confirm">Операция будет убрана из очереди отправки. Данные в телефоне останутся.</string>
+    <string name="sync_issue_unknown_reason">Причина неизвестна</string>
+    <string name="settings_sync_conflicts_open">Нажмите, чтобы увидеть причину</string>
+
+
+    <!-- Скрытие цен на кассе (обновление 10) -->
+    <string name="pos_hide_prices">Скрыть цены</string>
+    <string name="pos_show_prices">Показать цены</string>
+    <string name="expense_title">Расходы (локальная версия)</string>
+    <string name="expense_local_warning">ВНИМАНИЕ: записи хранятся только на этом устройстве, не передаются в облако и не входят в отчёты. При удалении приложения или данных они исчезнут. Не используйте как единственный учёт.</string>
+    <string name="expense_branch">Аптека: %1$s</string>
+    <string name="expense_electricity">Электричество</string>
+    <string name="expense_water">Вода</string>
+    <string name="expense_rent">Аренда</string>
+    <string name="expense_tax">Налог</string>
+    <string name="expense_delivery">Доставка</string>
+    <string name="expense_other">Другое</string>
+    <string name="expense_category">Название расхода</string>
+    <string name="expense_kwh">Расход электроэнергии, кВт·ч</string>
+    <string name="expense_tariff">Тариф за кВт·ч, сомони</string>
+    <string name="expense_calculated">Расчёт: %1$s сомони</string>
+    <string name="expense_amount">Сумма, сомони</string>
+    <string name="expense_note">Примечание (необязательно)</string>
+    <string name="expense_saved_local">Сохранено только на этом устройстве</string>
+    <string name="expense_invalid">Проверьте название, сумму и числа. Сумма должна быть больше нуля.</string>
+    <string name="expense_save_error">Не удалось сохранить. Проверьте доступ и попробуйте снова.</string>
+    <string name="expense_no_access">Доступно директору после выбора аптеки.</string>
+    <string name="expense_history">Записи на этом устройстве</string>
+    <string name="expense_empty">Пока нет расходов на этом устройстве</string>
+    <string name="expense_energy_detail">Расход: %1$s кВт·ч · тариф: %2$s сомони</string>
+    <string name="returns_error_wrong_pharmacy">Этот чек относится к другой аптеке.</string>
+    <string name="returns_error_discount_unsupported">Автоматический возврат чека со скидкой временно недоступен. Обратитесь к директору.</string>
+    <string name="returns_error_duplicate_items">В чеке одно лекарство указано несколько раз. Автоматический возврат недоступен; обратитесь к директору.</string>
+    <string name="loyalty_settings_title">Настройки карточек</string>
+    <string name="loyalty_not_active">Черновик: настройки сохраняются на сервере, но карточки и скидки в кассе ещё не работают. Нужен интернет.</string>
+    <string name="loyalty_load_failure">Не удалось загрузить настройки. Проверьте интернет, доступ директора и настройку сервера.</string>
+    <string name="loyalty_reload">Загрузить заново</string>
+    <string name="loyalty_scope_title">Область новых карточек по умолчанию</string>
+    <string name="loyalty_scope_branch">Одна аптека</string>
+    <string name="loyalty_scope_network">Вся сеть</string>
+    <string name="loyalty_scope_hint">Изменение не меняет область действия уже выданных карточек.</string>
+    <string name="loyalty_mode_title">Тип скидки</string>
+    <string name="loyalty_fixed">Постоянная</string>
+    <string name="loyalty_tiered">По покупкам</string>
+    <string name="loyalty_percent">Скидка, %</string>
+    <string name="loyalty_tiers">Ступени скидки</string>
+    <string name="loyalty_tiers_hint">На каждой строке число предыдущих покупок:процент. Например: 5:3 или 10:5.</string>
+    <string name="loyalty_invalid">Проверьте процент (от 0 до 100) и ступени. Пороги не должны повторяться.</string>
+    <string name="loyalty_save_failure">Не удалось сохранить. Проверьте интернет и доступ; если настройки изменили на другом устройстве, загрузите их заново.</string>
+    <string name="loyalty_saved">Настройки сохранены на сервере. Они ещё не применяются в кассе.</string>
+    <string name="expense_credit">Кредит</string>
+    <string name="expense_debt">Долг</string>
+    <string name="expense_kind_heading">Вид операции</string>
+    <string name="expense_kind_operating">Операционный расход</string>
+    <string name="expense_kind_interest">Проценты по кредиту</string>
+    <string name="expense_kind_principal">Погашение тела кредита</string>
+    <string name="expense_kind_borrowed">Получение кредита</string>
+    <string name="expense_kind_debt_payment">Погашение долга</string>
+    <string name="expense_kind_debt_received">Получение займа</string>
+    <string name="expense_kind_accounting_note">Погашение основной суммы и получение займа сами по себе не являются прибылью или расходом. Уточните классификацию у бухгалтера.</string>
+    <string name="expense_kind_unclassified">Не классифицировано — уточните у бухгалтера</string>
+    <string name="expense_period">Месяц (ГГГГ-ММ), необязательно</string>
+    <string name="expense_period_value">Месяц: %1$s</string>
+    <string name="expense_summary_title">Локальные итоги</string>
+    <string name="expense_filter_month">Фильтр по месяцу (ГГГГ-ММ), пусто — все</string>
+    <string name="expense_filter_invalid">Введите месяц в формате ГГГГ-ММ, например 2026-11.</string>
+    <string name="expense_summary_note">Итоги показаны по выбранным видам операций; это не отчёт о прибыли. При фильтре по месяцу записи без месяца исключаются.</string>
+    <string name="expense_unclassified_count">Неклассифицированных записей: %1$d</string>
+    <string name="expense_sync_debug_warning">ТОЛЬКО ДЛЯ ПРОВЕРКИ: записи сначала локальные. Синхронизация ручная и экспериментальная; не используйте как единственный учёт.</string>
+    <string name="expense_sync_button">Проверить синхронизацию расходов</string>
+    <string name="expense_sync_running">Синхронизация выполняется…</string>
+    <string name="expense_sync_send_failed">Отправка не завершена: отправлено %1$d, ошибок %2$d. Проверьте учётную запись, сеть и сервер; записи остаются в очереди.</string>
+    <string name="expense_sync_partial">Неполное получение или конфликт: отправлено %1$d, получено %2$d, конфликтов %3$d. Проверьте и повторите.</string>
+    <string name="expense_sync_done">Отправлено %1$d, получено %2$d, конфликтов %3$d. За раз отправляется до 100 своих записей этого филиала.</string>
+    <string name="expense_sync_failed">Не удалось связаться с сервером или получить данные. Не удаляйте локальные записи; попробуйте снова.</string>
+    <string name="expense_status_synced">Подтверждено сервером</string>
+    <string name="expense_status_pending">Ожидает отправки</string>
+    <string name="expense_sync_queue">В этом филиале: своих записей в очереди %1$d; записей других авторов %2$d. Их должен отправить автор.</string>
 </resources>

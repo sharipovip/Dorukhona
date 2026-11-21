@@ -24,7 +24,7 @@ import com.darmon.desktop.ui.RootScreen
 fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
-        title = "Дорухона — кабинет директора",
+        title = "Дорухона — кабинети директор",
         state = rememberWindowState(width = 1200.dp, height = 800.dp),
     ) {
         AppTheme {

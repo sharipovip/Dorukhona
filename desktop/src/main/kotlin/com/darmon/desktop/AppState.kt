@@ -22,11 +22,11 @@ import java.time.format.DateTimeFormatter
 enum class Stage { CONNECT, LOGIN, READY }
 
 enum class Tab(val title: String) {
-    DASHBOARD("Обзор"),
-    SALES("Продажи"),
-    STOCK("Склад"),
-    STAFF("Сотрудники"),
-    SETTINGS("Настройки"),
+    DASHBOARD("Хулоса"),
+    SALES("Фурӯш"),
+    STOCK("Анбор"),
+    STAFF("Кормандон"),
+    SETTINGS("Танзимот"),
 }
 
 data class Session(
@@ -80,7 +80,7 @@ class AppState(private val scope: CoroutineScope) {
     fun saveConfig(url: String, anonKey: String) {
         val next = ServerConfig(url, anonKey)
         if (!next.isConfigured) {
-            error = "Адрес должен начинаться с https:// и ключ не должен быть пустым"
+            error = "Суроға бояд бо https:// оғоз шавад ва калид набояд холӣ бошад"
             return
         }
         ConfigStore.save(next)
@@ -105,9 +105,9 @@ class AppState(private val scope: CoroutineScope) {
     // ---------------------------------------------------------------- вход
 
     fun signIn(email: String, password: String) {
-        val client = api ?: run { error = "Сервер не настроен"; return }
+        val client = api ?: run { error = "Сервер танзим нашудааст"; return }
         if (email.isBlank() || password.isBlank()) {
-            error = "Введите логин и пароль"
+            error = "Логин ва рамзро ворид кунед"
             return
         }
         busy = true
@@ -115,13 +115,13 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 val auth = client.signIn(email, password)
-                val token = auth.accessToken ?: error("Сервер не выдал токен доступа")
-                val userId = auth.user?.id ?: error("Сервер не вернул пользователя")
+                val token = auth.accessToken ?: error("Сервер токени дастрасиро надод")
+                val userId = auth.user?.id ?: error("Сервер корбарро барнагардонд")
                 val profile = client.profile(token, userId)
-                    ?: error("У этого аккаунта нет профиля сотрудника. Обратитесь к владельцу аптеки.")
-                if (!profile.isActive) error("Сотрудник отключён. Вход запрещён.")
+                    ?: error("Ин аккаунт профили корманд надорад. Ба соҳиби дорухона муроҷиат кунед.")
+                if (!profile.isActive) error("Корманд ғайрифаъол аст. Даромадан манъ аст.")
 
-                val orgId = profile.orgId ?: error("У профиля нет организации")
+                val orgId = profile.orgId ?: error("Профил ташкилот надорад")
                 val org = client.organization(token, orgId)
                 val pharmacies = client.pharmacies(token, orgId)
 
@@ -136,7 +136,7 @@ class AppState(private val scope: CoroutineScope) {
                 stage = Stage.READY
                 refresh()
             } catch (t: Throwable) {
-                error = t.message ?: "Не удалось войти"
+                error = t.message ?: "Даромадан муяссар нашуд"
             } finally {
                 busy = false
             }
@@ -177,7 +177,7 @@ class AppState(private val scope: CoroutineScope) {
                 lastRefresh = java.time.LocalDateTime.now()
                 error = null
             } catch (t: Throwable) {
-                error = t.message ?: "Не удалось загрузить данные"
+                error = t.message ?: "Маълумотро бор карда нашуд"
             } finally {
                 busy = false
             }
@@ -193,11 +193,11 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 client.deleteStaffMember(current.token, member.id)
-                message = "Сотрудник удалён: ${member.fullName}"
+                message = "Корманд нест карда шуд: ${member.fullName}"
                 staff = staff.filterNot { it.id == member.id }
                 onDone()
             } catch (t: Throwable) {
-                error = t.message ?: "Не удалось удалить сотрудника"
+                error = t.message ?: "Кормандро нест карда нашуд"
             } finally {
                 busy = false
             }
@@ -213,9 +213,9 @@ class AppState(private val scope: CoroutineScope) {
                 client.deleteMyAccount(current.token, orgName)
                 onDone()
                 signOut()
-                message = "Аккаунт и все данные удалены"
+                message = "Аккаунт ва ҳамаи маълумот нест карда шуд"
             } catch (t: Throwable) {
-                error = t.message ?: "Не удалось удалить аккаунт"
+                error = t.message ?: "Аккаунтро нест карда нашуд"
             } finally {
                 busy = false
             }

@@ -59,7 +59,7 @@ private fun MainShell(state: AppState) {
             Column(Modifier.width(240.dp)) {
                 Text("ДОРУХОНА", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    session.org.ifBlank { "Кабинет директора" },
+                    session.org.ifBlank { "Кабинети директор" },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -99,13 +99,13 @@ private fun MainShell(state: AppState) {
                 Spacer(Modifier.width(8.dp))
             }
             Text(
-                "Обновлено: ${state.sinceLabel}",
+                "Навсозӣ: ${state.sinceLabel}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(10.dp))
             OutlinedButton(onClick = { state.refresh() }, enabled = !state.busy) {
-                Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                Text("Навсозӣ", style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -146,7 +146,7 @@ private fun MainShell(state: AppState) {
                     onClick = { state.signOut() },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Выйти", style = MaterialTheme.typography.labelMedium, color = AccentRed)
+                    Text("Баромадан", style = MaterialTheme.typography.labelMedium, color = AccentRed)
                 }
             }
 
@@ -205,9 +205,9 @@ private fun NavItem(title: String, selected: Boolean, onClick: () -> Unit) {
 
 fun roleTitle(role: String): String = when (role.lowercase()) {
     "director" -> "Директор"
-    "manager" -> "Заведующий"
-    "pharmacist" -> "Фармацевт"
+    "manager" -> "Мудир"
+    "pharmacist" -> "Фармасевт"
     "cashier" -> "Кассир"
-    "accountant" -> "Бухгалтер"
+    "accountant" -> "Муҳосиб"
     else -> role
 }

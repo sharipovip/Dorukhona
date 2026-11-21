@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +57,7 @@ import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.repository.SessionInfo
+import com.darmon.app.ui.sync.SyncIssuesDialog
 import com.darmon.app.ui.sync.SyncViewModel
 import com.darmon.app.ui.theme.AccentRed
 import java.text.DateFormat
@@ -76,6 +78,7 @@ fun SettingsScreen(
     val syncState by syncViewModel.state.collectAsStateWithLifecycle()
     val deleteState by settingsViewModel.state.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
+    var showSyncIssues by remember { mutableStateOf(false) }
     var confirmDeleteAccount by remember { mutableStateOf(false) }
     var typedOrgName by remember { mutableStateOf("") }
 
@@ -192,6 +195,19 @@ fun SettingsScreen(
         )
     }
 
+    if (showSyncIssues) {
+        val conflicts by syncViewModel.conflicts.collectAsStateWithLifecycle()
+        SyncIssuesDialog(
+            conflicts = conflicts,
+            onRetryAll = {
+                syncViewModel.retryConflicts()
+                showSyncIssues = false
+            },
+            onDrop = { id -> syncViewModel.dropConflict(id) },
+            onDismiss = { showSyncIssues = false },
+        )
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -305,6 +321,18 @@ fun SettingsScreen(
                     },
                     valueColor = if (syncState.conflictCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
+                if (syncState.conflictCount > 0) {
+                    // Объясняем, что делать: без этого «Нужна проверка: 3» пугает.
+                    Text(
+                        text = stringResource(R.string.settings_sync_conflicts_open),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable {
+                            syncViewModel.loadConflicts()
+                            showSyncIssues = true
+                        },
+                    )
+                }
                 if (syncState.lastSyncAt > 0L) {
                     val formatted = remember(syncState.lastSyncAt, lang) {
                         DateFormat.getDateTimeInstance(

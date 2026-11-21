@@ -61,6 +61,29 @@ EXPLICIT: tuple[tuple[str, str], ...] = (
 )
 
 
+# Строки, где в реестре не было русского названия — только таджикское.
+# По правилу «название препарата как на упаковке» даём официальное русское МНН.
+RU_NAMES: dict[str, str] = {
+    "Antianthrax immunoglobulin": "Иммуноглобулин противосибиреязвенный",
+    "Ascorbic acid": "Аскорбиновая кислота",
+    "Charcoal activated": "Уголь активированный",
+    "Chlorinebasecompound": "Хлорная известь",
+    "Diphteria antitoxin": "Антитоксин противодифтерийный",
+    "Ferrous salt": "Железа сульфат",
+    "Ferrous salt+Folic acid": "Железа сульфат + фолиевая кислота",
+    "Hepatitis B vaccine": "Вакцина против гепатита В",
+    "Oxygen": "Кислород медицинский",
+    "Poliomyelitis vaccine": "Вакцина против полиомиелита",
+    "Rabies immunoglobulin": "Иммуноглобулин антирабический",
+    "Rabies vaccine": "Вакцина антирабическая",
+    "Silver sulfadiazine": "Сульфадиазин серебра",
+    "Snake venom antiserum": "Сыворотка противозмеиная",
+    "Thioctic acid": "Тиоктовая кислота",
+    "Water for injection": "Вода для инъекций",
+    "Yellow fever vaccine": "Вакцина против жёлтой лихорадки",
+}
+
+
 def tg_from_ru(name_tg: str, name_ru: str) -> str | None:
     """Если tg — это ru с «ц→с», возвращает правильное написание (ru)."""
     if not name_tg or not name_ru or name_tg == name_ru:
@@ -82,6 +105,11 @@ def main() -> int:
         changed = 0
 
         for row in rows:
+            fixed_ru = RU_NAMES.get((row.get("name_en") or "").strip())
+            if fixed_ru and row.get("name_ru") != fixed_ru:
+                print(f"  {file_name}: «{row['name_ru']}» → «{fixed_ru}» (русское название)")
+                row["name_ru"] = fixed_ru
+                changed += 1
             for col in ("name_tg", "name_ru", "active_ingredient_tg", "active_ingredient_ru"):
                 value = row.get(col) or ""
                 new = value

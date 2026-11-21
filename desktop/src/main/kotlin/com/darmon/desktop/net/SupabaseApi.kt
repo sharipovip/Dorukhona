@@ -71,7 +71,7 @@ class SupabaseApi(private val config: ServerConfig) {
         if (!response.status.isSuccess()) {
             val parsed = runCatching { json.decodeFromString<AuthResponse>(body) }.getOrNull()
             throw IllegalStateException(
-                parsed?.errorDescription ?: parsed?.msg ?: "Не удалось войти: ${response.status.value}"
+                parsed?.errorDescription ?: parsed?.msg ?: "Даромадан муяссар нашуд: ${response.status.value}"
             )
         }
         return json.decodeFromString(body)
@@ -100,8 +100,8 @@ class SupabaseApi(private val config: ServerConfig) {
         val text = runCatching { response.bodyAsText() }.getOrDefault("")
         return when {
             text.contains("JWT") || response.status.value == 401 ->
-                "Сессия истекла — войдите снова"
-            text.isBlank() -> "Ошибка сервера: ${response.status.value}"
+                "Сессия тамом шуд — бори дигар ворид шавед"
+            text.isBlank() -> "Хатои сервер: ${response.status.value}"
             else -> text.take(300)
         }
     }
@@ -171,7 +171,7 @@ class SupabaseApi(private val config: ServerConfig) {
 
     /**
      * Удаление своего аккаунта владельцем: вместе с аккаунтом уходит вся
-     * организация. Название организации сервер сверяет сам.
+     * организация. Номи ташкилот сервер сверяет сам.
      */
     suspend fun deleteMyAccount(token: String, orgName: String) {
         val response = client.post("$base/rest/v1/rpc/fn_account_delete") {

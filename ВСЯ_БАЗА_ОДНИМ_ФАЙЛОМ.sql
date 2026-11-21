@@ -1,23 +1,27 @@
--- #############################################################################
---  ДОРУХОНА / DORUKHONA — ВСЯ БАЗА ОДНИМ ФАЙЛОМ
---  Проект Supabase: dorukhona-prod (nfvduzoouqbgnzqqaupz)
+-- ============================================================================
+-- DORUKHONA — ORDERED SUPABASE SQL BUNDLE (DRAFT)
+-- Generated from supabase/migrations by tools/supabase/build_bundle.py.
 --
---  КАК ПРИМЕНЯТЬ:
---   1. Открой https://supabase.com/dashboard/project/nfvduzoouqbgnzqqaupz/sql/new
---   2. Выдели весь текст этого файла (Ctrl+A), скопируй (Ctrl+C)
---   3. Вставь в SQL Editor, нажми Run (Ctrl+Enter)
---   4. Дождись внизу зелёного успеха
+-- SAFETY: THIS IS NOT A VERIFIED PRODUCTION DEPLOYMENT SCRIPT.
+-- Do not paste into a live project. No production backup, Supabase/PostgREST
+-- run, or real-project authorization review has been performed in this session.
+-- First use a separate empty Supabase TEST project, review each source migration,
+-- take a backup, apply through Supabase CLI, and run the deployment checks.
+-- Prefer the ordered migration files + Supabase CLI over running this concatenated
+-- copy in SQL Editor; a manual paste does not record Supabase migration history.
 --
---  Порядок частей менять НЕЛЬЗЯ (1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7).
---  Скрипт можно запускать повторно: все объекты создаются с IF NOT EXISTS
---  и ON CONFLICT, повторный прогон ничего не сломает.
--- #############################################################################
+-- Migrations are included below in filename order. Local shims/tests are NOT
+-- migrations. The 90-day lookup-audit retention is provisional; cleanup schedule
+-- is not approved/configured. Sensitive customer registration and sale integration
+-- are unfinished. Do not use this draft as a statement of production readiness.
+-- ============================================================================
 
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 1 из 5 — базовые таблицы, остатки, продажи, партиции
---  файл-источник: supabase/migrations/0001_init.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0001_init.sql
+-- Source: supabase/migrations/0001_init.sql
+--
 -- =============================================================================
 --  Дорухона / Dorukhona  ·  com.darmon.app
 --  Миграция 0001: базовая схема БД (PostgreSQL 15+ / Supabase)
@@ -865,11 +869,13 @@ comment on table public.stock_movements is
 comment on table public.processed_operations is
   'Идемпотентность: реестр client_uuid, уже применённых сервером. Защита от дублей при ретраях.';
 
+-- <<< END 0001_init.sql
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 2 из 5 — права доступа (RLS): кто что видит
---  файл-источник: supabase/migrations/0002_rls.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0002_rls.sql
+-- Source: supabase/migrations/0002_rls.sql
+--
 -- =============================================================================
 --  Дорухона / Dorukhona  ·  Миграция 0002: RLS, права доступа, JWT-claims
 --
@@ -1360,11 +1366,13 @@ grant execute on function
   public.can_read_pharmacy(uuid), public.can_write_stock(uuid)
 to authenticated;
 
+-- <<< END 0002_rls.sql
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 3 из 5 — версии каталога, словарь терминов
---  файл-источник: supabase/migrations/0003_catalog_pipeline.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0003_catalog_pipeline.sql
+-- Source: supabase/migrations/0003_catalog_pipeline.sql
+--
 -- =============================================================================
 --  Дорухона / Dorukhona — Миграция 0003
 --  Автоматическое еженедельное обновление каталога лекарств
@@ -1622,11 +1630,13 @@ insert into public.translation_terms (domain, term_ru, term_tg, is_verified, sou
   ('ui',          'Срок годности',    'Мӯҳлати истифода',    true, 'manual')
 on conflict do nothing;
 
+-- <<< END 0003_catalog_pipeline.sql
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 4 из 5 — стартовый каталог: 24 препарата, 16 групп аналогов
---  файл-источник: supabase/migrations/0004_seed_catalog.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0004_seed_catalog.sql
+-- Source: supabase/migrations/0004_seed_catalog.sql
+--
 -- =============================================================================
 --  Дорухона — Миграция 0004: стартовый (демо) каталог, двуязычный
 --
@@ -1826,11 +1836,13 @@ begin
   raise notice 'Каталог: препаратов %, групп аналогов %', v_total, v_groups;
 end $$;
 
+-- <<< END 0004_seed_catalog.sql
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 5 из 5 — файлы: фото препаратов, накладные, снапшоты
---  файл-источник: supabase/migrations/0005_storage.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0005_storage.sql
+-- Source: supabase/migrations/0005_storage.sql
+--
 -- =============================================================================
 --  Дорухона — Миграция 0005: файловое хранилище (Supabase Storage)
 --
@@ -1843,10 +1855,12 @@ end $$;
 --    docs               — сканы накладных, акты, прочие документы. Приватный.
 --    snapshots          — снапшоты и недельные дельты каталога. Приватный, только сервер.
 --
---  Соглашение о путях (важно: по нему строятся политики доступа):
---    medicine-images/{org_id}/{medicine_id}.webp
---    documents/{org_id}/{pharmacy_id}/{yyyy}/{mm}/{uuid}.pdf
---    snapshots/v{version}/catalog-{version}.jsonl.gz
+--  Соглашение о путях (важно: по нему строятся политики доступа).
+--  Первый сегмент пути ВСЕГДА org_id — public.storage_org_id() берёт split_part(name, '/', 1),
+--  второй сегмент — pharmacy_id (только для документов):
+--    {org_id}/medicine-images/{medicine_id}.jpg
+--    {org_id}/{pharmacy_id}/documents/{yyyy}/{mm}/{uuid}.pdf
+--    snapshots/v{version}/catalog-{version}.jsonl.gz   (бакет snapshots, доступ service_role)
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -2061,11 +2075,13 @@ begin
   return v_deleted;
 end $$;
 
+-- <<< END 0005_storage.sql
 
--- =====================================================================
---  ЧАСТЬ 6 из 6 — регистрация аптеки прямо из приложения
---  файл-источник: supabase/migrations/0006_bootstrap_org.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0006_bootstrap_org.sql
+-- Source: supabase/migrations/0006_bootstrap_org.sql
+--
 -- =============================================================================
 --  Дорухона / Dorukhona  ·  Миграция 0006: первичная регистрация аптеки
 --
@@ -2222,11 +2238,13 @@ begin
     end if;
 end $$;
 
+-- <<< END 0006_bootstrap_org.sql
 
--- =====================================================================
---  ДОРУХОНА — ЧАСТЬ 7 — удаление аккаунтов и данных (после части 6)
---  файл-источник: supabase/migrations/0007_account_deletion.sql
--- =====================================================================
+
+--
+-- >>> BEGIN 0007_account_deletion.sql
+-- Source: supabase/migrations/0007_account_deletion.sql
+--
 -- =============================================================================
 --  Дорухона / Dorukhona  ·  Миграция 0007: удаление аккаунтов и данных
 --  ---------------------------------------------------------------------------
@@ -2572,3 +2590,666 @@ grant execute on function public.fn_account_delete(text) to authenticated;
 -- SECURITY DEFINER-функций, но и напрямую вреда не несут (читают лишь себя).
 revoke all on function public.fn_me() from public, anon;
 grant execute on function public.fn_me() to authenticated;
+
+-- <<< END 0007_account_deletion.sql
+
+
+--
+-- >>> BEGIN 0008_expense_foundation.sql
+-- Source: supabase/migrations/0008_expense_foundation.sql
+--
+-- Серверная основа расходов. Не подключена к Android и gateway; не запускать
+-- в production до проверки миграции, RLS и синхронизации на тестовой базе.
+-- Никаких паспортов, клиентских карточек или продаж здесь нет.
+
+create table if not exists public.pharmacy_expenses (
+  id uuid primary key,
+  org_id uuid not null references public.organizations(id) on delete cascade,
+  pharmacy_id uuid not null references public.pharmacies(id) on delete cascade,
+  created_by uuid not null references public.staff_profiles(id) on delete cascade,
+  category text not null check (char_length(btrim(category)) between 1 and 100),
+  note text not null default '' check (char_length(note) <= 500),
+  amount_minor bigint not null check (amount_minor > 0),
+  occurred_at timestamptz not null,
+  kwh_text text check (kwh_text is null or char_length(kwh_text) <= 32),
+  tariff_text text check (tariff_text is null or char_length(tariff_text) <= 32),
+  server_created_at timestamptz not null default clock_timestamp(),
+  check ((kwh_text is null) = (tariff_text is null))
+);
+create index if not exists idx_pharmacy_expenses_org_branch_time
+  on public.pharmacy_expenses (org_id, pharmacy_id, occurred_at desc, id);
+
+alter table public.pharmacy_expenses enable row level security;
+revoke all on public.pharmacy_expenses from public, anon, authenticated;
+grant select on public.pharmacy_expenses to authenticated;
+
+-- Сверяем текущий профиль в базе, а не только роль из потенциально старого JWT.
+create or replace function public.expense_director_has_access(p_org uuid, p_pharmacy uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.staff_profiles s
+    join public.organizations o on o.id = s.org_id and o.is_active
+    join public.pharmacies p on p.id = p_pharmacy and p.org_id = s.org_id
+      and p.deleted_at is null and p.is_active
+    where s.user_id = auth.uid() and s.org_id = p_org
+      and s.is_active and s.deleted_at is null and s.role = 'director'
+  )
+$$;
+revoke all on function public.expense_director_has_access(uuid, uuid) from public, anon;
+grant execute on function public.expense_director_has_access(uuid, uuid) to authenticated;
+
+drop policy if exists pharmacy_expenses_select on public.pharmacy_expenses;
+create policy pharmacy_expenses_select on public.pharmacy_expenses
+  for select to authenticated using (public.expense_director_has_access(org_id, pharmacy_id));
+
+-- Повтор с тем же UUID и теми же данными безопасен; другая запись с тем же UUID
+-- возвращает ошибку, а не затирает старую. Автор берётся только из auth.uid().
+create or replace function public.create_pharmacy_expense(
+  p_id uuid, p_pharmacy_id uuid, p_category text, p_note text,
+  p_amount_minor bigint, p_occurred_at timestamptz,
+  p_kwh_text text default null, p_tariff_text text default null
+) returns text
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_existing public.pharmacy_expenses;
+  v_inserted uuid;
+  v_category text := btrim(p_category);
+  v_note text := coalesce(btrim(p_note), '');
+begin
+  select s.* into v_staff from public.staff_profiles s
+  where s.user_id = auth.uid() and s.is_active and s.deleted_at is null and s.role = 'director'
+  limit 1;
+  if v_staff.id is null or not public.expense_director_has_access(v_staff.org_id, p_pharmacy_id) then
+    raise exception 'expense access denied' using errcode = '42501';
+  end if;
+  if p_id is null or p_occurred_at is null or v_category is null
+      or char_length(v_category) not between 1 and 100 or char_length(v_note) > 500
+      or p_amount_minor is null or p_amount_minor <= 0
+      or (p_kwh_text is null) <> (p_tariff_text is null)
+      or char_length(p_kwh_text) > 32 or char_length(p_tariff_text) > 32 then
+    raise exception 'invalid expense fields' using errcode = '22023';
+  end if;
+  insert into public.pharmacy_expenses(id, org_id, pharmacy_id, created_by, category, note,
+      amount_minor, occurred_at, kwh_text, tariff_text)
+  values(p_id, v_staff.org_id, p_pharmacy_id, v_staff.id, v_category, v_note,
+      p_amount_minor, p_occurred_at, p_kwh_text, p_tariff_text)
+  on conflict (id) do nothing returning id into v_inserted;
+  if v_inserted is not null then return 'created'; end if;
+  select * into v_existing from public.pharmacy_expenses where id = p_id;
+  if v_existing.org_id = v_staff.org_id and v_existing.pharmacy_id = p_pharmacy_id
+      and v_existing.created_by = v_staff.id and v_existing.category = v_category
+      and v_existing.note = v_note and v_existing.amount_minor = p_amount_minor
+      and v_existing.occurred_at = p_occurred_at
+      and v_existing.kwh_text is not distinct from p_kwh_text
+      and v_existing.tariff_text is not distinct from p_tariff_text then
+    return 'duplicate';
+  end if;
+  raise exception 'expense id conflict' using errcode = '23505';
+end $$;
+revoke all on function public.create_pharmacy_expense(uuid, uuid, text, text, bigint, timestamptz, text, text) from public, anon;
+grant execute on function public.create_pharmacy_expense(uuid, uuid, text, text, bigint, timestamptz, text, text) to authenticated;
+
+-- <<< END 0008_expense_foundation.sql
+
+
+--
+-- >>> BEGIN 0009_loyalty_foundation.sql
+-- Source: supabase/migrations/0009_loyalty_foundation.sql
+--
+-- ЧЕРНОВИК: серверная основа карточек. Перед применением в production нужны
+-- тесты безопасности, правовая проверка и определение срока хранения данных.
+-- Данные паспорта и фото здесь не хранятся: безопасная схема ещё не утверждена.
+-- Клиент и касса к этому коду не подключены.
+
+create table if not exists public.loyalty_customers (
+  id uuid primary key,
+  org_id uuid not null references public.organizations(id) on delete cascade,
+  home_pharmacy_id uuid not null references public.pharmacies(id) on delete cascade,
+  created_by uuid not null references public.staff_profiles(id) on delete cascade,
+  first_name text not null check (char_length(btrim(first_name)) between 1 and 100),
+  last_name text not null check (char_length(btrim(last_name)) between 1 and 100),
+  phone text not null check (phone ~ '^\+?[0-9]{7,15}$'),
+  birth_year smallint not null check (birth_year between 1900 and 2200),
+  gender text not null check (gender in ('female','male','other','unspecified')),
+  card_scope text not null check (card_scope in ('branch','network')),
+  consent_recorded_at timestamptz not null,
+  created_at timestamptz not null default clock_timestamp()
+);
+create index if not exists idx_loyalty_customer_org_branch
+  on public.loyalty_customers(org_id, home_pharmacy_id, id);
+
+-- На сервере храним только SHA-256 от случайного QR-кода. Доступ к таблице
+-- токенов через REST запрещён всем клиентским ролям.
+create table if not exists public.loyalty_card_tokens (
+  customer_id uuid primary key references public.loyalty_customers(id) on delete cascade,
+  token_digest bytea not null unique check (octet_length(token_digest) = 32),
+  revoked_at timestamptz,
+  created_at timestamptz not null default clock_timestamp()
+);
+alter table public.loyalty_customers enable row level security;
+alter table public.loyalty_card_tokens enable row level security;
+revoke all on public.loyalty_customers, public.loyalty_card_tokens from public, anon, authenticated;
+grant select on public.loyalty_customers to authenticated;
+
+drop policy if exists loyalty_customer_director_select on public.loyalty_customers;
+create policy loyalty_customer_director_select on public.loyalty_customers
+ for select to authenticated
+ using (public.expense_director_has_access(org_id, home_pharmacy_id));
+
+-- Директор регистрирует клиента и выбирает область действия. Предварительное
+-- подтверждение согласия обязательно, но флаг не заменяет юридическую проверку.
+-- Идемпотентность по клиентскому UUID: повтор с иными данными отклоняется.
+create or replace function public.register_loyalty_customer(
+  p_id uuid, p_home_pharmacy_id uuid, p_first_name text, p_last_name text,
+  p_phone text, p_birth_year integer, p_gender text, p_scope text,
+  p_qr_code text, p_consent boolean
+) returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_existing public.loyalty_customers;
+  v_inserted uuid;
+  v_first text := btrim(p_first_name);
+  v_last text := btrim(p_last_name);
+  v_phone text := btrim(p_phone);
+  v_hash bytea;
+begin
+  select s.* into v_staff from public.staff_profiles s
+   where s.user_id = auth.uid() and s.is_active and s.deleted_at is null and s.role = 'director' limit 1;
+  if v_staff.id is null or not public.expense_director_has_access(v_staff.org_id, p_home_pharmacy_id) then
+    raise exception 'loyalty access denied' using errcode = '42501';
+  end if;
+  if p_id is null or p_consent is distinct from true or v_first is null or v_last is null
+      or char_length(v_first) not between 1 and 100 or char_length(v_last) not between 1 and 100
+      or v_phone is null or v_phone !~ '^\+?[0-9]{7,15}$'
+      or p_birth_year is null or p_birth_year < 1900 or p_birth_year > extract(year from current_date)::integer
+      or p_gender is null or p_gender not in ('female','male','other','unspecified')
+      or p_scope is null or p_scope not in ('branch','network')
+      or p_qr_code is null or p_qr_code !~ '^darmoncust:v1:[0-9a-f]{32}$' then
+    raise exception 'invalid loyalty fields' using errcode = '22023';
+  end if;
+  v_hash := pg_catalog.sha256(convert_to(p_qr_code, 'UTF8'));
+  insert into public.loyalty_customers(id, org_id, home_pharmacy_id, created_by,
+      first_name, last_name, phone, birth_year, gender, card_scope, consent_recorded_at)
+  values (p_id, v_staff.org_id, p_home_pharmacy_id, v_staff.id,
+      v_first, v_last, v_phone, p_birth_year, p_gender, p_scope, clock_timestamp())
+  on conflict (id) do nothing returning id into v_inserted;
+  if v_inserted is not null then
+    insert into public.loyalty_card_tokens(customer_id, token_digest) values (p_id, v_hash);
+    return 'created';
+  end if;
+  select * into v_existing from public.loyalty_customers where id = p_id;
+  if v_existing.org_id = v_staff.org_id and v_existing.home_pharmacy_id = p_home_pharmacy_id
+      and v_existing.created_by = v_staff.id and v_existing.first_name = v_first
+      and v_existing.last_name = v_last and v_existing.phone = v_phone
+      and v_existing.birth_year = p_birth_year and v_existing.gender = p_gender
+      and v_existing.card_scope = p_scope and exists (
+          select 1 from public.loyalty_card_tokens t
+          where t.customer_id = p_id and t.token_digest = v_hash and t.revoked_at is null
+      ) then
+    return 'duplicate';
+  end if;
+  raise exception 'loyalty id conflict' using errcode = '23505';
+end $$;
+revoke all on function public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean) from public, anon;
+grant execute on function public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean) to authenticated;
+
+-- Идентификатор карточки не является авторизацией и не подтверждает личность.
+-- Кассир получает только минимум для ручной проверки личности, не историю,
+-- паспорт или полный телефон. Вызов ограничен организацией и своим филиалом;
+-- директор может выбирать филиал своей сети.
+create or replace function public.lookup_loyalty_card(p_pharmacy_id uuid, p_qr_code text)
+returns table(customer_id uuid, first_name text, last_name text, phone_last4 text, verification_required boolean)
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_staff public.staff_profiles;
+begin
+  select s.* into v_staff from public.staff_profiles s
+  where s.user_id = auth.uid() and s.is_active and s.deleted_at is null limit 1;
+  if v_staff.id is null or v_staff.role not in ('director','manager','pharmacist','cashier')
+      or not exists (select 1 from public.pharmacies p join public.organizations o on o.id=p.org_id
+           where p.id=p_pharmacy_id and p.org_id=v_staff.org_id and p.is_active and p.deleted_at is null and o.is_active)
+      or (v_staff.role <> 'director' and v_staff.pharmacy_id is distinct from p_pharmacy_id) then
+    raise exception 'loyalty access denied' using errcode = '42501';
+  end if;
+  if p_qr_code is null or p_qr_code !~ '^darmoncust:v1:[0-9a-f]{32}$' then
+    raise exception 'invalid loyalty code' using errcode = '22023';
+  end if;
+  return query
+    select c.id, c.first_name, c.last_name, right(c.phone, 4), true
+    from public.loyalty_card_tokens t join public.loyalty_customers c on c.id=t.customer_id
+    where t.token_digest=pg_catalog.sha256(convert_to(p_qr_code, 'UTF8')) and t.revoked_at is null
+      and c.org_id=v_staff.org_id and (c.card_scope='network' or c.home_pharmacy_id=p_pharmacy_id);
+end $$;
+revoke all on function public.lookup_loyalty_card(uuid,text) from public, anon;
+grant execute on function public.lookup_loyalty_card(uuid,text) to authenticated;
+
+-- <<< END 0009_loyalty_foundation.sql
+
+
+--
+-- >>> BEGIN 0010_loyalty_policy.sql
+-- Source: supabase/migrations/0010_loyalty_policy.sql
+--
+-- ЧЕРНОВИК: настройки директора, не подключены к кассе. До production требуется
+-- тестирование RLS, скидок и возвратов, правовая проверка и интеграция.
+create table if not exists public.loyalty_policies (
+  pharmacy_id uuid primary key references public.pharmacies(id) on delete cascade,
+  org_id uuid not null references public.organizations(id) on delete cascade,
+  default_scope text not null check (default_scope in ('branch','network')),
+  discount_mode text not null check (discount_mode in ('fixed','tiered')),
+  fixed_basis_points integer not null check (fixed_basis_points between 0 and 10000),
+  tiers jsonb not null check (jsonb_typeof(tiers) = 'array'),
+  revision bigint not null default 1 check (revision >= 1),
+  updated_by uuid not null references public.staff_profiles(id) on delete cascade,
+  updated_at timestamptz not null default clock_timestamp()
+);
+alter table public.loyalty_policies enable row level security;
+revoke all on public.loyalty_policies from public, anon, authenticated;
+grant select on public.loyalty_policies to authenticated;
+drop policy if exists loyalty_policy_director_select on public.loyalty_policies;
+create policy loyalty_policy_director_select on public.loyalty_policies
+  for select to authenticated using (public.expense_director_has_access(org_id, pharmacy_id));
+
+-- 100 базисных пунктов = 1%. Порог — количество завершённых предыдущих покупок.
+-- p_expected_revision: 0 для создания, текущая ревизия для изменения.
+create or replace function public.set_loyalty_policy(
+  p_pharmacy_id uuid, p_default_scope text, p_mode text,
+  p_fixed_basis_points integer, p_tiers jsonb, p_expected_revision bigint
+) returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_tier jsonb;
+  v_min integer;
+  v_rate integer;
+  v_seen integer[] := '{}';
+  v_revision bigint;
+begin
+  select s.* into v_staff from public.staff_profiles s
+    where s.user_id=auth.uid() and s.is_active and s.deleted_at is null and s.role='director' limit 1;
+  if v_staff.id is null or not public.expense_director_has_access(v_staff.org_id, p_pharmacy_id) then
+    raise exception 'loyalty policy access denied' using errcode='42501';
+  end if;
+  if p_default_scope is null or p_default_scope not in ('branch','network')
+      or p_mode is null or p_mode not in ('fixed','tiered')
+      or p_fixed_basis_points is null or p_fixed_basis_points not between 0 and 10000
+      or p_expected_revision is null or p_expected_revision < 0
+      or p_tiers is null or jsonb_typeof(p_tiers) <> 'array' then
+    raise exception 'invalid policy' using errcode='22023';
+  end if;
+  if jsonb_array_length(p_tiers) > 30
+      or (p_mode = 'fixed' and jsonb_array_length(p_tiers) <> 0)
+      or (p_mode = 'tiered' and p_fixed_basis_points <> 0) then
+    raise exception 'invalid policy tiers' using errcode='22023';
+  end if;
+  for v_tier in select value from jsonb_array_elements(p_tiers) loop
+    if jsonb_typeof(v_tier) <> 'object'
+       or jsonb_typeof(v_tier -> 'minimum_purchases') is distinct from 'number'
+       or jsonb_typeof(v_tier -> 'basis_points') is distinct from 'number'
+       or (v_tier ->> 'minimum_purchases') !~ '^(0|[1-9][0-9]{0,6})$'
+       or (v_tier ->> 'basis_points') !~ '^(0|[1-9][0-9]{0,4})$' then
+      raise exception 'invalid policy tier' using errcode='22023';
+    end if;
+    v_min := (v_tier ->> 'minimum_purchases')::integer;
+    v_rate := (v_tier ->> 'basis_points')::integer;
+    if v_rate > 10000 or v_min = any(v_seen) then
+      raise exception 'invalid policy tier' using errcode='22023';
+    end if;
+    v_seen := array_append(v_seen, v_min);
+  end loop;
+  if p_expected_revision = 0 then
+    insert into public.loyalty_policies(pharmacy_id,org_id,default_scope,discount_mode,fixed_basis_points,tiers,updated_by)
+    values(p_pharmacy_id,v_staff.org_id,p_default_scope,p_mode,p_fixed_basis_points,p_tiers,v_staff.id)
+    on conflict (pharmacy_id) do nothing returning revision into v_revision;
+  else
+    update public.loyalty_policies set default_scope=p_default_scope, discount_mode=p_mode,
+      fixed_basis_points=p_fixed_basis_points, tiers=p_tiers, updated_by=v_staff.id,
+      updated_at=clock_timestamp(), revision=revision+1
+    where pharmacy_id=p_pharmacy_id and org_id=v_staff.org_id and revision=p_expected_revision
+    returning revision into v_revision;
+  end if;
+  if v_revision is null then raise exception 'loyalty policy revision conflict' using errcode='40001'; end if;
+  return v_revision;
+end $$;
+revoke all on function public.set_loyalty_policy(uuid,text,text,integer,jsonb,bigint) from public, anon;
+grant execute on function public.set_loyalty_policy(uuid,text,text,integer,jsonb,bigint) to authenticated;
+
+-- <<< END 0010_loyalty_policy.sql
+
+
+--
+-- >>> BEGIN 0011_loyalty_reissue.sql
+-- Source: supabase/migrations/0011_loyalty_reissue.sql
+--
+-- Черновик восстановления карточки. До включения в приложении требуются
+-- проверка процесса идентификации, интеграционные тесты и юридическая оценка.
+alter table public.loyalty_card_tokens add column if not exists version bigint not null default 1;
+
+-- Резервируем все использованные хэши: старый код не должен ожить после
+-- второго перевыпуска или регистрации другой карточки. Уникальный индекс
+-- обеспечивает атомарность даже при параллельных запросах.
+create table if not exists public.loyalty_used_tokens (
+  token_digest bytea primary key check (octet_length(token_digest)=32),
+  customer_id uuid not null references public.loyalty_customers(id) on delete cascade,
+  first_version bigint not null check (first_version >= 1),
+  recorded_at timestamptz not null default clock_timestamp()
+);
+alter table public.loyalty_used_tokens enable row level security;
+revoke all on public.loyalty_used_tokens from public, anon, authenticated;
+insert into public.loyalty_used_tokens(token_digest,customer_id,first_version)
+  select token_digest,customer_id,version from public.loyalty_card_tokens
+  on conflict (token_digest) do nothing;
+
+create or replace function public.reserve_loyalty_token()
+returns trigger language plpgsql security definer set search_path=public, pg_temp as $$
+begin
+  if tg_op='UPDATE' then
+    if new.token_digest=old.token_digest then return new; end if;
+  end if;
+  insert into public.loyalty_used_tokens(token_digest,customer_id,first_version)
+    values (new.token_digest,new.customer_id,new.version);
+  return new;
+end $$;
+revoke all on function public.reserve_loyalty_token() from public, anon, authenticated;
+drop trigger if exists trg_reserve_loyalty_token on public.loyalty_card_tokens;
+create trigger trg_reserve_loyalty_token before insert or update of token_digest
+  on public.loyalty_card_tokens for each row execute function public.reserve_loyalty_token();
+
+-- Аудит не содержит имён, телефона, паспорта или исходного QR.
+create table if not exists public.loyalty_card_reissues (
+  request_id uuid primary key,
+  customer_id uuid not null references public.loyalty_customers(id) on delete cascade,
+  actor_staff_id uuid not null references public.staff_profiles(id) on delete cascade,
+  new_token_digest bytea not null check (octet_length(new_token_digest)=32),
+  new_version bigint not null check (new_version >= 2),
+  occurred_at timestamptz not null default clock_timestamp()
+);
+alter table public.loyalty_card_reissues enable row level security;
+revoke all on public.loyalty_card_reissues from public, anon, authenticated;
+
+-- Директор видит только версию и состояние; не видит старый QR или хэш.
+create or replace function public.loyalty_card_status(p_customer_id uuid)
+returns table(version bigint, revoked boolean)
+language plpgsql stable security definer set search_path=public, pg_temp as $$
+declare v_staff public.staff_profiles;
+begin
+  select s.* into v_staff from public.staff_profiles s
+   where s.user_id=auth.uid() and s.is_active and s.deleted_at is null and s.role='director' limit 1;
+  if v_staff.id is null or not exists (
+    select 1 from public.loyalty_customers c
+    where c.id=p_customer_id and c.org_id=v_staff.org_id
+      and public.expense_director_has_access(c.org_id,c.home_pharmacy_id)
+  ) then raise exception 'loyalty access denied' using errcode='42501'; end if;
+  return query select t.version, (t.revoked_at is not null)
+    from public.loyalty_card_tokens t where t.customer_id=p_customer_id;
+end $$;
+revoke all on function public.loyalty_card_status(uuid) from public, anon;
+grant execute on function public.loyalty_card_status(uuid) to authenticated;
+
+-- p_identity_checked означает только отметку сотрудника; автоматической
+-- проверки паспорта или номера телефона она НЕ выполняет.
+create or replace function public.reissue_loyalty_card(
+  p_customer_id uuid, p_request_id uuid, p_expected_version bigint,
+  p_new_qr text, p_identity_checked boolean
+) returns jsonb
+language plpgsql security definer set search_path=public, pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_token public.loyalty_card_tokens;
+  v_event public.loyalty_card_reissues;
+  v_digest bytea;
+  v_new_version bigint;
+begin
+  select s.* into v_staff from public.staff_profiles s
+   where s.user_id=auth.uid() and s.is_active and s.deleted_at is null and s.role='director' limit 1;
+  if v_staff.id is null or not exists (
+    select 1 from public.loyalty_customers c
+    where c.id=p_customer_id and c.org_id=v_staff.org_id
+      and public.expense_director_has_access(c.org_id,c.home_pharmacy_id)
+  ) then raise exception 'loyalty access denied' using errcode='42501'; end if;
+  if p_request_id is null or p_expected_version is null or p_expected_version < 1
+      or p_identity_checked is distinct from true or p_new_qr is null
+      or p_new_qr !~ '^darmoncust:v1:[0-9a-f]{32}$' then
+    raise exception 'invalid reissue request' using errcode='22023';
+  end if;
+  v_digest := pg_catalog.sha256(convert_to(p_new_qr,'UTF8'));
+  -- Последовательность повторов и параллельных перевыпусков одной карты.
+  select * into v_token from public.loyalty_card_tokens where customer_id=p_customer_id for update;
+  if v_token.customer_id is null then raise exception 'card not found' using errcode='P0002'; end if;
+  select * into v_event from public.loyalty_card_reissues where request_id=p_request_id;
+  if v_event.request_id is not null then
+    if v_event.customer_id <> p_customer_id or v_event.actor_staff_id <> v_staff.id
+        or v_event.new_token_digest <> v_digest or v_event.new_version <> p_expected_version + 1 then
+      raise exception 'reissue id conflict' using errcode='23505';
+    end if;
+    return jsonb_build_object('status',case when v_token.version=v_event.new_version then 'duplicate' else 'superseded' end,
+      'version',v_event.new_version);
+  end if;
+  if v_token.version <> p_expected_version then raise exception 'card version conflict' using errcode='40001'; end if;
+  if v_token.token_digest = v_digest then raise exception 'new code must differ' using errcode='22023'; end if;
+  if v_token.version = 9223372036854775807 then raise exception 'card version limit' using errcode='22003'; end if;
+  v_new_version := v_token.version + 1;
+  update public.loyalty_card_tokens set token_digest=v_digest, version=v_new_version, revoked_at=null
+    where customer_id=p_customer_id;
+  insert into public.loyalty_card_reissues(request_id, customer_id, actor_staff_id, new_token_digest, new_version)
+    values(p_request_id,p_customer_id,v_staff.id,v_digest,v_new_version);
+  return jsonb_build_object('status','created','version',v_new_version);
+end $$;
+revoke all on function public.reissue_loyalty_card(uuid,uuid,bigint,text,boolean) from public, anon;
+grant execute on function public.reissue_loyalty_card(uuid,uuid,bigint,text,boolean) to authenticated;
+
+-- <<< END 0011_loyalty_reissue.sql
+
+
+--
+-- >>> BEGIN 0012_expense_classification.sql
+-- Source: supabase/migrations/0012_expense_classification.sql
+--
+-- Расширение журнала: старые записи остаются неклассифицированными.
+alter table public.pharmacy_expenses
+  add column if not exists cash_flow_kind text not null default 'unclassified',
+  add column if not exists period_month text;
+
+alter table public.pharmacy_expenses add constraint pharmacy_expenses_kind_valid
+  check (cash_flow_kind in ('unclassified','operating','loan_interest','principal_repayment',
+    'borrowing_received','debt_repayment','debt_received'));
+alter table public.pharmacy_expenses add constraint pharmacy_expenses_period_valid
+  check (period_month is null or period_month ~ '^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$');
+
+-- Отдельное имя исключает неоднозначность перегрузки в PostgREST.
+create or replace function public.create_pharmacy_expense_v2(
+  p_id uuid, p_pharmacy_id uuid, p_category text, p_note text,
+  p_amount_minor bigint, p_occurred_at timestamptz, p_kwh_text text, p_tariff_text text,
+  p_cash_flow_kind text, p_period_month text
+) returns text
+language plpgsql security definer set search_path=public, pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_existing public.pharmacy_expenses;
+  v_inserted uuid;
+  v_category text := btrim(p_category);
+  v_note text := coalesce(btrim(p_note), '');
+begin
+  select s.* into v_staff from public.staff_profiles s
+  where s.user_id=auth.uid() and s.is_active and s.deleted_at is null and s.role='director'
+    and public.expense_director_has_access(s.org_id, p_pharmacy_id)
+  limit 1;
+  if v_staff.id is null then raise exception 'expense access denied' using errcode='42501'; end if;
+  if p_id is null or p_occurred_at is null or v_category is null
+      or char_length(v_category) not between 1 and 100 or char_length(v_note)>500
+      or p_amount_minor is null or p_amount_minor<=0
+      or (p_kwh_text is null) <> (p_tariff_text is null)
+      or char_length(p_kwh_text)>32 or char_length(p_tariff_text)>32
+      or p_cash_flow_kind is null or p_cash_flow_kind not in
+        ('unclassified','operating','loan_interest','principal_repayment','borrowing_received','debt_repayment','debt_received')
+      or (p_period_month is not null and p_period_month !~ '^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$') then
+    raise exception 'invalid expense fields' using errcode='22023';
+  end if;
+  insert into public.pharmacy_expenses(id,org_id,pharmacy_id,created_by,category,note,amount_minor,occurred_at,
+    kwh_text,tariff_text,cash_flow_kind,period_month)
+  values(p_id,v_staff.org_id,p_pharmacy_id,v_staff.id,v_category,v_note,p_amount_minor,p_occurred_at,
+    p_kwh_text,p_tariff_text,p_cash_flow_kind,p_period_month)
+  on conflict (id) do nothing returning id into v_inserted;
+  if v_inserted is not null then return 'created'; end if;
+  select * into v_existing from public.pharmacy_expenses where id=p_id;
+  if v_existing.org_id=v_staff.org_id and v_existing.pharmacy_id=p_pharmacy_id
+      and v_existing.created_by=v_staff.id and v_existing.category=v_category and v_existing.note=v_note
+      and v_existing.amount_minor=p_amount_minor and v_existing.occurred_at=p_occurred_at
+      and v_existing.kwh_text is not distinct from p_kwh_text
+      and v_existing.tariff_text is not distinct from p_tariff_text
+      and v_existing.cash_flow_kind=p_cash_flow_kind
+      and v_existing.period_month is not distinct from p_period_month then return 'duplicate'; end if;
+  raise exception 'expense id conflict' using errcode='23505';
+end $$;
+revoke all on function public.create_pharmacy_expense_v2(uuid,uuid,text,text,bigint,timestamptz,text,text,text,text) from public, anon;
+grant execute on function public.create_pharmacy_expense_v2(uuid,uuid,text,text,bigint,timestamptz,text,text,text,text) to authenticated;
+
+-- Старый клиент не должен подтверждать чужую классификацию как свою: его
+-- повторы сравниваются с явными значениями unclassified/null через v2.
+create or replace function public.create_pharmacy_expense(
+  p_id uuid, p_pharmacy_id uuid, p_category text, p_note text,
+  p_amount_minor bigint, p_occurred_at timestamptz,
+  p_kwh_text text default null, p_tariff_text text default null
+) returns text
+language sql security definer set search_path=public, pg_temp as $$
+  select public.create_pharmacy_expense_v2(p_id,p_pharmacy_id,p_category,p_note,
+    p_amount_minor,p_occurred_at,p_kwh_text,p_tariff_text,'unclassified',null)
+$$;
+revoke all on function public.create_pharmacy_expense(uuid,uuid,text,text,bigint,timestamptz,text,text) from public, anon;
+grant execute on function public.create_pharmacy_expense(uuid,uuid,text,text,bigint,timestamptz,text,text) to authenticated;
+
+-- <<< END 0012_expense_classification.sql
+
+
+--
+-- >>> BEGIN 0013_expense_bound_author.sql
+-- Source: supabase/migrations/0013_expense_bound_author.sql
+--
+-- Токен и локальная сессия могут расходиться при переключении аккаунта.
+-- Создание с ожидаемым автором не должно записать операцию от другого сотрудника.
+create or replace function public.create_pharmacy_expense_v3(
+  p_id uuid, p_pharmacy_id uuid, p_category text, p_note text,
+  p_amount_minor bigint, p_occurred_at timestamptz, p_kwh_text text, p_tariff_text text,
+  p_cash_flow_kind text, p_period_month text, p_expected_staff_id uuid
+) returns text
+language plpgsql security definer set search_path=public, pg_temp as $$
+begin
+  if p_expected_staff_id is null or not exists (
+    select 1 from public.staff_profiles s where s.id=p_expected_staff_id and s.user_id=auth.uid()
+      and s.role='director' and s.is_active and s.deleted_at is null
+      and public.expense_director_has_access(s.org_id,p_pharmacy_id)
+  ) then raise exception 'expense author mismatch' using errcode='42501'; end if;
+  -- v2 выбирает из нескольких профилей; убеждаемся, что он выберет именно
+  -- этот профиль. Неоднозначность блокируется, а не назначает другого автора.
+  if (select count(*) from public.staff_profiles s where s.user_id=auth.uid()
+      and s.role='director' and s.is_active and s.deleted_at is null
+      and public.expense_director_has_access(s.org_id,p_pharmacy_id)) <> 1 then
+    raise exception 'ambiguous expense author' using errcode='42501';
+  end if;
+  return public.create_pharmacy_expense_v2(p_id,p_pharmacy_id,p_category,p_note,
+    p_amount_minor,p_occurred_at,p_kwh_text,p_tariff_text,p_cash_flow_kind,p_period_month);
+end $$;
+revoke all on function public.create_pharmacy_expense_v3(uuid,uuid,text,text,bigint,timestamptz,text,text,text,text,uuid) from public, anon;
+grant execute on function public.create_pharmacy_expense_v3(uuid,uuid,text,text,bigint,timestamptz,text,text,text,text,uuid) to authenticated;
+
+-- Явная привязка и для чтения: токен другого директора не используется при
+-- устаревшей локальной сессии, даже если у обоих есть доступ к организации.
+create or replace function public.fetch_pharmacy_expenses_v3(
+  p_pharmacy_id uuid, p_expected_staff_id uuid, p_after_id uuid, p_limit integer
+) returns setof public.pharmacy_expenses
+language plpgsql stable security definer set search_path=public, pg_temp as $$
+declare v_org uuid;
+begin
+  select s.org_id into v_org from public.staff_profiles s
+  where s.id=p_expected_staff_id and s.user_id=auth.uid() and s.role='director'
+    and s.is_active and s.deleted_at is null and public.expense_director_has_access(s.org_id,p_pharmacy_id);
+  if v_org is null then raise exception 'expense author mismatch' using errcode='42501'; end if;
+  if p_limit is null or p_limit not between 1 and 200 then
+    raise exception 'invalid page size' using errcode='22023';
+  end if;
+  return query select e.* from public.pharmacy_expenses e
+  where e.org_id=v_org and e.pharmacy_id=p_pharmacy_id and (p_after_id is null or e.id>p_after_id)
+  order by e.id limit p_limit;
+end $$;
+revoke all on function public.fetch_pharmacy_expenses_v3(uuid,uuid,uuid,integer) from public, anon;
+grant execute on function public.fetch_pharmacy_expenses_v3(uuid,uuid,uuid,integer) to authenticated;
+
+-- <<< END 0013_expense_bound_author.sql
+
+
+--
+-- >>> BEGIN 0014_loyalty_lookup_audit.sql
+-- Source: supabase/migrations/0014_loyalty_lookup_audit.sql
+--
+-- Ограничение поисков и минимальный аудит. Не хранить QR, имена, телефоны,
+-- паспортные данные, состав покупок или историю заболеваний в этих таблицах.
+create table public.loyalty_lookup_limits (
+  staff_id uuid not null references public.staff_profiles(id) on delete cascade,
+  minute_start timestamptz not null,
+  attempts integer not null check(attempts between 1 and 30),
+  primary key(staff_id, minute_start)
+);
+create index idx_loyalty_lookup_limits_time on public.loyalty_lookup_limits(minute_start);
+create table public.loyalty_lookup_audit (
+  id bigint generated always as identity primary key,
+  staff_id uuid not null references public.staff_profiles(id) on delete cascade,
+  pharmacy_id uuid not null references public.pharmacies(id) on delete cascade,
+  customer_id uuid references public.loyalty_customers(id) on delete set null,
+  found boolean not null,
+  occurred_at timestamptz not null default clock_timestamp()
+);
+create index idx_loyalty_lookup_audit_time on public.loyalty_lookup_audit(occurred_at);
+alter table public.loyalty_lookup_limits enable row level security;
+alter table public.loyalty_lookup_audit enable row level security;
+revoke all on public.loyalty_lookup_limits, public.loyalty_lookup_audit from public,anon,authenticated;
+revoke all on sequence public.loyalty_lookup_audit_id_seq from public,anon,authenticated;
+
+-- Удаляет технические счётчики старше двух дней и журнал старше 90 дней.
+-- Доступна только владельцу БД/привилегированной задаче, не API-клиентам.
+create or replace function public.cleanup_loyalty_lookup_audit() returns void
+language plpgsql security definer set search_path=public,pg_temp as $$
+begin
+  delete from public.loyalty_lookup_limits where minute_start < clock_timestamp()-interval '2 days';
+  delete from public.loyalty_lookup_audit where occurred_at < clock_timestamp()-interval '90 days';
+end $$;
+revoke all on function public.cleanup_loyalty_lookup_audit() from public,anon,authenticated;
+
+create or replace function public.lookup_loyalty_card(p_pharmacy_id uuid,p_qr_code text)
+returns table(customer_id uuid,first_name text,last_name text,phone_last4 text,verification_required boolean)
+language plpgsql volatile security definer set search_path=public,pg_temp as $$
+declare
+  v_staff public.staff_profiles;
+  v_customer public.loyalty_customers;
+  v_window timestamptz := date_trunc('minute',clock_timestamp());
+  v_attempt integer;
+begin
+  select s.* into v_staff from public.staff_profiles s
+  where s.user_id=auth.uid() and s.is_active and s.deleted_at is null limit 1;
+  if v_staff.id is null or v_staff.role not in ('director','manager','pharmacist','cashier')
+      or not exists (select 1 from public.pharmacies p join public.organizations o on o.id=p.org_id
+           where p.id=p_pharmacy_id and p.org_id=v_staff.org_id and p.is_active and p.deleted_at is null and o.is_active)
+      or (v_staff.role <> 'director' and v_staff.pharmacy_id is distinct from p_pharmacy_id) then
+    raise exception 'loyalty access denied' using errcode='42501';
+  end if;
+  if p_qr_code is null or p_qr_code !~ '^darmoncust:v1:[0-9a-f]{32}$' then
+    raise exception 'invalid loyalty code' using errcode='22023';
+  end if;
+  insert into public.loyalty_lookup_limits(staff_id,minute_start,attempts)
+    values(v_staff.id,v_window,1)
+    on conflict (staff_id,minute_start) do update set attempts=loyalty_lookup_limits.attempts+1
+      where loyalty_lookup_limits.attempts<30
+    returning attempts into v_attempt;
+  if v_attempt is null then raise exception 'loyalty lookup rate limited' using errcode='P0001'; end if;
+  select c.* into v_customer
+    from public.loyalty_card_tokens t join public.loyalty_customers c on c.id=t.customer_id
+    where t.token_digest=pg_catalog.sha256(convert_to(p_qr_code,'UTF8')) and t.revoked_at is null
+      and c.org_id=v_staff.org_id and (c.card_scope='network' or c.home_pharmacy_id=p_pharmacy_id);
+  insert into public.loyalty_lookup_audit(staff_id,pharmacy_id,customer_id,found)
+    values(v_staff.id,p_pharmacy_id,v_customer.id,v_customer.id is not null);
+  if v_customer.id is not null then
+    return query select v_customer.id,v_customer.first_name,v_customer.last_name,right(v_customer.phone,4),true;
+  end if;
+end $$;
+revoke all on function public.lookup_loyalty_card(uuid,text) from public,anon;
+grant execute on function public.lookup_loyalty_card(uuid,text) to authenticated;
+
+-- <<< END 0014_loyalty_lookup_audit.sql

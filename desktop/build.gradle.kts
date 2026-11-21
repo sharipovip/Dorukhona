@@ -42,9 +42,10 @@ compose.desktop {
             targetFormats(TargetFormat.Exe)
             packageName = "Dorukhona"
             packageVersion = appVersion
-            description = "Дорухона — касса и учёт аптеки (версия для директора)"
+            // ASCII-метаданные обходят ошибку кодировки аргументов jpackage на Windows.
+            description = "Dorukhona pharmacy management for directors"
             vendor = "Dorukhona"
-            copyright = "© Dorukhona"
+            copyright = "Copyright Dorukhona"
 
             windows {
                 // Одна и та же иконка, что и у APK — см. docs/16_ПК_ВЕРСИЯ.md

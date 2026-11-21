@@ -1,4 +1,15 @@
 pluginManagement {
+    // KSP marker находится на Plugin Portal, но broad com.google.* фильтр
+    // направлял Gradle сначала в Google Maven и мешал разрешить marker в CI.
+    // Используем опубликованный implementation напрямую.
+    resolutionStrategy {
+        eachPlugin {
+            when (requested.id.id) {
+                "com.google.devtools.ksp" -> useModule("com.google.devtools.ksp:symbol-processing-gradle-plugin:${requested.version}")
+                "com.google.dagger.hilt.android" -> useModule("com.google.dagger:hilt-android-gradle-plugin:${requested.version}")
+            }
+        }
+    }
     repositories {
         google {
             content {

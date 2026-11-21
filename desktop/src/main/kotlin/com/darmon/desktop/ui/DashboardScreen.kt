@@ -36,26 +36,26 @@ fun DashboardScreen(state: AppState) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Выручка сегодня",
+                title = "Даромади имрӯз",
                 value = money(state.revenue(today)),
-                hint = "чеков: ${today.size}",
+                hint = "чекҳо: ${today.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Средний чек сегодня",
+                title = "Чекҳо миёнаи имрӯз",
                 value = money(if (today.isEmpty()) 0.0 else state.revenue(today) / today.size),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Выручка за 30 дней",
+                title = "Даромади 30 рӯз",
                 value = money(state.revenue(month)),
-                hint = "чеков: ${month.size}",
+                hint = "чекҳо: ${month.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Дефицит",
-                value = "${low.size} позиций",
-                hint = "склад: ${money(state.stockValue())}",
+                title = "Камӣ",
+                value = "${low.size} мавқеъ",
+                hint = "анбор: ${money(state.stockValue())}",
                 accent = if (low.isEmpty()) BrandGreen else AccentAmber,
                 modifier = Modifier.weight(1f),
             )
@@ -65,9 +65,9 @@ fun DashboardScreen(state: AppState) {
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SectionCard(title = "Последние чеки", modifier = Modifier.weight(1.2f)) {
+            SectionCard(title = "Чекҳои охирин", modifier = Modifier.weight(1.2f)) {
                 if (month.isEmpty()) {
-                    EmptyHint("Чеков за последние 30 дней нет")
+                    EmptyHint("Дар 30 рӯзи охир чек нест")
                 } else {
                     LazyColumn(Modifier.height(340.dp)) {
                         items(month.take(14)) { sale ->
@@ -105,9 +105,9 @@ fun DashboardScreen(state: AppState) {
                 }
             }
 
-            SectionCard(title = "Требует внимания: дефицит", modifier = Modifier.weight(0.8f)) {
+            SectionCard(title = "Диққат лозим: камӣ", modifier = Modifier.weight(0.8f)) {
                 if (low.isEmpty()) {
-                    EmptyHint("Все позиции в норме")
+                    EmptyHint("Ҳамаи мавқеъҳо дар меъёр")
                 } else {
                     LazyColumn(Modifier.height(340.dp)) {
                         items(low.take(20)) { row ->
@@ -136,11 +136,11 @@ fun DashboardScreen(state: AppState) {
 }
 
 fun paymentTitle(method: String?): String = when (method?.lowercase()) {
-    "cash" -> "Наличные"
-    "card" -> "Карта"
+    "cash" -> "Нақд"
+    "card" -> "Корт"
     "qr" -> "QR"
-    "credit" -> "В долг"
-    "mixed" -> "Смешанно"
+    "credit" -> "Қарз"
+    "mixed" -> "Омехта"
     null, "" -> "—"
     else -> method
 }

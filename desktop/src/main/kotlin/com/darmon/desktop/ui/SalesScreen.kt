@@ -41,37 +41,37 @@ fun SalesScreen(state: AppState) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Чеков за 30 дней",
+                title = "Чекҳо дар 30 рӯз",
                 value = "${filtered.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Сумма",
+                title = "Маблағ",
                 value = money(total),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Наличные",
+                title = "Нақд",
                 value = money(cash),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Карта / QR",
+                title = "Корт / QR",
                 value = money(card),
                 modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Чеки") {
+        SectionCard(title = "Чекҳо") {
             SearchField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "Поиск по номеру чека или дате",
+                placeholder = "Ҷустуҷӯ аз рӯи рақами чек ё сана",
             )
             HeaderRow()
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             if (filtered.isEmpty()) {
-                EmptyHint("Чеков не найдено")
+                EmptyHint("Чек ёфт нашуд")
             } else {
                 LazyColumn(Modifier.height(430.dp)) {
                     items(filtered) { sale ->
@@ -114,10 +114,10 @@ fun SalesScreen(state: AppState) {
 @Composable
 private fun HeaderRow() {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text("Дата и время", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
+        Text("Сана ва вақт", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
         Text("Чек", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
-        Text("Оплата", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
-        Text("Сумма", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
+        Text("Пардохт", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
+        Text("Маблағ", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
     }
 }
 

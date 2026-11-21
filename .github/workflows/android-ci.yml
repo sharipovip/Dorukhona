@@ -277,6 +277,9 @@ jobs:
           echo "Версия: ${VERSION_NAME} (versionCode=${VERSION_CODE})"
           sed 's/=.*/=<задано>/' local.properties
 
+      - name: Unit-тесты Android-модуля
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       - name: Собрать подписанный Release APK (для установки на телефон)
         run: ./gradlew --no-daemon assembleRelease
 
@@ -297,6 +300,14 @@ jobs:
             cp "$AAB_SRC" "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.aab"
           fi
           ls -lh "$GITHUB_WORKSPACE/out"
+
+      - name: Сохранить APK как артефакт workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dorukhona-${{ inputs.signing }}-${{ github.run_number }}
+          path: out/Dorukhona-1.0.*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Опубликовать в GitHub Releases (signed)
         if: ${{ inputs.make_release && inputs.signing == 'signed' }}

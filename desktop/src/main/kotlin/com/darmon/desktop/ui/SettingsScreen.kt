@@ -37,22 +37,22 @@ fun SettingsScreen(state: AppState) {
         val matches = typedOrg.trim().equals(session.org.trim(), ignoreCase = true)
         AlertDialog(
             onDismissRequest = { if (!state.busy) confirmDelete = false },
-            title = { Text("Удалить аккаунт и все данные?") },
+            title = { Text("Аккаунт ва ҳамаи маълумот нест карда шавад?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Ваш аккаунт, сотрудники, склад, чеки, возвраты и вся история будут " +
-                            "удалены с сервера полностью.",
+                        "Аккаунти шумо, кормандон, анбор, чекҳо, баргардониҳо ва тамоми таърих " +
+                            "аз сервер тамоман нест карда мешаванд.",
                     )
                     Text(
-                        "Отчёты за прошлые периоды восстановить будет невозможно. Резервной копии " +
-                            "на сервере не остаётся.",
+                        "Барқарор кардани ҳисотҳои давраҳои гузашта имконнопазир мешавад. Нусхаи эҳтиётӣ " +
+                            "дар сервер боқӣ намемонад.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AccentRed,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "Для подтверждения введите название организации:",
+                        "Барои тасдиқ номи ташкилотро ворид кунед:",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
@@ -65,7 +65,7 @@ fun SettingsScreen(state: AppState) {
                         onValueChange = { typedOrg = it },
                         singleLine = true,
                         enabled = !state.busy,
-                        label = { Text("Название организации") },
+                        label = { Text("Номи ташкилот") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -75,41 +75,41 @@ fun SettingsScreen(state: AppState) {
                     onClick = { state.deleteMyAccount(typedOrg) { confirmDelete = false } },
                     enabled = matches && !state.busy,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                ) { Text("Удалить навсегда") }
+                ) { Text("Тамоман нест кардан") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }, enabled = !state.busy) { Text("Отмена") }
+                TextButton(onClick = { confirmDelete = false }, enabled = !state.busy) { Text("Бекор кардан") }
             },
         )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionCard(title = "Аккаунт") {
-            InfoRow("Сотрудник", session.staff.fullName)
-            InfoRow("Роль", roleTitle(session.staff.role))
-            InfoRow("Организация", session.org.ifBlank { "—" })
+            InfoRow("Корманд", session.staff.fullName)
+            InfoRow("Вазифа", roleTitle(session.staff.role))
+            InfoRow("Ташкилот", session.org.ifBlank { "—" })
             InfoRow("Филиал", session.pharmacies.firstOrNull { it.id == state.pharmacyId }?.name ?: "—")
         }
 
         SectionCard(title = "Сервер") {
-            InfoRow("Адрес", state.config.baseUrl)
-            InfoRow("Хранилище настроек", "%APPDATA%\\Dorukhona\\config.properties")
+            InfoRow("Суроға", state.config.baseUrl)
+            InfoRow("Ҷойи нигоҳдории танзимот", "%APPDATA%\\Dorukhona\\config.properties")
             Spacer(Modifier.width(2.dp))
             OutlinedButton(
                 onClick = { state.openServerSettings() },
                 shape = RoundedCornerShape(12.dp),
-            ) { Text("Изменить адрес сервера") }
+            ) { Text("Тағйири суроғаи сервер") }
         }
 
-        SectionCard(title = "Удаление аккаунта") {
+        SectionCard(title = "Нест кардани аккаунт") {
             Text(
-                "Удаление аккаунта стирает организацию целиком: склад, чеки, возвраты, сотрудников " +
-                    "и все учётные записи. Действие необратимо.",
+                "Нест кардани аккаунт ташкилотро пурра нест мекунад: анбор, чекҳо, баргардониҳо, кормандон " +
+                    "ва ҳамаи ҳисобҳои корбарӣ. Ин амал бозгашт надорад.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Отчёты за прошлые периоды станут недоступны: чеков больше не будет.",
+                "Ҳисотҳои давраҳои гузашта дастнорас мешаванд: чекҳо дигар нахоҳанд буд.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AccentRed,
                 fontWeight = FontWeight.Medium,
@@ -123,33 +123,33 @@ fun SettingsScreen(state: AppState) {
                 enabled = isDirector && !state.busy,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRed),
-            ) { Text("Удалить аккаунт") }
+            ) { Text("Нест кардани аккаунт") }
             if (!isDirector) {
                 Text(
-                    "Удалить организацию может только директор (владелец).",
+                    "Ташкилотро танҳо директор (соҳиб) нест карда метавонад.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        SectionCard(title = "О программе") {
-            InfoRow("Версия", "1.0.x (ПК-версия для директора)")
+        SectionCard(title = "Дар бораи барнома") {
+            InfoRow("Нусха", "1.0.x (нусхаи компютерӣ барои директор)")
             InfoRow("Платформа", "Windows 10 / 11, 64-бит")
             Text(
-                "Windows 7 и 8.1 этой сборкой не поддерживаются: современные версии " +
-                    "Java и Compose Desktop требуют Windows 10 или новее.",
+                "Windows 7 ва 8.1 бо ин нусха дастгирӣ намешаванд: нусхаҳои муосири " +
+                    "Java ва Compose Desktop Windows 10 ё навтарро талаб мекунанд.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { state.refresh() }, enabled = !state.busy) {
-                    Text("Обновить данные")
+                    Text("Навсозии маълумот")
                 }
                 OutlinedButton(
                     onClick = { state.signOut() },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRed),
-                ) { Text("Выйти из аккаунта") }
+                ) { Text("Аз аккаунт баромадан") }
             }
         }
     }

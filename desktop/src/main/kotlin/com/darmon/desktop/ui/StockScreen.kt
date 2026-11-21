@@ -37,25 +37,25 @@ fun StockScreen(state: AppState) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Позиций на складе",
+                title = "Мавқеъ дар анбор",
                 value = "${state.stock.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Стоимость склада",
+                title = "Арзиши анбор",
                 value = money(state.stockValue()),
-                hint = "по розничным ценам",
+                hint = "бо нархҳои чакана",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Дефицит",
-                value = "${state.stock.count { it.isLow }} позиций",
+                title = "Камӣ",
+                value = "${state.stock.count { it.isLow }} мавқеъ",
                 accent = if (state.stock.none { it.isLow }) BrandGreen else AccentAmber,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Остатки") {
+        SectionCard(title = "Боқимондаҳо") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -65,25 +65,25 @@ fun StockScreen(state: AppState) {
                     SearchField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = "Поиск по названию препарата",
+                        placeholder = "Ҷустуҷӯ аз рӯи номи дору",
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = onlyLow, onCheckedChange = { onlyLow = it })
-                    Text("Только дефицит", style = MaterialTheme.typography.bodySmall)
+                    Text("Танҳо камӣ", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text("Препарат", Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Остаток", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Цена", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Сумма", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
+                Text("Дору", Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
+                Text("Боқимонда", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
+                Text("Нарх", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
+                Text("Маблағ", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
             if (filtered.isEmpty()) {
-                EmptyHint("Ничего не найдено")
+                EmptyHint("Ҳеҷ чиз ёфт нашуд")
             } else {
                 LazyColumn(Modifier.height(430.dp)) {
                     items(filtered) { row ->
@@ -102,7 +102,7 @@ fun StockScreen(state: AppState) {
                                     maxLines = 1,
                                 )
                                 if (row.isLow) {
-                                    Badge("дефицит", androidx.compose.ui.graphics.Color(0xFFFEF3C7), AccentAmber)
+                                    Badge("камӣ", androidx.compose.ui.graphics.Color(0xFFFEF3C7), AccentAmber)
                                 }
                             }
                             Text(

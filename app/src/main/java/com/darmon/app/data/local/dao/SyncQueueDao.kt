@@ -56,6 +56,24 @@ interface SyncQueueDao {
     @Query("SELECT COUNT(*) FROM sync_queue WHERE status = 'conflict'")
     fun observeConflictCount(): Flow<Int>
 
+    /** Список «застрявших» операций — что именно сервер не принял и почему. */
+    @Query("SELECT * FROM sync_queue WHERE status = 'conflict' ORDER BY created_at DESC LIMIT 50")
+    fun observeConflicts(): Flow<List<SyncQueueEntity>>
+
+    /**
+     * Повторить отклонённые операции: возвращаем их в очередь.
+     * Нужно после того, как причина устранена (например, подняли RLS на сервере).
+     */
+    @Query(
+        "UPDATE sync_queue SET status = 'pending', attempts = 0, last_error = NULL, " +
+            "next_attempt_at = 0 WHERE status = 'conflict'"
+    )
+    suspend fun retryConflicts(): Int
+
+    /** Удалить операцию из очереди окончательно (данные при этом не трогаются). */
+    @Query("DELETE FROM sync_queue WHERE local_id = :localId AND status = 'conflict'")
+    suspend fun dropConflict(localId: Long): Int
+
     @Query("SELECT * FROM sync_queue WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun byClientUuid(clientUuid: String): SyncQueueEntity?
 

@@ -45,25 +45,25 @@ fun ConnectScreen(state: AppState) {
     var url by remember { mutableStateOf(state.config.url) }
     var key by remember { mutableStateOf(state.config.anonKey) }
 
-    CenterCard(title = "Подключение к серверу") {
+    CenterCard(title = "Пайвастшавӣ ба сервер") {
         Text(
-            "Вставьте адрес проекта Supabase и публичный ключ (anon). " +
-                "Эти данные выдаёт владелец проекта; они не секретные — доступ регулируется на сервере.",
+            "Суроғаи лоиҳаи Supabase ва калиди оммавӣ (anon)-ро гузоред. " +
+                "Ин маълумотро соҳиби лоиҳа медиҳад; он махфӣ нест — дастрасӣ дар сервер танзим мешавад.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("Адрес сервера") },
-            placeholder = { Text("https://ваш-проект.supabase.co") },
+            label = { Text("Суроғаи сервер") },
+            placeholder = { Text("https://лоиҳаи-шумо.supabase.co") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = key,
             onValueChange = { key = it },
-            label = { Text("Публичный ключ (anon)") },
+            label = { Text("Калиди оммавӣ (anon)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -72,9 +72,9 @@ fun ConnectScreen(state: AppState) {
             onClick = { state.saveConfig(url, key) },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
-        ) { Text("Сохранить и продолжить") }
+        ) { Text("Нигоҳ доштан ва идома додан") }
         Text(
-            "Настройки сохраняются в %APPDATA%\\Dorukhona\\config.properties",
+            "Танзимот сохраняются в %APPDATA%\\Dorukhona\\config.properties",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -88,16 +88,16 @@ fun LoginScreen(state: AppState) {
 
     fun submit() = state.signIn(email, password)
 
-    CenterCard(title = "Вход в Дорухону") {
+    CenterCard(title = "Даромадан ба Дорухона") {
         Text(
-            "Кабинет директора. Войдите так же, как в приложении на телефоне.",
+            "Кабинети директор. Ҳамон тавре ворид шавед, ки дар барномаи телефон.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
-            label = { Text("Логин или почта") },
+            label = { Text("Логин ё почта") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
@@ -105,7 +105,7 @@ fun LoginScreen(state: AppState) {
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Пароль") },
+            label = { Text("Рамз") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -127,10 +127,10 @@ fun LoginScreen(state: AppState) {
                 )
                 Spacer(Modifier.width(8.dp))
             }
-            Text(if (state.busy) "Входим…" else "Войти")
+            Text(if (state.busy) "Ворид мешавем…" else "Даромадан")
         }
         TextButton(onClick = { state.openServerSettings() }) {
-            Text("Изменить адрес сервера", style = MaterialTheme.typography.labelMedium)
+            Text("Тағйири суроғаи сервер", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

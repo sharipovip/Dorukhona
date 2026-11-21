@@ -402,6 +402,8 @@ class DirectorViewModel @Inject constructor(
 @Composable
 fun DirectorScreen(
     onOpenPos: () -> Unit,
+    onOpenExpenses: () -> Unit,
+    onOpenLoyaltySettings: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DirectorViewModel = hiltViewModel(),
 ) {
@@ -571,6 +573,12 @@ fun DirectorScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
+            TextButton(onClick = onOpenExpenses, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.expense_title))
+            }
+            TextButton(onClick = onOpenLoyaltySettings, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.loyalty_settings_title))
+            }
             state.message?.let { msg ->
                 Surface(
                     onClick = viewModel::clearMessage,

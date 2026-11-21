@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -71,6 +73,18 @@ fun QrPaymentDialog(
     val needPhone = config.askClientPhone
     val qrText = remember(config.payload) { config.qrText() }
     val image = remember(qrText) { QrCodes.bitmap(qrText, 720)?.asImageBitmap() }
+
+    // Реквизитҳои корт: рақам + штрих-код. Мизоҷ онро месконад ва маблағро
+    // бо барномаи бонкии худ мефиристад — бе хатои дастӣ.
+    val cardNumber = remember(config.cardDc, config.cardAmonat, config.bank) {
+        config.cardForSelectedBank()
+    }
+    val cardGrouped = remember(cardNumber) { QrPaymentSettings.groupCard(cardNumber) }
+    val barcodeImage = remember(cardNumber) {
+        QrCodes.barcode(cardNumber, 900, 240)?.asImageBitmap()
+    }
+    val clipboard = LocalClipboardManager.current
+    val hasAnyMethod = image != null || barcodeImage != null
 
     CenterCardDialog(onDismiss = onDismiss) {
         Text(
@@ -134,7 +148,7 @@ fun QrPaymentDialog(
                         .padding(top = 8.dp),
                     textAlign = TextAlign.Center,
                 )
-            } else {
+            } else if (barcodeImage == null) {
                 Text(
                     text = stringResource(R.string.qr_pay_not_configured),
                     style = MaterialTheme.typography.bodyMedium,
@@ -150,7 +164,59 @@ fun QrPaymentDialog(
                 ) { Text(stringResource(R.string.qr_pay_setup)) }
             }
 
-            if (needPhone && image != null) {
+            // --- пардохт ба корт ---
+            if (cardNumber.isNotBlank() && barcodeImage != null) {
+                Text(
+                    text = stringResource(R.string.qr_pay_card_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = cardGrouped,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    textAlign = TextAlign.Center,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(10.dp))
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = barcodeImage,
+                        contentDescription = stringResource(R.string.qr_pay_card_title),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.qr_pay_card_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    textAlign = TextAlign.Center,
+                )
+                OutlinedButton(
+                    onClick = { clipboard.setText(AnnotatedString(cardNumber)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                ) { Text(stringResource(R.string.qr_pay_copy_card)) }
+            }
+
+            if (needPhone && hasAnyMethod) {
                 OutlinedTextField(
                     value = phone,
                     onValueChange = {
@@ -199,7 +265,7 @@ fun QrPaymentDialog(
                         onConfirm(trimmed.ifEmpty { null })
                     }
                 },
-                enabled = image != null,
+                enabled = hasAnyMethod,
                 modifier = Modifier.weight(1.6f),
             ) { Text(stringResource(R.string.qr_pay_confirm)) }
         }
@@ -223,7 +289,10 @@ fun QrSetupDialog(
     var merchant by rememberSaveable { mutableStateOf(config.merchantName) }
     var payload by rememberSaveable { mutableStateOf(config.payload) }
     var askPhone by rememberSaveable { mutableStateOf(config.askClientPhone) }
+    var cardDc by rememberSaveable { mutableStateOf(config.cardDc) }
+    var cardAmonat by rememberSaveable { mutableStateOf(config.cardAmonat) }
     var error by rememberSaveable { mutableStateOf(false) }
+    var cardError by rememberSaveable { mutableStateOf(false) }
 
     CenterCardDialog(onDismiss = onDismiss) {
         Text(
@@ -293,6 +362,38 @@ fun QrSetupDialog(
                     .padding(top = 10.dp),
             )
 
+            // Рақами корт барои ҳар бонк алоҳида нигоҳ дошта мешавад:
+            // дорухона метавонад ҳам корти ДС, ҳам корти Амонатро дошта бошад.
+            OutlinedTextField(
+                value = cardDc,
+                onValueChange = { cardDc = it.filter { ch -> ch.isDigit() }.take(20); cardError = false },
+                label = { Text(stringResource(R.string.qr_setup_card_dc)) },
+                placeholder = { Text("1234 5678 9012 3456") },
+                singleLine = true,
+                isError = cardError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = { Text(stringResource(R.string.qr_setup_card_hint)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+            )
+            OutlinedTextField(
+                value = cardAmonat,
+                onValueChange = { cardAmonat = it.filter { ch -> ch.isDigit() }.take(20); cardError = false },
+                label = { Text(stringResource(R.string.qr_setup_card_amonat)) },
+                placeholder = { Text("1234 5678 9012 3456") },
+                singleLine = true,
+                isError = cardError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = {
+                    if (cardError) Text(stringResource(R.string.qr_card_invalid))
+                    else Text(stringResource(R.string.qr_setup_card_hint))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -326,8 +427,12 @@ fun QrSetupDialog(
             }
             Button(
                 onClick = {
-                    if (payload.isBlank()) {
+                    val cardOk = QrPaymentSettings.isCardLooksValid(cardDc) &&
+                        QrPaymentSettings.isCardLooksValid(cardAmonat)
+                    if (payload.isBlank() && cardDc.isBlank() && cardAmonat.isBlank()) {
                         error = true
+                    } else if (!cardOk) {
+                        cardError = true
                     } else {
                         onSave(
                             QrPaymentConfig(
@@ -335,6 +440,8 @@ fun QrSetupDialog(
                                 merchantName = merchant.trim(),
                                 payload = payload.trim(),
                                 askClientPhone = askPhone,
+                                cardDc = cardDc.filter { it.isDigit() },
+                                cardAmonat = cardAmonat.filter { it.isDigit() },
                             )
                         )
                     }

@@ -4,6 +4,8 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.darmon.app.data.local.dao.ExpenseDao
+import com.darmon.app.data.local.entity.ExpenseEntity
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.ReturnsDao
@@ -39,11 +41,13 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         LowStockAlertEntity::class,
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
+        ExpenseEntity::class,
     ],
-    version = 7,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun expenseDao(): ExpenseDao
     abstract fun pharmacyDao(): PharmacyDao
     abstract fun inventoryDao(): InventoryDao
     abstract fun salesDao(): SalesDao
@@ -53,6 +57,37 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "app.db"
+
+        /** Пока неподтверждённые записи остаются в состоянии pending. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_expenses` ADD COLUMN `cash_flow_kind` TEXT NOT NULL DEFAULT 'unclassified'")
+                db.execSQL("ALTER TABLE `local_expenses` ADD COLUMN `period_month` TEXT")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_expenses` ADD COLUMN `sync_status` TEXT NOT NULL DEFAULT 'pending'")
+            }
+        }
+
+        /** Локальные расходы; существующие таблицы и очередь не меняются. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `local_expenses` (
+                        `id` TEXT NOT NULL, `org_id` TEXT NOT NULL,
+                        `pharmacy_id` TEXT NOT NULL, `created_by` TEXT NOT NULL,
+                        `category` TEXT NOT NULL, `note` TEXT NOT NULL,
+                        `amount_minor` INTEGER NOT NULL, `occurred_at` INTEGER NOT NULL,
+                        `kwh_text` TEXT, `tariff_text` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_expenses_org_id_pharmacy_id_occurred_at` ON `local_expenses` (`org_id`, `pharmacy_id`, `occurred_at`)")
+            }
+        }
 
         /**
          * Миграция 3 → 4: журнал покупателей на кассе.

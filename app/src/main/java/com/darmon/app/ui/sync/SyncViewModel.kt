@@ -3,14 +3,18 @@ package com.darmon.app.ui.sync
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.entity.SyncQueueEntity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.launch
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.SyncApi
 import com.darmon.app.data.sync.NetworkMonitor
 import com.darmon.app.data.sync.SyncScheduler
 import com.darmon.app.data.sync.SyncSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
@@ -28,7 +32,7 @@ data class SyncUiState(
 @HiltViewModel
 class SyncViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
-    syncQueueDao: SyncQueueDao,
+    private val syncQueueDao: SyncQueueDao,
     networkMonitor: NetworkMonitor,
     syncSettings: SyncSettings,
     syncApi: SyncApi,
@@ -64,4 +68,32 @@ class SyncViewModel @Inject constructor(
     )
 
     fun syncNow() = syncScheduler.syncNow()
+
+    // --- «Нужна проверка»: что сервер не принял и что с этим делать ---
+    private val _conflicts = MutableStateFlow<List<SyncQueueEntity>>(emptyList())
+    val conflicts: StateFlow<List<SyncQueueEntity>> = _conflicts
+
+    fun loadConflicts() {
+        viewModelScope.launch {
+            _conflicts.value = runCatching { syncQueueDao.observeConflicts().first() }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    /** Вернуть отклонённые операции в очередь — после устранения причины. */
+    fun retryConflicts() {
+        viewModelScope.launch {
+            runCatching { syncQueueDao.retryConflicts() }
+            loadConflicts()
+            syncScheduler.syncNow()
+        }
+    }
+
+    /** Убрать одну операцию из очереди навсегда. */
+    fun dropConflict(localId: Long) {
+        viewModelScope.launch {
+            runCatching { syncQueueDao.dropConflict(localId) }
+            loadConflicts()
+        }
+    }
 }

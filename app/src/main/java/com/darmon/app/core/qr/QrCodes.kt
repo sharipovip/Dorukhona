@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
+import com.google.zxing.oned.Code128Writer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
@@ -30,6 +31,40 @@ object QrCodes {
                 EncodeHintType.CHARACTER_SET to "UTF-8",
             )
             val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+            val width = matrix.width
+            val height = matrix.height
+            val pixels = IntArray(width * height)
+            for (y in 0 until height) {
+                val row = y * width
+                for (x in 0 until width) {
+                    pixels[row + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+                }
+            }
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, width, 0, 0, width, height)
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Штрих-коди хаттӣ (Code 128) аз рақами корт.
+     *
+     * Барои чӣ: мизоҷ рақами кортро бо барномаи бонкии худ месконад ва
+     * маблағро бе хатои дастӣ мефиристад. Code 128 рақамҳоро зич менависад
+     * ва ҳамаи сканерҳои телефонӣ онро мехонанд.
+     *
+     * @param text   матн (рақами корт, бе фосила)
+     * @param widthPx бараш; баландӣ аз рӯи нисбат ҳисоб мешавад
+     */
+    fun barcode(text: String, widthPx: Int = 900, heightPx: Int = 260): Bitmap? {
+        val clean = text.filter { it.isDigit() || it.isLetter() }
+        if (clean.isBlank()) return null
+        return runCatching {
+            val hints: Map<EncodeHintType, Any> = mapOf(
+                EncodeHintType.MARGIN to 8,
+                EncodeHintType.CHARACTER_SET to "UTF-8",
+            )
+            val matrix = Code128Writer().encode(clean, BarcodeFormat.CODE_128, widthPx, heightPx, hints)
             val width = matrix.width
             val height = matrix.height
             val pixels = IntArray(width * height)

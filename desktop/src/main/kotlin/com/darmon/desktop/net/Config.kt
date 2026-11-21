@@ -4,7 +4,7 @@ import java.io.File
 import java.util.Properties
 
 /**
- * Адрес сервера и публичный (anon) ключ Supabase.
+ * Суроғаи сервер и публичный (anon) ключ Supabase.
  *
  * Откуда берём, по старшинству:
  *   1. параметры запуска: -Ddorukhona.url=... -Ddorukhona.key=...

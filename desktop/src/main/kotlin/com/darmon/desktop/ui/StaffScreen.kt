@@ -37,16 +37,16 @@ fun StaffScreen(state: AppState) {
     pendingDelete?.let { member ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Удалить сотрудника?") },
+            title = { Text("Корманд нест карда шавад?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${member.fullName} и все его данные — чеки, возвраты, смены — " +
-                            "будут удалены с сервера полностью.",
+                        "${member.fullName} ва ҳамаи маълумоти ӯ — чекҳо, баргардониҳо, бастҳо — " +
+                            "аз сервер тамоман нест карда мешаванд.",
                     )
                     Text(
-                        "Отчёты за прошлые периоды станут меньше: этих чеков в них больше не будет. " +
-                            "Восстановить нельзя.",
+                        "Ҳисотҳои давраҳои гузашта камтар мешаванд: ин чекҳо дигар дар онҳо нахоҳанд буд. " +
+                            "Барқарор кардан мумкин нест.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AccentRed,
                         fontWeight = FontWeight.Medium,
@@ -61,10 +61,10 @@ fun StaffScreen(state: AppState) {
                         state.deleteStaff(target)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                ) { Text("Удалить навсегда") }
+                ) { Text("Тамоман нест кардан") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Отмена") }
+                TextButton(onClick = { pendingDelete = null }) { Text("Бекор кардан") }
             },
         )
     }
@@ -72,25 +72,25 @@ fun StaffScreen(state: AppState) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Сотрудников",
+                title = "Кормандон",
                 value = "${state.staff.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Активных",
+                title = "Фаъол",
                 value = "${state.staff.count { it.isActive }}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Руководителей",
+                title = "Роҳбарон",
                 value = "${state.staff.count { it.role == "director" || it.role == "manager" }}",
                 modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Сотрудники организации") {
+        SectionCard(title = "Кормандони ташкилот") {
             if (state.staff.isEmpty()) {
-                EmptyHint("Список пуст")
+                EmptyHint("Рӯйхат холӣ аст")
             } else {
                 LazyColumn(Modifier.height(440.dp)) {
                     items(state.staff) { member ->
@@ -107,7 +107,7 @@ fun StaffScreen(state: AppState) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Badge(roleTitle(member.role), BrandGreenLight, BrandGreenDark)
                                     if (!member.isActive) {
-                                        Badge("отключён", androidx.compose.ui.graphics.Color(0xFFFEE2E2), AccentRed)
+                                        Badge("ғайрифаъол", androidx.compose.ui.graphics.Color(0xFFFEE2E2), AccentRed)
                                     }
                                 }
                             }
@@ -119,7 +119,7 @@ fun StaffScreen(state: AppState) {
                                 enabled = canDelete,
                             ) {
                                 Text(
-                                    "Удалить",
+                                    "Нест кардан",
                                     color = if (canDelete) AccentRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelMedium,
                                 )
@@ -130,8 +130,8 @@ fun StaffScreen(state: AppState) {
                 }
                 if (!isDirector) {
                     Text(
-                        "Удаление сотрудников доступно директору. Владелец организации может удалить " +
-                            "только свой аккаунт целиком — в разделе «Настройки».",
+                        "Нест кардани кормандон ба директор дастрас аст. Соҳиби ташкилот метавонад " +
+                            "танҳо аккаунти худро пурра — дар бахши «Танзимот» нест кунад.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

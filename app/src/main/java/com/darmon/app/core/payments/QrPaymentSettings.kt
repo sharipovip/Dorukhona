@@ -40,9 +40,23 @@ data class QrPaymentConfig(
     val merchantName: String = "",
     val payload: String = "",
     val askClientPhone: Boolean = true,
+    /** Рақами корти Душанбе Сити (16 рақам) — барои гузаронидани маблағ. */
+    val cardDc: String = "",
+    /** Рақами корти Амонатбонк (16 рақам). */
+    val cardAmonat: String = "",
 ) {
     /** Танзим карда шудааст — метавон QR нишон дод. */
     val isReady: Boolean get() = payload.isNotBlank()
+
+    /** Рақами корти ҳамон бонке, ки интихоб шудааст. */
+    fun cardForSelectedBank(): String = when (bank) {
+        QrBank.DUSHANBE_CITY -> cardDc
+        QrBank.AMONATBONK -> cardAmonat
+        QrBank.OTHER -> cardDc.ifBlank { cardAmonat }
+    }.trim()
+
+    /** Корти бо фосила: 1234 5678 9012 3456 — хондан осонтар. */
+    fun cardGrouped(): String = QrPaymentSettings.groupCard(cardForSelectedBank())
 
     /**
      * Матне, ки дар QR навишта мешавад.
@@ -81,6 +95,8 @@ class QrPaymentSettings @Inject constructor(
         merchantName = prefs.getString(KEY_MERCHANT, null).orEmpty(),
         payload = prefs.getString(KEY_PAYLOAD, null).orEmpty(),
         askClientPhone = prefs.getBoolean(KEY_ASK_PHONE, true),
+        cardDc = prefs.getString(KEY_CARD_DC, null).orEmpty(),
+        cardAmonat = prefs.getString(KEY_CARD_AMONAT, null).orEmpty(),
     )
 
     fun save(config: QrPaymentConfig) {
@@ -89,6 +105,8 @@ class QrPaymentSettings @Inject constructor(
             .putString(KEY_MERCHANT, config.merchantName.trim())
             .putString(KEY_PAYLOAD, config.payload.trim())
             .putBoolean(KEY_ASK_PHONE, config.askClientPhone)
+            .putString(KEY_CARD_DC, config.cardDc.filter { it.isDigit() })
+            .putString(KEY_CARD_AMONAT, config.cardAmonat.filter { it.isDigit() })
             .apply()
     }
 
@@ -98,12 +116,33 @@ class QrPaymentSettings @Inject constructor(
         private const val KEY_MERCHANT = "merchant_name"
         private const val KEY_PAYLOAD = "payload"
         private const val KEY_ASK_PHONE = "ask_client_phone"
+        private const val KEY_CARD_DC = "card_dc_next"
+        private const val KEY_CARD_AMONAT = "card_amonat_mobile"
 
         /** Номи бонк барои нишон додан — забони интерфейс тавассути замима. */
         fun bankTitle(bank: QrBank): String = when (bank) {
             QrBank.DUSHANBE_CITY -> "Душанбе Сити"
             QrBank.AMONATBONK -> "Амонатбонк"
             QrBank.OTHER -> "Бонк"
+        }
+
+        /**
+         * Рақами корт бо фосила барои хондан: 1234 5678 9012 3456.
+         * Рақамҳои ғайрирақамӣ хориҷ карда мешаванд.
+         */
+        fun groupCard(number: String): String {
+            val digits = number.filter { it.isDigit() }
+            return digits.chunked(4).joinToString(" ")
+        }
+
+        /**
+         * Корт дуруст аст: танҳо рақамҳо, 16 ё 20 рақам (кортҳои бонкӣ).
+         * Холӣ будан низ мумкин аст — корт ҳатмӣ нест.
+         */
+        fun isCardLooksValid(number: String): Boolean {
+            val digits = number.filter { it.isDigit() }
+            if (digits.isEmpty()) return true
+            return digits.length == 16 || digits.length == 20
         }
 
         /**

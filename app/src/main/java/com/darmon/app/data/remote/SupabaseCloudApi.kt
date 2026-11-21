@@ -10,6 +10,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
@@ -18,6 +19,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.darmon.app.R
@@ -294,6 +298,143 @@ class SupabaseCloudApi @Inject constructor(
     /** Публичная ссылка на объект в бакете media (читают все, запись — менеджеры). */
     fun publicUrl(bucket: String, path: String): String =
         "$url/storage/v1/object/public/$bucket/$path"
+
+    /**
+     * Создать расход через ограниченный RPC (миграция 0008).
+     * Только подтверждённые ответы created/duplicate считаются успехом.
+     * На экраны/синхронизацию этот метод пока НЕ подключён.
+     */
+    suspend fun createExpense(accessToken: String, expense: com.darmon.app.data.local.entity.ExpenseEntity): String {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank()) { "Access token is required" }
+        val response = client.post("$url/rest/v1/rpc/create_pharmacy_expense_v3") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(expenseRpcBody(expense))
+        }.bodyAsText()
+        val result = Json.parseToJsonElement(response).jsonPrimitive.content
+        check(result == "created" || result == "duplicate") { "Unrecognized expense acknowledgement" }
+        return result
+    }
+
+    /** Страница расходов одного филиала. RLS дополнительно проверяет доступ на сервере. */
+    suspend fun fetchExpensePage(
+        accessToken: String, orgId: String, pharmacyId: String, staffId: String, afterId: String?, limit: Int = 200,
+    ): List<com.darmon.app.data.remote.dto.ExpenseRowDto> {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && orgId.isNotBlank() && pharmacyId.isNotBlank() && staffId.isNotBlank())
+        require(limit in 1..200)
+        val payload = buildJsonObject {
+            put("p_pharmacy_id", pharmacyId)
+            put("p_expected_staff_id", staffId)
+            if (afterId == null) put("p_after_id", kotlinx.serialization.json.JsonNull) else put("p_after_id", afterId)
+            put("p_limit", limit)
+        }
+        return client.post("$url/rest/v1/rpc/fetch_pharmacy_expenses_v3") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+    }
+
+    /** Черновые RPC: не подключены к кассе, требуется установленная и проверенная миграция. */
+    suspend fun registerLoyaltyCustomer(accessToken: String, registration: LoyaltyRegistration): String {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank())
+        val payload = loyaltyRegisterBody(registration)
+        val raw = client.post("$url/rest/v1/rpc/register_loyalty_customer") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.bodyAsText()
+        val result = Json.parseToJsonElement(raw).jsonPrimitive.content
+        check(result == "created" || result == "duplicate") { "Unexpected loyalty acknowledgement" }
+        return result
+    }
+
+    suspend fun lookupLoyaltyCard(accessToken: String, pharmacyId: String, qrCode: String): com.darmon.app.data.remote.dto.LoyaltyLookupDto? {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank())
+        val payload = loyaltyLookupBody(pharmacyId, qrCode)
+        val result: List<com.darmon.app.data.remote.dto.LoyaltyLookupDto> = client.post("$url/rest/v1/rpc/lookup_loyalty_card") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+        check(result.size <= 1 && result.all { it.verificationRequired }) { "Invalid loyalty lookup response" }
+        return result.singleOrNull()
+    }
+
+    suspend fun setLoyaltyPolicy(accessToken: String, pharmacyId: String, scope: String,
+        policy: com.darmon.app.core.loyalty.DiscountPolicy, revision: Long): Long {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank())
+        val payload = loyaltyPolicyBody(pharmacyId, scope, policy, revision)
+        val raw = client.post("$url/rest/v1/rpc/set_loyalty_policy") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.bodyAsText()
+        val nextRevision = Json.parseToJsonElement(raw).jsonPrimitive.long
+        check(nextRevision > revision) { "Invalid policy revision" }
+        return nextRevision
+    }
+
+    /** Только для директора: выборка политики через RLS. Отсутствие не означает 0%. */
+    suspend fun fetchLoyaltyPolicy(accessToken: String, orgId: String, pharmacyId: String): com.darmon.app.data.remote.dto.LoyaltyPolicyDto? {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && orgId.isNotBlank() && pharmacyId.isNotBlank())
+        val result: List<com.darmon.app.data.remote.dto.LoyaltyPolicyDto> = client.get("$url/rest/v1/loyalty_policies") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            parameter("org_id", "eq.$orgId")
+            parameter("pharmacy_id", "eq.$pharmacyId")
+            parameter("select", "pharmacy_id,org_id,default_scope,discount_mode,fixed_basis_points,tiers,revision")
+            parameter("limit", "2")
+        }.body()
+        check(result.size <= 1) { "Duplicate loyalty policy" }
+        return result.singleOrNull()?.also { it.checkedPolicy(orgId, pharmacyId) }
+    }
+
+    /** Директор получает состояние карточки, но не старый QR. */
+    suspend fun loyaltyCardStatus(accessToken: String, customerId: String): com.darmon.app.data.remote.dto.LoyaltyCardStatusDto {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && java.util.UUID.fromString(customerId).toString() == customerId)
+        val result: List<com.darmon.app.data.remote.dto.LoyaltyCardStatusDto> = client.post("$url/rest/v1/rpc/loyalty_card_status") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("p_customer_id", customerId) })
+        }.body()
+        check(result.size == 1 && result.single().version >= 1) { "Invalid card status" }
+        return result.single()
+    }
+
+    /**
+     * Черновик перевыпуска. При `superseded` QR этого запроса уже недействителен.
+     * Отметка о проверке не является автоматическим подтверждением личности.
+     */
+    suspend fun reissueLoyaltyCard(accessToken: String, customerId: String, requestId: String,
+        expectedVersion: Long, newQr: String, identityChecked: Boolean): com.darmon.app.data.remote.dto.LoyaltyReissueDto {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank())
+        val payload = loyaltyReissueBody(customerId, requestId, expectedVersion, newQr, identityChecked)
+        val result: com.darmon.app.data.remote.dto.LoyaltyReissueDto = client.post("$url/rest/v1/rpc/reissue_loyalty_card") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+        check(result.status in setOf("created", "duplicate", "superseded") && result.version == expectedVersion + 1) {
+            "Invalid reissue acknowledgement"
+        }
+        return result
+    }
 
     /** Вставка массива строк за один запрос (check constraints и схемы — на сервере). */
     suspend fun postRows(accessToken: String?, table: String, payload: kotlinx.serialization.json.JsonArray) {

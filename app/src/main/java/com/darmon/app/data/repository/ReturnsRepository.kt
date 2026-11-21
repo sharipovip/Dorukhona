@@ -21,6 +21,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.darmon.app.R
 import com.darmon.app.core.AppStrings
+import com.darmon.app.core.returns.ReturnSafety
 
 /**
  * Возвраты покупателей (сторно).
@@ -91,105 +92,123 @@ class ReturnsRepository @Inject constructor(
         require(lines.isNotEmpty()) { AppStrings.get(R.string.returns_error_no_lines) }
         require(lines.values.all { it > 0 }) { AppStrings.get(R.string.returns_error_qty_positive) }
 
-        val sale = salesDao.byId(saleId) ?: error(AppStrings.get(R.string.returns_error_receipt_not_found))
-        val items = salesDao.items(saleId).associateBy { it.medicineId }
-
-        // проверка «не больше, чем продано»
-        val checked = mutableListOf<Triple<String, Long, Long>>() // medicineId, qty, price
-        lines.forEach { (medicineId, qty) ->
-            val item = items[medicineId]
-                ?: error(AppStrings.get(R.string.returns_error_item_not_in_receipt))
-            val already = returnsDao.returnedQtyFor(saleId, medicineId)
-            val remaining = item.quantityMilli - already
-            require(qty <= remaining) {
-                AppStrings.get(
-                    R.string.returns_error_exceeds_remaining,
-                    item.medicineNameTg,
-                    Money.formatQty(remaining),
-                )
+        val head = appDatabase.withTransaction {
+            val sale = salesDao.byId(saleId) ?: error(AppStrings.get(R.string.returns_error_receipt_not_found))
+            require(ReturnSafety.samePharmacy(sale.pharmacyId, pharmacyId)) { AppStrings.get(R.string.returns_error_wrong_pharmacy) }
+            val saleItems = salesDao.items(saleId)
+            // Нельзя безопасно вернуть чек со скидкой, пока она не распределена
+            // по строкам и не сохранена для частичных возвратов.
+            require(ReturnSafety.undiscounted(sale.discountMinor, sale.subtotalMinor, sale.totalMinor,
+                saleItems.map { it.discountMinor })) {
+                AppStrings.get(R.string.returns_error_discount_unsupported)
             }
-            checked += Triple(medicineId, qty, item.priceMinor)
-        }
+            require(ReturnSafety.uniqueMedicines(saleItems.map { it.medicineId })) {
+                AppStrings.get(R.string.returns_error_duplicate_items)
+            }
+            val items = saleItems.associateBy { it.medicineId }
 
-        val total = checked.sumOf { (_, qty, price) -> Money.lineTotal(price, qty) }
-        val returnId = UUID.randomUUID().toString()
-
-        val head = SaleReturnEntity(
-            id = returnId,
-            saleId = saleId,
-            pharmacyId = pharmacyId,
-            cashierId = cashierId,
-            shiftId = shiftId,
-            totalMinor = total,
-            paymentMethod = paymentMethod,
-            reason = reason?.trim()?.ifBlank { null },
-            deviceUuid = deviceId,
-            occurredAt = now,
-            syncStatus = SyncStatus.PENDING,
-        )
-
-        val entries = checked.map { (medicineId, qty, price) ->
-            SaleReturnItemEntity(
-                id = UUID.randomUUID().toString(),
-                returnId = returnId,
-                medicineId = medicineId,
-                medicineNameTg = items.getValue(medicineId).medicineNameTg,
-                quantityMilli = qty,
-                priceMinor = price,
-                totalMinor = Money.lineTotal(price, qty),
-            )
-        }
-
-        appDatabase.withTransaction {
-            returnsDao.insertReturn(head)
-            returnsDao.insertItems(entries)
-
-            entries.forEach { entry ->
-                val rows = inventoryDao.exists(pharmacyId, entry.medicineId)
-                if (rows > 0) {
-                    inventoryDao.returnToStock(pharmacyId, entry.medicineId, entry.quantityMilli, now)
-                } else {
-                    // позицию успели убрать со склада — возврат всё равно фиксируем,
-                    // но остаток не выдумываем: пусть заведующий разберётся
-                    Timber.w("Возврат по %s: позиции нет в inventory, остаток не изменён", entry.medicineId)
+            // проверка «не больше, чем продано»
+            val checked = mutableListOf<Triple<String, Long, Long>>() // medicineId, qty, price
+            lines.forEach { (medicineId, qty) ->
+                val item = items[medicineId]
+                    ?: error(AppStrings.get(R.string.returns_error_item_not_in_receipt))
+                val already = returnsDao.returnedQtyFor(saleId, medicineId)
+                val remaining = item.quantityMilli - already
+                require(qty <= remaining) {
+                    AppStrings.get(
+                        R.string.returns_error_exceeds_remaining,
+                        item.medicineNameTg,
+                        Money.formatQty(remaining),
+                    )
                 }
+                checked += Triple(medicineId, qty, item.priceMinor)
             }
 
-            appDatabase.syncQueueDao().enqueue(
-                SyncQueueEntity(
-                    clientUuid = returnId,
-                    type = "sale_return",
-                    payloadJson = buildJsonObject {
-                        put("return_id", returnId)
-                        put("sale_id", saleId)
-                        put("pharmacy_id", pharmacyId)
-                        put("cashier_id", cashierId)
-                        shiftId?.let { put("shift_id", it) }
-                        put("total_amount", Money.format(total))
-                        put("payment_method", paymentMethod)
-                        reason?.let { put("reason", it) }
-                        put("occurred_at", java.time.Instant.ofEpochMilli(now).toString())
-                        put(
-                            "items",
-                            buildJsonArray {
-                                entries.forEach { entry ->
-                                    add(buildJsonObject {
-                                        put("medicine_id", entry.medicineId)
-                                        put("quantity", Money.qtyToUnits(entry.quantityMilli).toPlainString())
-                                        put("price_at_sale", Money.format(entry.priceMinor))
-                                    })
-                                }
-                            }
-                        )
-                    }.toString(),
-                    createdAt = now,
-                    occurredAt = now,
-                    status = SyncStatus.PENDING,
-                )
+            val total = checked.sumOf { (_, qty, price) -> Money.lineTotal(price, qty) }
+            val returnId = UUID.randomUUID().toString()
+
+            val head = SaleReturnEntity(
+                id = returnId,
+                saleId = saleId,
+                pharmacyId = pharmacyId,
+                cashierId = cashierId,
+                shiftId = shiftId,
+                totalMinor = total,
+                paymentMethod = paymentMethod,
+                reason = reason?.trim()?.ifBlank { null },
+                deviceUuid = deviceId,
+                occurredAt = now,
+                syncStatus = SyncStatus.PENDING,
             )
+
+            val entries = checked.map { (medicineId, qty, price) ->
+                SaleReturnItemEntity(
+                    id = UUID.randomUUID().toString(),
+                    returnId = returnId,
+                    medicineId = medicineId,
+                    medicineNameTg = items.getValue(medicineId).medicineNameTg,
+                    quantityMilli = qty,
+                    priceMinor = price,
+                    totalMinor = Money.lineTotal(price, qty),
+                )
+            }
+
+            run {
+                returnsDao.insertReturn(head)
+                returnsDao.insertItems(entries)
+
+                entries.forEach { entry ->
+                    val rows = inventoryDao.exists(pharmacyId, entry.medicineId)
+                    if (rows > 0) {
+                        inventoryDao.returnToStock(pharmacyId, entry.medicineId, entry.quantityMilli, now)
+                    } else {
+                        // позицию успели убрать со склада — возврат всё равно фиксируем,
+                        // но остаток не выдумываем: пусть заведующий разберётся
+                        Timber.w("Возврат по %s: позиции нет в inventory, остаток не изменён", entry.medicineId)
+                    }
+                }
+
+                appDatabase.syncQueueDao().enqueue(
+                    SyncQueueEntity(
+                        clientUuid = returnId,
+                        type = "sale_return",
+                        payloadJson = buildJsonObject {
+                            put("return_id", returnId)
+                            put("sale_id", saleId)
+                            put("pharmacy_id", pharmacyId)
+                            put("cashier_id", cashierId)
+                            shiftId?.let { put("shift_id", it) }
+                            put("total_amount", Money.format(total))
+                            put("payment_method", paymentMethod)
+                            reason?.let { put("reason", it) }
+                            put("occurred_at", java.time.Instant.ofEpochMilli(now).toString())
+                            put(
+                                "items",
+                                buildJsonArray {
+                                    entries.forEach { entry ->
+                                        add(buildJsonObject {
+                                            put("medicine_id", entry.medicineId)
+                                            put("quantity", Money.qtyToUnits(entry.quantityMilli).toPlainString())
+                                            put("price_at_sale", Money.format(entry.priceMinor))
+                                        })
+                                    }
+                                }
+                            )
+                        }.toString(),
+                        createdAt = now,
+                        occurredAt = now,
+                        status = SyncStatus.PENDING,
+                    )
+                )
+            }
+
+            head
         }
 
-        syncScheduler.syncNow()
+        // Запись и очередь уже сохранены. Ошибка планировщика не должна
+        // сообщать кассиру, что возврат не состоялся, и провоцировать повтор.
+        runCatching { syncScheduler.syncNow() }
+            .onFailure { Timber.w(it, "Не удалось запланировать синхронизацию возврата") }
         head
     }
 }

@@ -41,10 +41,14 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9,
+                AppDatabase.MIGRATION_9_10,
             )
             .build()
 
     @Provides fun catalogDao(db: CatalogDatabase): CatalogDao = db.catalogDao()
+    @Provides fun expenseDao(db: AppDatabase) = db.expenseDao()
     @Provides fun pharmacyDao(db: AppDatabase): PharmacyDao = db.pharmacyDao()
     @Provides fun inventoryDao(db: AppDatabase): InventoryDao = db.inventoryDao()
     @Provides fun salesDao(db: AppDatabase): SalesDao = db.salesDao()

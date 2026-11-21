@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.OutlinedTextField
@@ -109,6 +111,9 @@ import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenLight
 
+/** Что показываем вместо суммы, когда кассир скрыл цены. */
+private const val MASKED_PRICE = "•••"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosScreen(
@@ -123,6 +128,9 @@ fun PosScreen(
     // QR-пардохт: экрани QR ва танзимоти он
     var qrDialogOpen by rememberSaveable { mutableStateOf(false) }
     var qrSetupOpen by rememberSaveable { mutableStateOf(false) }
+    // Скрыть суммы на экране (клиент смотрит на кассу). Живёт только в этой
+    // сессии экрана — после перезапуска цены снова видны.
+    var hidePrices by rememberSaveable { mutableStateOf(false) }
     val qrConfig by viewModel.qrConfig.collectAsStateWithLifecycle()
 
     if (scannerOpen) {
@@ -157,7 +165,9 @@ fun PosScreen(
             amountText = "${Money.format(state.totalMinor)} ${stringResource(R.string.unit_tjs)}",
             onConfirm = { phone ->
                 qrDialogOpen = false
-                if (qrConfig.isReady) {
+                // Оплата возможна и без QR-кода, если в танзимот вошёл только
+                // номер карты — тогда чек закрывается по переводу на карту.
+                if (qrConfig.isReady || qrConfig.cardForSelectedBank().isNotBlank()) {
                     viewModel.setQrReference(qrConfig.reference(phone))
                     viewModel.checkout("qr")
                 }
@@ -249,6 +259,22 @@ fun PosScreen(
                     }
                     // Воздух между сменой и иконками
                     Spacer(Modifier.width(8.dp))
+                    // Скрыть/показать цены одним касанием — маленькая кнопка,
+                    // чтобы клиент не видел суммы на экране.
+                    IconButton(
+                        onClick = { hidePrices = !hidePrices },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (hidePrices) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = stringResource(
+                                if (hidePrices) R.string.pos_show_prices else R.string.pos_hide_prices,
+                            ),
+                            tint = if (hidePrices) AccentAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
                     // Синхронизация: только иконка состояния (подробности — в шторке)
                     SyncStatusTopBarAction()
                     // Отступ между «облачком» и языком — как просили
@@ -263,6 +289,7 @@ fun PosScreen(
             CartPanel(
                 state = state,
                 lang = lang,
+                hidePrices = hidePrices,
                 onDiscountChange = viewModel::setDiscountPercent,
                 onIncrease = { id -> viewModel.changeQuantity(id, Cart.ONE_PACK_MILLI) },
                 onDecrease = { id -> viewModel.changeQuantity(id, -Cart.ONE_PACK_MILLI) },
@@ -390,6 +417,7 @@ fun PosScreen(
                 if (state.companionSuggestions.isNotEmpty()) {
                     item(key = "smart-companions") {
                         CompanionSuggestionsBlock(
+                            hidePrices = hidePrices,
                             items = state.companionSuggestions,
                             lang = lang,
                             onAdd = viewModel::addToCart,
@@ -400,6 +428,7 @@ fun PosScreen(
                 items(state.results, key = { it.id }) { item ->
                     SearchResultCard(
                         item = item,
+                        hidePrices = hidePrices,
                         lang = lang,
                         inCartMilli = state.cart.firstOrNull { it.medicineId == item.id }?.qtyMilli ?: 0,
                         isFavorite = state.favorites.contains(item.id),
@@ -456,6 +485,7 @@ private fun PosFilterChip(
 @Composable
 private fun SearchResultCard(
     item: PosItemUi,
+    hidePrices: Boolean,
     lang: String,
     inCartMilli: Long,
     isFavorite: Boolean,
@@ -565,16 +595,17 @@ private fun SearchResultCard(
                 )
             }
             Text(
-                text = item.priceText,
+                text = if (hidePrices) MASKED_PRICE else item.priceText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = BrandGreenDark,
                 maxLines = 1,
             )
-            // Добавление — крупная залитая кнопка, её видно сразу.
+            // Добавление: кнопка заметная, но компактная — по просьбе
+            // владельца уменьшена (40 → 34 dp), чтобы в строку влезало больше.
             FilledIconButton(
                 onClick = if (item.isOutOfStock) onInspect else onAdd,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(34.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = if (item.isOutOfStock) BrandGreenLight else BrandGreen,
                     contentColor = if (item.isOutOfStock) BrandGreenDark else Color.White,
@@ -583,7 +614,7 @@ private fun SearchResultCard(
                 Icon(
                     imageVector = if (item.isOutOfStock) Icons.Filled.AutoAwesome else Icons.Filled.Add,
                     contentDescription = stringResource(if (item.isOutOfStock) R.string.reference_analogs else R.string.pos_add),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -748,6 +779,7 @@ private fun DetailInfoRow(label: String, value: String?) {
 
 @Composable
 private fun CompanionSuggestionsBlock(
+    hidePrices: Boolean,
     items: List<PosItemUi>,
     lang: String,
     onAdd: (PosItemUi) -> Unit,
@@ -806,7 +838,8 @@ private fun CompanionSuggestionsBlock(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${item.priceText} ${stringResource(R.string.unit_tjs)}",
+                                    if (hidePrices) MASKED_PRICE
+                                    else "${item.priceText} ${stringResource(R.string.unit_tjs)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -826,6 +859,7 @@ private fun CompanionSuggestionsBlock(
 private fun CartPanel(
     state: PosUiState,
     lang: String,
+    hidePrices: Boolean,
     onDiscountChange: (Int) -> Unit,
     onIncrease: (String) -> Unit,
     onDecrease: (String) -> Unit,
@@ -873,7 +907,8 @@ private fun CartPanel(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "${state.totalText} ${stringResource(R.string.unit_tjs)}",
+                        text = if (hidePrices) MASKED_PRICE
+                        else "${state.totalText} ${stringResource(R.string.unit_tjs)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (state.cart.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else BrandGreenDark,
@@ -1024,7 +1059,12 @@ private fun CartPanel(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${line.qtyText} × ${Money.format(line.priceMinor)}" + (DrugText.shortDose(line.dosage)?.let { " · $it" } ?: ""),
+                                            text = if (hidePrices) {
+                                                "${line.qtyText} × $MASKED_PRICE"
+                                            } else {
+                                                "${line.qtyText} × ${Money.format(line.priceMinor)}" +
+                                                    (DrugText.shortDose(line.dosage)?.let { " · $it" } ?: "")
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1039,7 +1079,7 @@ private fun CartPanel(
                                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.action_more), modifier = Modifier.size(16.dp))
                                     }
                                     Text(
-                                        text = line.totalText,
+                                        text = if (hidePrices) MASKED_PRICE else line.totalText,
                                         modifier = Modifier.padding(start = 4.dp),
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.bodySmall,

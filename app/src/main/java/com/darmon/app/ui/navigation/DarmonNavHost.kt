@@ -72,6 +72,8 @@ import com.darmon.app.data.repository.SessionInfo
 import com.darmon.app.ui.dictionary.DictionaryScreen
 import com.darmon.app.ui.pos.PosScreen
 import com.darmon.app.ui.screens.DirectorScreen
+import com.darmon.app.ui.screens.ExpenseScreen
+import com.darmon.app.ui.screens.LoyaltyPolicyScreen
 import com.darmon.app.ui.screens.InventoryScreen
 import com.darmon.app.ui.screens.LoginScreen
 import com.darmon.app.ui.reference.ReferenceScreen
@@ -94,6 +96,8 @@ object Routes {
     const val RECEIPTS = "receipts"
     const val RETURNS = "returns"
     const val DIRECTOR = "director"
+    const val EXPENSES = "expenses"
+    const val LOYALTY_SETTINGS = "loyalty_settings"
     const val REFERENCE = "reference"
     const val DICTIONARY = "dictionary"
     const val SETTINGS = "settings"
@@ -366,7 +370,15 @@ fun DarmonNavHost(
             composable(Routes.DIRECTOR) {
                 DirectorScreen(
                     onOpenPos = { navController.navigate(Routes.POS) },
+                    onOpenExpenses = { navController.navigate(Routes.EXPENSES) },
+                    onOpenLoyaltySettings = { navController.navigate(Routes.LOYALTY_SETTINGS) },
                 )
+            }
+            composable(Routes.LOYALTY_SETTINGS) {
+                LoyaltyPolicyScreen(session = session, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.EXPENSES) {
+                ExpenseScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
