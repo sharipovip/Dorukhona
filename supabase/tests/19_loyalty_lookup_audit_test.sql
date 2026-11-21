@@ -16,7 +16,7 @@ set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}',true);
 select public.test_assert(public.register_loyalty_customer(
  '00000000-0000-0000-0000-000000000601','00000000-0000-0000-0000-0000000000b1','A','B','992900000001',
- 1990,'unspecified','branch','darmoncust:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true)='created','карточка создана');
+ 'branch','darmoncust:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true)='created','карточка создана');
 select public.test_assert((select count(*) from public.lookup_loyalty_card(
  '00000000-0000-0000-0000-0000000000b1','darmoncust:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'))=1,'найдена карточка');
 select public.test_assert((select count(*) from public.lookup_loyalty_card(

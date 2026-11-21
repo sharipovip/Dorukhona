@@ -29,6 +29,10 @@ object ExpenseMath {
     /** Сумма в сомони, максимум две цифры после запятой. */
     fun amountMinor(amount: String): Long = toMinor(decimal(amount, 2))
 
+    /** True for a positive tariff with up to four decimal places. */
+    fun isValidElectricityTariff(tariff: String): Boolean =
+        runCatching { decimal(tariff, 4).signum() > 0 }.getOrDefault(false)
+
     /** кВт·ч (до 3 знаков) × тариф в сомони за кВт·ч (до 4 знаков). */
     fun electricityMinor(kwh: String, tariff: String): Long =
         toMinor(decimal(kwh, 3).multiply(decimal(tariff, 4)))

@@ -16,8 +16,6 @@ class LoyaltyRegistration(
     val firstName: String,
     val lastName: String,
     val phone: String,
-    val birthYear: Int,
-    val gender: String,
     val scope: String,
     val qrCode: String,
     val consent: Boolean,
@@ -38,8 +36,6 @@ internal fun loyaltyRegisterBody(value: LoyaltyRegistration): JsonObject {
     validateUuid(value.pharmacyId)
     require(value.firstName.trim().length in 1..100 && value.lastName.trim().length in 1..100)
     require(value.phone.trim().matches(Regex("^\\+?[0-9]{7,15}$")))
-    require(value.birthYear in 1900..2200) // текущий год дополнительно проверит сервер
-    require(value.gender in setOf("female", "male", "other", "unspecified"))
     require(value.scope in setOf("branch", "network") && value.consent)
     require(LoyaltyCardCode.parse(value.qrCode) != null)
     return buildJsonObject {
@@ -48,8 +44,6 @@ internal fun loyaltyRegisterBody(value: LoyaltyRegistration): JsonObject {
         put("p_first_name", value.firstName.trim())
         put("p_last_name", value.lastName.trim())
         put("p_phone", value.phone.trim())
-        put("p_birth_year", value.birthYear)
-        put("p_gender", value.gender)
         put("p_scope", value.scope)
         put("p_qr_code", value.qrCode)
         put("p_consent", true)
@@ -65,22 +59,17 @@ internal fun loyaltyLookupBody(pharmacyId: String, qrCode: String): JsonObject {
 internal fun loyaltyPolicyBody(pharmacyId: String, scope: String, policy: DiscountPolicy, revision: Long): JsonObject {
     validateUuid(pharmacyId)
     require(scope in setOf("branch", "network") && revision >= 0)
-    // Общая валидация процентов и уникальности порогов до отправки.
-    DiscountRules.rate(policy, 0)
-    if (policy is DiscountPolicy.Tiered) {
-        require(policy.tiers.size <= 30 && policy.tiers.all { it.minimumPurchases <= 9_999_999 })
+    require(policy is DiscountPolicy.Fixed && policy.basisPoints in 0..1500) {
+        "Only fixed loyalty discounts up to 15% are enabled"
     }
+    DiscountRules.rate(policy, 0)
     return buildJsonObject {
         put("p_pharmacy_id", pharmacyId)
         put("p_default_scope", scope)
-        put("p_mode", if (policy is DiscountPolicy.Fixed) "fixed" else "tiered")
-        put("p_fixed_basis_points", if (policy is DiscountPolicy.Fixed) policy.basisPoints else 0)
+        put("p_mode", "fixed")
+        put("p_fixed_basis_points", policy.basisPoints)
         put("p_expected_revision", revision)
-        put("p_tiers", buildJsonArray {
-            if (policy is DiscountPolicy.Tiered) policy.tiers.forEach { tier ->
-                add(buildJsonObject { put("minimum_purchases", tier.minimumPurchases); put("basis_points", tier.basisPoints) })
-            }
-        })
+        put("p_tiers", buildJsonArray { })
     }
 }
 

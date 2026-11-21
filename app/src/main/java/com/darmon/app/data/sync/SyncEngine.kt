@@ -34,10 +34,15 @@ data class SyncReport(
     val pulledInventory: Int = 0,
     val catalogVersion: String? = null,
     val catalogUpdated: Boolean = false,
+    val expenseCategoriesSynced: Int = 0,
+    val electricitySettingsSynced: Int = 0,
+    val loyaltyAggregatesSynced: Int = 0,
+    val loyaltySyncError: Boolean = false,
+    val expenseCatalogSyncError: Boolean = false,
     val fatalError: String? = null,
     val networkError: Boolean = false,
 ) {
-    val isOk: Boolean get() = fatalError == null && !networkError
+    val isOk: Boolean get() = fatalError == null && !networkError && !loyaltySyncError
 }
 
 /**
@@ -55,6 +60,8 @@ class SyncEngine @Inject constructor(
     private val salesDao: SalesDao,
     private val catalogUpdater: CatalogUpdater,
     private val settings: SyncSettings,
+    private val expenseCatalogSync: ExpenseCatalogSyncCoordinator,
+    private val loyaltyAccrualSync: LoyaltyAccrualSyncCoordinator,
     private val json: Json,
     @AppVersion private val appVersion: String,
 ) {
@@ -125,6 +132,38 @@ class SyncEngine @Inject constructor(
             }
         }
 
+
+        // Loyalty aggregates use a separate restricted RPC/outbox, never the sale payload.
+        runCatching { loyaltyAccrualSync.sync(pharmacyId) }
+            .onSuccess { result -> report = report.copy(loyaltyAggregatesSynced = result.sent, loyaltySyncError = result.pending > 0) }
+            .onFailure {
+                Timber.w(it, "Сводка карты отложена")
+                report = report.copy(loyaltySyncError = true)
+            }
+
+        // Category/tariff sync is a separate authenticated RPC path, also run by
+        // the existing periodic/online WorkManager worker. Pending local changes
+        // remain queued if the backend migration or network is unavailable.
+        val catalogStaffId = settings.staffIdValue()
+        val catalogToken = settings.accessTokenValue()
+        if (supabaseApi.isConfigured && !catalogStaffId.isNullOrBlank() && !catalogToken.isNullOrBlank()) {
+            try {
+                val catalog = expenseCatalogSync.sync(catalogStaffId, pharmacyId)
+                if (!catalog.blocked) {
+                    report = report.copy(
+                        expenseCategoriesSynced = catalog.categoriesSent + catalog.categoriesPulled,
+                        electricitySettingsSynced = catalog.settingsSent + catalog.settingsPulled,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Синхронизация категорий расходов и тарифа отложена")
+                // Catalog failure must not block the established sales/stock sync path.
+                // Its pending edits remain local and are reported in ExpenseScreen.
+                report = report.copy(expenseCatalogSyncError = true)
+            }
+        }
 
         if (report.isOk) {
             settings.setLastSync(System.currentTimeMillis())

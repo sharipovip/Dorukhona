@@ -5,7 +5,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** Черновик локального учёта: намеренно НЕ синхронизируется с сервером. */
+/** Локальный журнал. Отправка на сервер экспериментальная и доступна только в debug-сборке. */
 @Entity(tableName = "local_expenses", indices = [Index(value = ["org_id", "pharmacy_id", "occurred_at"])])
 data class ExpenseEntity(
     @PrimaryKey val id: String,

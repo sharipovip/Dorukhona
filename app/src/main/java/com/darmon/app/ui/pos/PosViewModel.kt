@@ -21,6 +21,13 @@ import com.darmon.app.data.repository.CartLine
 import com.darmon.app.data.repository.CatalogRepository
 import com.darmon.app.data.repository.PosItem
 import com.darmon.app.data.repository.SalesRepository
+import com.darmon.app.data.remote.SupabaseCloudApi
+import com.darmon.app.data.remote.LoyaltyRegistration
+import com.darmon.app.data.sync.SyncSettings
+import com.darmon.app.core.loyalty.LoyaltyCardCode
+import com.darmon.app.core.loyalty.LoyaltyCheckDiscount
+import com.darmon.app.core.loyalty.DiscountPolicy
+import com.darmon.app.data.remote.dto.LoyaltyMonthlySummaryDto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.FlowPreview
@@ -120,6 +127,17 @@ data class PosUiState(
     /** Результат справочной проверки совместимости корзины (диалог). */
     val compatReport: CompatibilityChecker.Report? = null,
     val favorites: Set<String> = emptySet(),
+    val staffRole: String = "",
+    val orgId: String? = null,
+    val loyaltyCustomerId: String? = null,
+    val loyaltyLabel: String? = null,
+    val loyaltyPhoneLast4: String? = null,
+    val loyaltyBasisPoints: Int = 0,
+    val loyaltyScope: String? = null,
+    val loyaltyPolicyRevision: Long? = null,
+    val loyaltyQrForDisplay: String? = null,
+    val loyaltyMonthlySummary: List<LoyaltyMonthlySummaryDto> = emptyList(),
+    val loyaltyBusy: Boolean = false,
 ) {
     val totalText: String get() = Money.format(totalMinor)
 }
@@ -135,6 +153,8 @@ class PosViewModel @Inject constructor(
     private val favoritesStore: FavoritesStore,
     private val customerJournal: CustomerJournal,
     private val qrPaymentSettings: QrPaymentSettings,
+    private val supabaseApi: SupabaseCloudApi,
+    private val syncSettings: SyncSettings,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PosUiState())
@@ -149,6 +169,13 @@ class PosViewModel @Inject constructor(
 
     /** Маълумоти QR барои чеки ҷорӣ: «QR · Душанбе Сити · 992XXXXXXXXX». */
     private var qrReference: String? = null
+    /** Opaque token only held in memory; never put into a sale, receipt, or log. */
+    private var loyaltyQrCode: String? = null
+    private var currentOrgId: String? = null
+    private data class PendingCardRegistration(val id: String, val qr: String, val first: String, val last: String, val phone: String, val scope: String)
+    private data class PendingCardReissue(val customerId: String, val requestId: String, val version: Long, val qr: String)
+    private var pendingCardRegistration: PendingCardRegistration? = null
+    private var pendingCardReissue: PendingCardReissue? = null
 
     fun saveQrConfig(config: QrPaymentConfig) {
         qrPaymentSettings.save(config)
@@ -181,6 +208,7 @@ class PosViewModel @Inject constructor(
                 val staff = session.staff
                 pharmacyId = pharm?.id
                 cashierId = staff?.id.orEmpty()
+                currentOrgId = staff?.orgId
                 val shift = if (pharm != null && staff != null) {
                     staffDao.openShift(pharm.id, staff.id)
                 } else null
@@ -190,6 +218,8 @@ class PosViewModel @Inject constructor(
                         pharmacyName = pharm?.name.orEmpty(),
                         staffName = staff?.fullName.orEmpty(),
                         activeShift = shift,
+                        staffRole = staff?.role.orEmpty(),
+                        orgId = staff?.orgId,
                         needsSetup = pharmacyId == null || cashierId.isBlank(),
                     )
                 }
@@ -351,6 +381,7 @@ class PosViewModel @Inject constructor(
     }
 
     fun onBarcodeScanned(barcode: String) {
+        if (_state.value.isPaying) return
         val pharmacy = pharmacyId ?: return
         viewModelScope.launch {
             val found = runCatching { catalogRepository.findByBarcode(barcode, pharmacy) }.getOrNull()
@@ -396,6 +427,7 @@ class PosViewModel @Inject constructor(
 
     // ----------------------------------------------------------------- корзина
     fun addToCart(item: PosItemUi) {
+        if (_state.value.isPaying) return
         if (item.isOutOfStock) {
             openMedicineDetails(item)
             return
@@ -458,22 +490,26 @@ class PosViewModel @Inject constructor(
     }
 
     fun changeQuantity(medicineId: String, deltaMilli: Long) {
+        if (_state.value.isPaying) return
         val stock = knownItems[medicineId]?.stockMilli ?: Long.MAX_VALUE
         cart = cart.changeQty(medicineId, deltaMilli, stock)
         publishCart()
     }
 
     fun removeFromCart(medicineId: String) {
+        if (_state.value.isPaying) return
         cart = cart.remove(medicineId)
         publishCart()
     }
 
     fun setDiscountPercent(percent: Int) {
+        if (_state.value.isPaying) return
         _state.update { it.copy(discountPercent = percent.coerceIn(0, 50)) }
         publishCart()
     }
 
     fun clearCart() {
+        if (_state.value.isPaying) return
         cart = cart.clear()
         _state.update { it.copy(discountPercent = 0, companionSuggestions = emptyList()) }
         publishCart()
@@ -482,7 +518,12 @@ class PosViewModel @Inject constructor(
     private fun publishCart() {
         val subtotal = cart.totalMinor
         val pct = _state.value.discountPercent
-        val discount = (subtotal * pct) / 100L
+        val manualDiscount = (subtotal * pct) / 100L
+        val cardRate = _state.value.loyaltyBasisPoints
+        val cardDiscount = if (_state.value.loyaltyCustomerId != null)
+            LoyaltyCheckDiscount.amountMinor(subtotal, cardRate, hasOtherDiscount = pct > 0)
+        else 0L
+        val discount = (manualDiscount + cardDiscount).coerceAtMost(subtotal)
         val finalTotal = (subtotal - discount).coerceAtLeast(0L)
 
         _state.update {
@@ -507,6 +548,134 @@ class PosViewModel @Inject constructor(
         }
     }
 
+    fun clearLoyaltyCard() {
+        loyaltyQrCode = null
+        _state.update { it.copy(loyaltyCustomerId = null, loyaltyLabel = null, loyaltyPhoneLast4 = null,
+            loyaltyBasisPoints = 0, loyaltyScope = null, loyaltyPolicyRevision = null, loyaltyMonthlySummary = emptyList()) }
+        publishCart()
+    }
+
+    fun dismissNewLoyaltyCard() = _state.update { it.copy(loyaltyQrForDisplay = null) }
+
+    fun lookupLoyaltyCard(scanned: String) {
+        if (_state.value.isPaying) return
+        val code = LoyaltyCardCode.parse(scanned) ?: run {
+            showMessage("QR карты имеет неверный формат", isError = true); return
+        }
+        val pharmacy = pharmacyId ?: return
+        val staff = cashierId
+        viewModelScope.launch {
+            _state.update { it.copy(loyaltyBusy = true) }
+            runCatching {
+                val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нужен вход в сеть")
+                supabaseApi.getLoyaltyCheckoutQuote(token, staff, pharmacy, code)
+                    ?: error("Карта не найдена или уже отозвана")
+            }.onSuccess { quote ->
+                loyaltyQrCode = code
+                _state.update { it.copy(
+                    loyaltyCustomerId = quote.customerId,
+                    loyaltyLabel = "${quote.firstName} ${quote.lastName}".trim(),
+                    loyaltyPhoneLast4 = quote.phoneLast4,
+                    loyaltyBasisPoints = quote.discountBasisPoints,
+                    loyaltyScope = quote.cardScope,
+                    loyaltyPolicyRevision = quote.policyRevision,
+                    loyaltyBusy = false,
+                ) }
+                publishCart()
+                showMessage("Карта найдена. QR не подтверждает личность — проверьте клиента отдельно.", isError = false)
+            }.onFailure { error ->
+                _state.update { it.copy(loyaltyBusy = false) }
+                showMessage(error.message ?: "Не удалось проверить карту онлайн", isError = true)
+            }
+        }
+    }
+
+    fun registerLoyaltyCard(firstName: String, lastName: String, phone: String, consent: Boolean) {
+        val pharmacy = pharmacyId ?: return
+        val org = currentOrgId ?: return
+        if (_state.value.staffRole != "director") {
+            showMessage("Карту может зарегистрировать только директор", isError = true); return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(loyaltyBusy = true) }
+            runCatching {
+                val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нужен вход в сеть")
+                val configured = supabaseApi.fetchLoyaltyPolicy(token, org, pharmacy)
+                    ?: error("Сначала директор должен сохранить правило скидки для этой аптеки")
+                check(configured.discountMode == "fixed" && configured.fixedBasisPoints in 0..1500)
+                val selectedScope = configured.defaultScope
+                val pending = pendingCardRegistration?.takeIf {
+                    it.first == firstName.trim() && it.last == lastName.trim() && it.phone == phone.trim() && it.scope == selectedScope
+                } ?: PendingCardRegistration(UUID.randomUUID().toString(), LoyaltyCardCode.create(), firstName.trim(), lastName.trim(), phone.trim(), selectedScope)
+                pendingCardRegistration = pending
+                val result = supabaseApi.registerLoyaltyCustomer(token, LoyaltyRegistration(
+                    customerId = pending.id, pharmacyId = pharmacy, firstName = pending.first,
+                    lastName = pending.last, phone = pending.phone, scope = pending.scope, qrCode = pending.qr, consent = consent,
+                ))
+                check(result in setOf("created", "duplicate"))
+                pendingCardRegistration = null
+                pending.qr
+            }.onSuccess { qr ->
+                _state.update { it.copy(loyaltyBusy = false, loyaltyQrForDisplay = qr) }
+            }.onFailure { error ->
+                _state.update { it.copy(loyaltyBusy = false) }
+                showMessage(error.message ?: "Не удалось зарегистрировать карту", isError = true)
+            }
+        }
+    }
+
+    fun reissueSelectedLoyaltyCard(identityChecked: Boolean) {
+        val customer = _state.value.loyaltyCustomerId ?: return
+        if (_state.value.staffRole != "director" || !identityChecked) {
+            showMessage("Перевыпуск доступен директору только после проверки личности клиента", isError = true); return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(loyaltyBusy = true) }
+            runCatching {
+                val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нужен интернет для перевыпуска")
+                val pending = pendingCardReissue?.takeIf { it.customerId == customer } ?: run {
+                    val status = supabaseApi.loyaltyCardStatus(token, customer)
+                    PendingCardReissue(customer, UUID.randomUUID().toString(), status.version, LoyaltyCardCode.create())
+                        .also { pendingCardReissue = it }
+                }
+                val ack = supabaseApi.reissueLoyaltyCard(token, customer, pending.requestId, pending.version, pending.qr, true)
+                check(ack.status in setOf("created", "duplicate")) { "Карта была изменена; сначала выполните поиск заново" }
+                pendingCardReissue = null
+                pending.qr
+            }.onSuccess { qr ->
+                loyaltyQrCode = null
+                _state.update { it.copy(loyaltyBusy = false, loyaltyQrForDisplay = qr,
+                    loyaltyCustomerId = null, loyaltyLabel = null, loyaltyPhoneLast4 = null,
+                    loyaltyBasisPoints = 0, loyaltyScope = null, loyaltyPolicyRevision = null,
+                    loyaltyMonthlySummary = emptyList()) }
+                publishCart()
+            }.onFailure { error ->
+                _state.update { it.copy(loyaltyBusy = false) }
+                showMessage(error.message ?: "Не удалось перевыпустить карту", isError = true)
+            }
+        }
+    }
+
+    fun loadLoyaltyMonthlySummary() {
+        val customer = _state.value.loyaltyCustomerId ?: return
+        val pharmacy = pharmacyId ?: return
+        val staff = cashierId
+        if (_state.value.staffRole != "director") {
+            showMessage("Сводка доступна только директору", isError = true); return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(loyaltyBusy = true) }
+            runCatching {
+                val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нужен доступ к сети")
+                supabaseApi.getLoyaltyMonthlySummary(token, staff, pharmacy, customer)
+            }.onSuccess { rows -> _state.update { it.copy(loyaltyBusy = false, loyaltyMonthlySummary = rows) } }
+                .onFailure { error ->
+                    _state.update { it.copy(loyaltyBusy = false) }
+                    showMessage(error.message ?: "Не удалось загрузить сводку", isError = true)
+                }
+        }
+    }
+
     // ------------------------------------------------------------------ оплата
     fun checkout(paymentMethod: String) {
         val pharmacy = pharmacyId
@@ -516,25 +685,57 @@ class PosViewModel @Inject constructor(
         }
         if (cart.isEmpty || _state.value.isPaying) return
 
+        val checkoutCart = cart
         val snapshotLines = _state.value.cart
-        val discountMinor = _state.value.discountMinor
         val pharmName = _state.value.pharmacyName
         val buyer = _state.value.customerName?.trim()?.ifBlank { null }
             ?: anonymousBuyerName()
         val buyerIsAnonymous = _state.value.customerName.isNullOrBlank()
         val refForReceipt = if (paymentMethod.equals("qr", ignoreCase = true)) qrReference else null
-        val hasRx = cart.lines.any { line ->
+        val hasRx = checkoutCart.lines.any { line ->
             knownItems[line.medicineId]?.medicine?.isPrescription == true
         }
 
+        val selectedLoyaltyId = _state.value.loyaltyCustomerId
+        val selectedLoyaltyQr = loyaltyQrCode
         _state.update { it.copy(isPaying = true) }
         viewModelScope.launch {
+            var currentCardRate = 0
+            if (selectedLoyaltyId != null) {
+                val freshQuote = runCatching {
+                    val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нет подключения к серверу карт")
+                    val code = selectedLoyaltyQr ?: error("QR карты нужно отсканировать заново")
+                    supabaseApi.getLoyaltyCheckoutQuote(token, cashierId, pharmacy, code)
+                        ?.takeIf { it.customerId == selectedLoyaltyId } ?: error("Карта недействительна или отозвана")
+                }.getOrNull()
+                if (freshQuote == null) {
+                    clearLoyaltyCard()
+                    _state.update { it.copy(isPaying = false) }
+                    showMessage("Не удалось проверить карту онлайн. Скидка карты снята; нажмите оплату ещё раз без неё.", isError = true)
+                    return@launch
+                }
+                if (freshQuote.policyRevision != _state.value.loyaltyPolicyRevision ||
+                    freshQuote.discountBasisPoints != _state.value.loyaltyBasisPoints) {
+                    _state.update { it.copy(isPaying = false, loyaltyBasisPoints = freshQuote.discountBasisPoints,
+                        loyaltyPolicyRevision = freshQuote.policyRevision) }
+                    publishCart()
+                    showMessage("Правило скидки изменилось. Проверьте новую сумму и подтвердите оплату ещё раз.", isError = false)
+                    return@launch
+                }
+                currentCardRate = freshQuote.discountBasisPoints
+            }
+            val subtotalMinor = checkoutCart.totalMinor
+            val manualDiscount = (subtotalMinor * _state.value.discountPercent) / 100L
+            val loyaltyDiscount = if (selectedLoyaltyId != null)
+                LoyaltyCheckDiscount.amountMinor(subtotalMinor, currentCardRate, hasOtherDiscount = manualDiscount > 0)
+            else 0L
+            val discountMinor = (manualDiscount + loyaltyDiscount).coerceAtMost(subtotalMinor)
             val result = runCatching {
                 salesRepository.checkout(
                     pharmacyId = pharmacy,
                     cashierId = cashierId,
                     shiftId = _state.value.activeShift?.id,
-                    lines = cart.toCheckoutLines(),
+                    lines = checkoutCart.toCheckoutLines(),
                     paymentMethod = paymentMethod,
                     allowNegativeStock = false,
                     extraDiscountMinor = discountMinor,
@@ -542,11 +743,13 @@ class PosViewModel @Inject constructor(
                     hasPrescription = hasRx,
                     // QR: в чеке сохраняем банк и телефон клиента (только локально)
                     paymentRef = if (paymentMethod.equals("qr", ignoreCase = true)) qrReference else null,
+                    loyaltyCustomerIdForAggregate = selectedLoyaltyId,
                 )
             }
             result
                 .onSuccess { checkout ->
                     qrReference = null
+                    loyaltyQrCode = null
                     cart = cart.clear()
                     if (buyerIsAnonymous) {
                         customerJournal.saleClosedAnonymously()
@@ -557,6 +760,13 @@ class PosViewModel @Inject constructor(
                         it.copy(
                             isPaying = false,
                             discountPercent = 0,
+                            loyaltyCustomerId = null,
+                            loyaltyLabel = null,
+                            loyaltyPhoneLast4 = null,
+                            loyaltyBasisPoints = 0,
+                            loyaltyScope = null,
+                            loyaltyPolicyRevision = null,
+                            loyaltyMonthlySummary = emptyList(),
                             customerName = null,
                             anonymousBuyerPreview = anonymousBuyerName(),
                             recentBuyers = customerJournal.recentNamed(),

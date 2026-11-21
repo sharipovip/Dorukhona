@@ -13,7 +13,7 @@
 
 ## Результаты, реально полученные в этом окружении
 
-- `./tools/domain_jvm_test/run.sh` — **24 теста пройдены**.
+- `./tools/domain_jvm_test/run.sh` — **28 тестов пройдены** (после добавления тестов предложений пользовательских категорий расходов).
 - `./tools/expense_sync_jvm_test/run.sh` — **4 теста пройдены**. Это координаторы с fake DAO/session/server, не Room и не сеть.
 - `python3 tools/localization/check_resources.py` — **OK**, ключи и placeholders совпадают: 612 default / 612 tg / 612 ru. Качество перевода этим не подтверждено.
 - `bash -n run_sql_test.sh` и `bash -n tools/domain_jvm_test/run.sh` — проверка синтаксиса shell-скриптов.

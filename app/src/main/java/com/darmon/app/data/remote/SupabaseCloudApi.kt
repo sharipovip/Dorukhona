@@ -339,7 +339,83 @@ class SupabaseCloudApi @Inject constructor(
         }.body()
     }
 
-    /** Черновые RPC: не подключены к кассе, требуется установленная и проверенная миграция. */
+    /** Branch-scoped expense catalog. These methods require migration 0015 on the server. */
+    suspend fun upsertExpenseCategory(
+        accessToken: String, expectedStaffId: String, pharmacyId: String,
+        category: com.darmon.app.data.local.entity.ExpenseCategoryEntity,
+    ): com.darmon.app.data.remote.dto.ExpenseCategoryRowDto {
+        check(isConfigured)
+        require(accessToken.isNotBlank() && expectedStaffId.isNotBlank() && pharmacyId.isNotBlank())
+        val payload = buildJsonObject {
+            put("p_expected_staff_id", expectedStaffId)
+            put("p_pharmacy_id", pharmacyId)
+            put("p_id", category.id)
+            put("p_name", category.name)
+            put("p_is_active", category.isActive)
+        }
+        val rows: List<com.darmon.app.data.remote.dto.ExpenseCategoryRowDto> = client.post("$url/rest/v1/rpc/upsert_pharmacy_expense_category_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+        return rows.single().also { it.toEntity(category.orgId, pharmacyId) }
+    }
+
+    suspend fun fetchExpenseCategories(
+        accessToken: String, expectedStaffId: String, pharmacyId: String,
+    ): List<com.darmon.app.data.remote.dto.ExpenseCategoryRowDto> {
+        check(isConfigured)
+        require(accessToken.isNotBlank() && expectedStaffId.isNotBlank() && pharmacyId.isNotBlank())
+        val payload = buildJsonObject {
+            put("p_expected_staff_id", expectedStaffId)
+            put("p_pharmacy_id", pharmacyId)
+        }
+        return client.post("$url/rest/v1/rpc/fetch_pharmacy_expense_categories_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+    }
+
+    suspend fun upsertElectricitySettings(
+        accessToken: String, expectedStaffId: String, expectedOrgId: String, pharmacyId: String, tariffText: String,
+    ): com.darmon.app.data.remote.dto.ElectricitySettingsRowDto {
+        check(isConfigured)
+        require(accessToken.isNotBlank() && expectedStaffId.isNotBlank() && expectedOrgId.isNotBlank() && pharmacyId.isNotBlank())
+        val payload = buildJsonObject {
+            put("p_expected_staff_id", expectedStaffId)
+            put("p_pharmacy_id", pharmacyId)
+            put("p_tariff_text", tariffText)
+        }
+        val rows: List<com.darmon.app.data.remote.dto.ElectricitySettingsRowDto> = client.post("$url/rest/v1/rpc/upsert_pharmacy_electricity_settings_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+        return rows.single().also { it.toEntity(expectedOrgId = expectedOrgId, expectedPharmacyId = pharmacyId) }
+    }
+
+    suspend fun fetchElectricitySettings(
+        accessToken: String, expectedStaffId: String, pharmacyId: String,
+    ): List<com.darmon.app.data.remote.dto.ElectricitySettingsRowDto> {
+        check(isConfigured)
+        require(accessToken.isNotBlank() && expectedStaffId.isNotBlank() && pharmacyId.isNotBlank())
+        val payload = buildJsonObject {
+            put("p_expected_staff_id", expectedStaffId)
+            put("p_pharmacy_id", pharmacyId)
+        }
+        return client.post("$url/rest/v1/rpc/fetch_pharmacy_electricity_settings_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+    }
+
+    /** Loyalty RPC: require the matching Supabase migrations and an authenticated session. */
     suspend fun registerLoyaltyCustomer(accessToken: String, registration: LoyaltyRegistration): String {
         check(isConfigured) { "Supabase is not configured" }
         require(accessToken.isNotBlank())
@@ -369,10 +445,75 @@ class SupabaseCloudApi @Inject constructor(
         return result.singleOrNull()
     }
 
+    suspend fun getLoyaltyCheckoutQuote(
+        accessToken: String, staffId: String, pharmacyId: String, qrCode: String,
+    ): com.darmon.app.data.remote.dto.LoyaltyCheckoutQuoteDto? {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && java.util.UUID.fromString(staffId).toString() == staffId)
+        require(java.util.UUID.fromString(pharmacyId).toString() == pharmacyId)
+        require(com.darmon.app.core.loyalty.LoyaltyCardCode.parse(qrCode) != null)
+        val rows: List<com.darmon.app.data.remote.dto.LoyaltyCheckoutQuoteDto> = client.post("$url/rest/v1/rpc/get_loyalty_checkout_quote_v1") {
+            header("apikey", anonKey); header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("p_expected_staff_id", staffId); put("p_pharmacy_id", pharmacyId); put("p_qr_code", qrCode)
+            })
+        }.body()
+        check(rows.size <= 1)
+        return rows.singleOrNull()?.also {
+            require(it.cardScope in setOf("branch", "network") && it.discountBasisPoints in 0..1500 && it.policyRevision > 0)
+            require(java.util.UUID.fromString(it.customerId).toString() == it.customerId)
+        }
+    }
+
+    suspend fun recordLoyaltyMonthlyAccrual(
+        accessToken: String, staffId: String, pharmacyId: String,
+        operationId: String, customerId: String, occurredAt: String, amountMinor: Long,
+    ): String {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && amountMinor >= 0)
+        listOf(staffId, pharmacyId, operationId, customerId).forEach {
+            require(java.util.UUID.fromString(it).toString() == it)
+        }
+        val raw = client.post("$url/rest/v1/rpc/record_loyalty_monthly_accrual_v1") {
+            header("apikey", anonKey); header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("p_expected_staff_id", staffId); put("p_pharmacy_id", pharmacyId)
+                put("p_customer_id", customerId); put("p_operation_id", operationId)
+                put("p_occurred_at", occurredAt); put("p_amount_minor", amountMinor)
+            })
+        }.bodyAsText()
+        val status = Json.parseToJsonElement(raw).jsonPrimitive.content
+        check(status in setOf("recorded", "duplicate"))
+        return status
+    }
+
+    suspend fun getLoyaltyMonthlySummary(
+        accessToken: String, staffId: String, pharmacyId: String, customerId: String, limit: Int = 24,
+    ): List<com.darmon.app.data.remote.dto.LoyaltyMonthlySummaryDto> {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && limit in 1..60)
+        listOf(staffId, pharmacyId, customerId).forEach { require(java.util.UUID.fromString(it).toString() == it) }
+        val rows: List<com.darmon.app.data.remote.dto.LoyaltyMonthlySummaryDto> = client.post("$url/rest/v1/rpc/get_loyalty_monthly_summary_v1") {
+            header("apikey", anonKey); header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("p_expected_staff_id", staffId); put("p_pharmacy_id", pharmacyId)
+                put("p_customer_id", customerId); put("p_limit", limit)
+            })
+        }.body()
+        require(rows.size <= limit && rows.all { it.purchaseCount >= 0 && it.purchaseAmountMinor >= 0 })
+        return rows
+    }
+
     suspend fun setLoyaltyPolicy(accessToken: String, pharmacyId: String, scope: String,
         policy: com.darmon.app.core.loyalty.DiscountPolicy, revision: Long): Long {
         check(isConfigured) { "Supabase is not configured" }
         require(accessToken.isNotBlank())
+        require(policy is com.darmon.app.core.loyalty.DiscountPolicy.Fixed && policy.basisPoints in 0..1500) {
+            "Loyalty POS supports fixed discounts up to 15%"
+        }
         val payload = loyaltyPolicyBody(pharmacyId, scope, policy, revision)
         val raw = client.post("$url/rest/v1/rpc/set_loyalty_policy") {
             header("apikey", anonKey)

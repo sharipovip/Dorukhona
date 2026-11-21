@@ -11,6 +11,7 @@ import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.ReturnsDao
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.dao.LoyaltyAccrualDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -44,15 +45,22 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
                 AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14,
             )
             .build()
 
     @Provides fun catalogDao(db: CatalogDatabase): CatalogDao = db.catalogDao()
     @Provides fun expenseDao(db: AppDatabase) = db.expenseDao()
+    @Provides fun expenseCategoryDao(db: AppDatabase) = db.expenseCategoryDao()
+    @Provides fun electricitySettingsDao(db: AppDatabase) = db.electricitySettingsDao()
     @Provides fun pharmacyDao(db: AppDatabase): PharmacyDao = db.pharmacyDao()
     @Provides fun inventoryDao(db: AppDatabase): InventoryDao = db.inventoryDao()
     @Provides fun salesDao(db: AppDatabase): SalesDao = db.salesDao()
     @Provides fun syncQueueDao(db: AppDatabase): SyncQueueDao = db.syncQueueDao()
+    @Provides fun loyaltyAccrualDao(db: AppDatabase): LoyaltyAccrualDao = db.loyaltyAccrualDao()
     @Provides fun staffDao(db: AppDatabase): StaffDao = db.staffDao()
     @Provides fun returnsDao(db: AppDatabase): ReturnsDao = db.returnsDao()
 

@@ -26,8 +26,9 @@ class SyncWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val report = engine.syncNow()
         Timber.i(
-            "Синхронизация: отправлено %d, повтор %d, отклонено %d, получено остатков %d, каталог %s",
+            "Синхронизация: отправлено %d, повтор %d, отклонено %d, получено остатков %d, каталог %s, категории %d, тарифы %d, ошибка каталога %s",
             report.pushed, report.duplicates, report.rejected, report.pulledInventory, report.catalogVersion,
+            report.expenseCategoriesSynced, report.electricitySettingsSynced, report.expenseCatalogSyncError,
         )
 
         return when {

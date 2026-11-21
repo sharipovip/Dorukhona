@@ -2,8 +2,8 @@ package com.darmon.app.data.remote
 
 import com.darmon.app.core.loyalty.DiscountPolicy
 import com.darmon.app.core.loyalty.DiscountTier
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.int
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
@@ -15,28 +15,31 @@ class LoyaltyRpcBodiesTest {
     private val qr = "darmoncust:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
     @Test fun registrationIsStableForRetryAndRedactedInLogs() {
-        val registration = LoyaltyRegistration(id, orgBranch, "Имя", "Фамилия", "+992900000001", 1990, "unspecified", "branch", qr, true)
+        val registration = LoyaltyRegistration(id, orgBranch, "Имя", "Фамилия", "+992900000001", "branch", qr, true)
         val body = loyaltyRegisterBody(registration)
         assertEquals(body, loyaltyRegisterBody(registration))
         assertEquals(id, body["p_id"]!!.jsonPrimitive.content)
         assertFalse(body.containsKey("passport"))
         assertFalse(body.containsKey("photo"))
+        assertFalse(body.containsKey("p_birth_year"))
+        assertFalse(body.containsKey("p_gender"))
         assertFalse(registration.toString().contains("Имя"))
         assertFalse(registration.toString().contains(qr))
     }
 
     @Test fun policyUsesServerShapeAndGuardsRevision() {
-        val policy = DiscountPolicy.Tiered(listOf(DiscountTier(5, 300), DiscountTier(10, 500)))
+        val policy = DiscountPolicy.Fixed(500)
         val body = loyaltyPolicyBody(orgBranch, "network", policy, 3)
-        assertEquals("tiered", body["p_mode"]!!.jsonPrimitive.content)
+        assertEquals("fixed", body["p_mode"]!!.jsonPrimitive.content)
         assertEquals("3", body["p_expected_revision"]!!.jsonPrimitive.content)
-        assertEquals(2, body["p_tiers"]!!.jsonArray.size)
-        mustFail { loyaltyPolicyBody(orgBranch, "network", DiscountPolicy.Fixed(10001), 3) }
+        assertEquals(500, body["p_fixed_basis_points"]!!.jsonPrimitive.int)
+        mustFail { loyaltyPolicyBody(orgBranch, "network", DiscountPolicy.Fixed(1501), 3) }
+        mustFail { loyaltyPolicyBody(orgBranch, "network", DiscountPolicy.Tiered(listOf(DiscountTier(1, 500))), 3) }
         mustFail { loyaltyPolicyBody(orgBranch, "network", policy, -1) }
     }
 
     @Test fun rejectWithoutConsentOrMalformedQr() {
-        val noConsent = LoyaltyRegistration(id, orgBranch, "A", "B", "992900000001", 1990, "male", "network", qr, false)
+        val noConsent = LoyaltyRegistration(id, orgBranch, "A", "B", "992900000001", "network", qr, false)
         mustFail { loyaltyRegisterBody(noConsent) }
         mustFail { loyaltyLookupBody(orgBranch, "passport-123") }
     }

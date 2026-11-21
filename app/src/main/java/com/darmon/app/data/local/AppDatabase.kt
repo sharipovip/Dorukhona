@@ -5,7 +5,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.darmon.app.data.local.dao.ExpenseDao
+import com.darmon.app.data.local.dao.ExpenseCategoryDao
+import com.darmon.app.data.local.dao.ElectricitySettingsDao
 import com.darmon.app.data.local.entity.ExpenseEntity
+import com.darmon.app.data.local.entity.ExpenseCategoryEntity
+import com.darmon.app.data.local.entity.ElectricitySettingsEntity
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.ReturnsDao
@@ -23,6 +27,8 @@ import com.darmon.app.data.local.entity.StaffEntity
 import com.darmon.app.data.local.entity.SaleReturnEntity
 import com.darmon.app.data.local.entity.SaleReturnItemEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
+import com.darmon.app.data.local.entity.LoyaltyAccrualEntity
+import com.darmon.app.data.local.dao.LoyaltyAccrualDao
 
 /**
  * app.db — рабочие данные аптеки: филиалы, остатки, чеки, сотрудники, очередь отправки.
@@ -42,21 +48,94 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
         SaleReturnEntity::class,
         SaleReturnItemEntity::class,
         ExpenseEntity::class,
+        ExpenseCategoryEntity::class,
+        ElectricitySettingsEntity::class,
+        LoyaltyAccrualEntity::class,
     ],
-    version = 10,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
+    abstract fun expenseCategoryDao(): ExpenseCategoryDao
+    abstract fun electricitySettingsDao(): ElectricitySettingsDao
     abstract fun pharmacyDao(): PharmacyDao
     abstract fun inventoryDao(): InventoryDao
     abstract fun salesDao(): SalesDao
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun staffDao(): StaffDao
     abstract fun returnsDao(): ReturnsDao
+    abstract fun loyaltyAccrualDao(): LoyaltyAccrualDao
 
     companion object {
         const val NAME = "app.db"
+
+        /** Отдельный локальный справочник пользовательских категорий по филиалу. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `local_expense_categories` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `pharmacy_id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `normalized_name` TEXT NOT NULL,
+                        `created_by` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_local_expense_categories_org_id_pharmacy_id_normalized_name` ON `local_expense_categories` (`org_id`, `pharmacy_id`, `normalized_name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_expense_categories_org_id_pharmacy_id_created_at` ON `local_expense_categories` (`org_id`, `pharmacy_id`, `created_at`)")
+            }
+        }
+
+        /** Архивирование пользовательских категорий и тариф электричества по филиалу. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_expense_categories` ADD COLUMN `is_active` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `local_electricity_settings` (
+                        `org_id` TEXT NOT NULL,
+                        `pharmacy_id` TEXT NOT NULL,
+                        `tariff_text` TEXT NOT NULL,
+                        `updated_by` TEXT NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`org_id`, `pharmacy_id`)
+                    )
+                """.trimIndent())
+            }
+        }
+
+        /** Локальная очередь изменений каталога для повторной серверной синхронизации. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_expense_categories` ADD COLUMN `updated_at` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `local_expense_categories` ADD COLUMN `sync_status` TEXT NOT NULL DEFAULT 'pending'")
+                db.execSQL("UPDATE `local_expense_categories` SET `updated_at` = `created_at`")
+                db.execSQL("ALTER TABLE `local_electricity_settings` ADD COLUMN `sync_status` TEXT NOT NULL DEFAULT 'pending'")
+            }
+        }
+
+        /** Отдельный outbox месячных агрегатов карт; не добавляет customer id к sales. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `loyalty_accrual_outbox` (
+                        `operation_id` TEXT NOT NULL,
+                        `customer_id` TEXT NOT NULL,
+                        `pharmacy_id` TEXT NOT NULL,
+                        `occurred_at` INTEGER NOT NULL,
+                        `amount_minor` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL DEFAULT 'pending',
+                        `next_attempt_at` INTEGER NOT NULL DEFAULT 0,
+                        `last_error` TEXT,
+                        PRIMARY KEY(`operation_id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_loyalty_accrual_outbox_status_next_attempt_at` ON `loyalty_accrual_outbox` (`status`, `next_attempt_at`)")
+            }
+        }
 
         /** Пока неподтверждённые записи остаются в состоянии pending. */
         val MIGRATION_9_10 = object : Migration(9, 10) {

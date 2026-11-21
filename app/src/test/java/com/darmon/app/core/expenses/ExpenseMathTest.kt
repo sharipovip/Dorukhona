@@ -1,10 +1,20 @@
 package com.darmon.app.core.expenses
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 class ExpenseMathTest {
+    @Test fun validatesPositiveElectricityTariffWithoutFloatingPoint() {
+        assertTrue(ExpenseMath.isValidElectricityTariff("0.0001"))
+        assertTrue(ExpenseMath.isValidElectricityTariff("4,25"))
+        assertFalse(ExpenseMath.isValidElectricityTariff("0"))
+        assertFalse(ExpenseMath.isValidElectricityTariff("-1"))
+        assertFalse(ExpenseMath.isValidElectricityTariff("1.23456"))
+    }
+
     @Test fun amountUsesMinorUnitsAndComma() {
         assertEquals(12345L, ExpenseMath.amountMinor("123,45"))
         assertEquals(0L, ExpenseMath.amountMinor("0"))

@@ -24,7 +24,7 @@ def sql(command):
 def auth(query):
     return f"begin; set local role authenticated; select set_config('request.jwt.claims','{claims}',true); {query}; commit;"
 
-setup = sql(auth(f"select public.register_loyalty_customer('{customer}','{branch}','A','B','992900000001',1990,'unspecified','network','{old}',true)"))
+setup = sql(auth(f"select public.register_loyalty_customer('{customer}','{branch}','A','B','992900000001','network','{old}',true)"))
 if setup.returncode != 0:
     raise SystemExit('Fixture setup failed: ' + setup.stderr)
 

@@ -33,7 +33,7 @@ run() {
 
 run "$TMP/supabase/tests/00_local_shim.sql"
 for f in "$TMP"/supabase/migrations/*.sql; do run "$f"; done
-for f in "$TMP"/supabase/tests/1*.sql; do [ -f "$f" ] && run "$f"; done
+for f in "$TMP"/supabase/tests/[1-2][0-9]_*.sql; do [ -f "$f" ] && run "$f"; done
 echo ">>> 20_concurrent_reissue_test.py"
 DARMON_TEST_DB="$DB_NAME" python3 "$TMP/supabase/tests/20_concurrent_reissue_test.py"
 echo ">>> 21_concurrent_expense_test.py"

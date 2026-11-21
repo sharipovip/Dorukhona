@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -53,6 +54,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledIconButton
@@ -72,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +127,8 @@ fun PosScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
     var showBuyerDialog by remember { mutableStateOf(false) }
+    var loyaltyDialogOpen by remember { mutableStateOf(false) }
+    var loyaltyRegistrationOpen by remember { mutableStateOf(false) }
     var scannerOpen by remember { mutableStateOf(false) }
     // QR-пардохт: экрани QR ва танзимоти он
     var qrDialogOpen by rememberSaveable { mutableStateOf(false) }
@@ -132,12 +137,19 @@ fun PosScreen(
     // сессии экрана — после перезапуска цены снова видны.
     var hidePrices by rememberSaveable { mutableStateOf(false) }
     val qrConfig by viewModel.qrConfig.collectAsStateWithLifecycle()
+    LaunchedEffect(state.loyaltyQrForDisplay) {
+        if (state.loyaltyQrForDisplay != null) loyaltyRegistrationOpen = false
+    }
 
     if (scannerOpen) {
         BarcodeScannerDialog(
             onResult = { code ->
                 scannerOpen = false
-                viewModel.onBarcodeScanned(code)
+                if (com.darmon.app.core.loyalty.LoyaltyCardCode.parse(code) != null) {
+                    viewModel.lookupLoyaltyCard(code)
+                } else {
+                    viewModel.onBarcodeScanned(code)
+                }
             },
             onDismiss = { scannerOpen = false },
         )
@@ -206,6 +218,36 @@ fun PosScreen(
             },
             onDismiss = { showBuyerDialog = false },
         )
+    }
+
+    if (loyaltyDialogOpen) {
+        LoyaltyCardDialog(
+            customerName = state.loyaltyLabel,
+            phoneLast4 = state.loyaltyPhoneLast4,
+            discountBasisPoints = state.loyaltyBasisPoints,
+            cardScope = state.loyaltyScope,
+            director = state.staffRole == "director",
+            busy = state.loyaltyBusy,
+            summary = state.loyaltyMonthlySummary,
+            onScan = { loyaltyDialogOpen = false; scannerOpen = true },
+            onRegister = { loyaltyDialogOpen = false; loyaltyRegistrationOpen = true },
+            onSummary = viewModel::loadLoyaltyMonthlySummary,
+            onReissue = viewModel::reissueSelectedLoyaltyCard,
+            onClear = viewModel::clearLoyaltyCard,
+            onDismiss = { loyaltyDialogOpen = false },
+        )
+    }
+    if (loyaltyRegistrationOpen) {
+        LoyaltyRegistrationDialog(
+            busy = state.loyaltyBusy,
+            onSave = { first, last, phone, consent ->
+                viewModel.registerLoyaltyCard(first, last, phone, consent)
+            },
+            onDismiss = { loyaltyRegistrationOpen = false },
+        )
+    }
+    state.loyaltyQrForDisplay?.let { qr ->
+        LoyaltyQrCardDialog(qrCode = qr, onDismiss = viewModel::dismissNewLoyaltyCard)
     }
 
     state.compatReport?.let { report ->
@@ -298,6 +340,7 @@ fun PosScreen(
                 onPay = viewModel::checkout,
                 onQrPay = { qrDialogOpen = true },
                 onEditBuyer = { showBuyerDialog = true },
+                onOpenLoyalty = { loyaltyDialogOpen = true },
                 onClearBuyer = viewModel::clearCustomer,
                 onCheckCompat = viewModel::checkCompatibility,
             )
@@ -868,6 +911,7 @@ private fun CartPanel(
     onPay: (String) -> Unit,
     onQrPay: () -> Unit,
     onEditBuyer: () -> Unit,
+    onOpenLoyalty: () -> Unit,
     onClearBuyer: () -> Unit,
     onCheckCompat: () -> Unit,
 ) {
@@ -1005,6 +1049,10 @@ private fun CartPanel(
                                 Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
                         }
+                        OutlinedButton(onClick = onOpenLoyalty, enabled = !state.loyaltyBusy && !state.isPaying,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.loyalty_card_title), modifier = Modifier.size(16.dp))
+                        }
                         if (state.cart.size >= 2) {
                             FilledTonalButton(
                                 onClick = onCheckCompat,
@@ -1036,6 +1084,16 @@ private fun CartPanel(
                                     label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
                                 )
                             }
+                        }
+                        if (state.loyaltyCustomerId != null) {
+                            Text(
+                                stringResource(
+                                    if (state.discountPercent > 0) R.string.loyalty_card_not_applied else R.string.loyalty_card_applied,
+                                    if (state.discountPercent > 0) state.discountPercent else state.loyaltyBasisPoints / 100,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
 
                         LazyColumn(

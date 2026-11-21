@@ -72,9 +72,7 @@ fun LoyaltyPolicyScreen(session: SessionInfo?, onBack: () -> Unit, vm: LoyaltyPo
 private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String, staffId: String,
     vm: LoyaltyPolicyViewModel, modifier: Modifier = Modifier) {
     var scope by remember { mutableStateOf("branch") }
-    var mode by remember { mutableStateOf("fixed") }
-    var percent by remember { mutableStateOf("0") }
-    var tiers by remember { mutableStateOf("") }
+    var percent by remember { mutableStateOf("5") }
     var revision by remember { mutableLongStateOf(0L) }
     var refresh by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -91,13 +89,13 @@ private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String,
         try {
             val row = vm.load(org, branch, staffId)
             if (row == null) {
-                revision = 0; scope = "branch"; mode = "fixed"; percent = "0"; tiers = ""
+                revision = 0; scope = "branch"; percent = "5"
             } else {
                 val policy = row.checkedPolicy(org, branch)
                 revision = row.revision; scope = row.defaultScope
                 when (policy) {
-                    is DiscountPolicy.Fixed -> { mode = "fixed"; percent = PolicyInput.formatPercent(policy.basisPoints); tiers = "" }
-                    is DiscountPolicy.Tiered -> { mode = "tiered"; percent = "0"; tiers = PolicyInput.formatTiers(policy.tiers) }
+                    is DiscountPolicy.Fixed -> { percent = PolicyInput.formatPercent(policy.basisPoints) }
+                    is DiscountPolicy.Tiered -> error("Tiered loyalty policy is not supported in POS")
                 }
             }
             loaded = true
@@ -111,8 +109,8 @@ private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String,
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.loyalty_not_active), color = MaterialTheme.colorScheme.error)
         Text(stringResource(R.string.expense_branch, branchName), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.loyalty_cap_note), style = MaterialTheme.typography.bodySmall)
         if (busy && !loaded) CircularProgressIndicator()
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!loaded) {
@@ -124,24 +122,12 @@ private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String,
                 FilterChip(enabled = !busy, selected = scope == "network", onClick = { scope = "network" }, label = { Text(stringResource(R.string.loyalty_scope_network)) })
             }
             Text(stringResource(R.string.loyalty_scope_hint), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(R.string.loyalty_mode_title), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(enabled = !busy, selected = mode == "fixed", onClick = { mode = "fixed" }, label = { Text(stringResource(R.string.loyalty_fixed)) })
-                FilterChip(enabled = !busy, selected = mode == "tiered", onClick = { mode = "tiered" }, label = { Text(stringResource(R.string.loyalty_tiered)) })
-            }
-            if (mode == "fixed") {
-                OutlinedTextField(value = percent, onValueChange = { percent = it }, enabled = !busy,
-                    label = { Text(stringResource(R.string.loyalty_percent)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-            } else {
-                OutlinedTextField(value = tiers, onValueChange = { tiers = it }, enabled = !busy,
-                    label = { Text(stringResource(R.string.loyalty_tiers)) },
-                    supportingText = { Text(stringResource(R.string.loyalty_tiers_hint)) }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-            }
+            OutlinedTextField(value = percent, onValueChange = { percent = it.take(5) }, enabled = !busy,
+                label = { Text(stringResource(R.string.loyalty_percent)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             Button(enabled = !busy, onClick = {
                 val policy = try {
-                    if (mode == "fixed") DiscountPolicy.Fixed(PolicyInput.percentToBasisPoints(percent))
-                    else DiscountPolicy.Tiered(PolicyInput.parseTiers(tiers))
+                    DiscountPolicy.Fixed(PolicyInput.percentToBasisPoints(percent).also { require(it in 0..1500) })
                 } catch (_: IllegalArgumentException) {
                     message = invalidText; null
                 } catch (_: ArithmeticException) {

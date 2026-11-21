@@ -5,12 +5,18 @@ declare
   v_table text;
   v_required_tables text[] := array[
     'organizations', 'pharmacies', 'staff_profiles',
-    'pharmacy_expenses', 'loyalty_customers', 'loyalty_card_tokens',
-    'loyalty_policies', 'loyalty_lookup_limits', 'loyalty_lookup_audit'
+    'pharmacy_expenses', 'pharmacy_expense_categories', 'pharmacy_electricity_settings',
+    'loyalty_customers', 'loyalty_card_tokens',
+    'loyalty_policies', 'loyalty_lookup_limits', 'loyalty_lookup_audit',
+    'loyalty_monthly_totals', 'loyalty_accrual_dedup'
   ];
   v_required_functions text[] := array[
     'custom_access_token_hook', 'create_pharmacy_expense_v3',
-    'fetch_pharmacy_expenses_v3', 'lookup_loyalty_card',
+    'fetch_pharmacy_expenses_v3', 'upsert_pharmacy_expense_category_v1',
+    'fetch_pharmacy_expense_categories_v1', 'upsert_pharmacy_electricity_settings_v1',
+    'fetch_pharmacy_electricity_settings_v1', 'lookup_loyalty_card',
+    'register_loyalty_customer', 'get_loyalty_checkout_quote_v1',
+    'record_loyalty_monthly_accrual_v1', 'get_loyalty_monthly_summary_v1',
     'cleanup_loyalty_lookup_audit'
   ];
   v_function text;
@@ -46,8 +52,8 @@ from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where n.nspname='public'
   and c.relname = any(array[
     'organizations','pharmacies','staff_profiles','pharmacy_expenses',
-    'loyalty_customers','loyalty_card_tokens','loyalty_policies',
-    'loyalty_lookup_limits','loyalty_lookup_audit'
+    'pharmacy_expense_categories','pharmacy_electricity_settings','loyalty_customers','loyalty_card_tokens','loyalty_policies',
+    'loyalty_lookup_limits','loyalty_lookup_audit','loyalty_monthly_totals','loyalty_accrual_dedup'
   ])
 order by c.relname;
 
@@ -55,8 +61,9 @@ select schemaname, tablename, policyname, roles, cmd
 from pg_policies
 where schemaname='public'
   and tablename = any(array[
-    'pharmacy_expenses','loyalty_customers','loyalty_card_tokens',
-    'loyalty_policies','loyalty_lookup_limits','loyalty_lookup_audit'
+    'pharmacy_expenses','pharmacy_expense_categories','pharmacy_electricity_settings',
+    'loyalty_customers','loyalty_card_tokens',
+    'loyalty_policies','loyalty_lookup_limits','loyalty_lookup_audit','loyalty_monthly_totals','loyalty_accrual_dedup'
   ])
 order by tablename, policyname;
 

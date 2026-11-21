@@ -14,6 +14,7 @@ import com.darmon.app.data.local.AppDatabase
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.dao.LoyaltyAccrualDao
 import com.darmon.app.data.local.entity.LowStockAlertEntity
 import com.darmon.app.data.local.entity.SaleEntity
 import com.darmon.app.data.local.entity.SaleItemEntity
@@ -95,6 +96,7 @@ class SalesRepository @Inject constructor(
     private val salesDao: SalesDao,
     private val inventoryDao: InventoryDao,
     private val syncQueueDao: SyncQueueDao,
+    private val loyaltyAccrualDao: LoyaltyAccrualDao,
     private val syncScheduler: SyncScheduler,
     private val json: Json,
 ) {
@@ -119,6 +121,8 @@ class SalesRepository @Inject constructor(
         hasPrescription: Boolean = false,
         /** Ссылка на безналичную оплату: банк и телефон клиента (только локально). */
         paymentRef: String? = null,
+        /** Kept only in the separate aggregate outbox, never on SaleEntity or sale payload. */
+        loyaltyCustomerIdForAggregate: String? = null,
         now: Long = System.currentTimeMillis(),
     ): CheckoutResult {
         require(lines.isNotEmpty()) { AppStrings.get(R.string.pos_error_cart_empty) }
@@ -194,6 +198,18 @@ class SalesRepository @Inject constructor(
         appDatabase.withTransaction {
             salesDao.insertSale(sale)
             salesDao.insertItems(items)
+            loyaltyCustomerIdForAggregate?.let { customerId ->
+                require(java.util.UUID.fromString(customerId).toString() == customerId)
+                loyaltyAccrualDao.insert(
+                    com.darmon.app.data.local.entity.LoyaltyAccrualEntity(
+                        operationId = saleId,
+                        customerId = customerId,
+                        pharmacyId = pharmacyId,
+                        occurredAt = now,
+                        amountMinor = total,
+                    ),
+                )
+            }
 
             lines.forEach { line ->
                 inventoryDao.applySale(pharmacyId, line.medicineId, line.qtyMilli, now)
