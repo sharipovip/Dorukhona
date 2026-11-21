@@ -715,7 +715,7 @@
     <string name="loyalty_create">Эҷоди корт ва QR</string>
     <string name="loyalty_qr_title">QR-и корти муштарӣ</string>
     <string name="loyalty_qr_keep_safe">QR-и тасодуфӣ аст; онро ба шахси бегона нафиристед. Он ҳуҷҷати шахсият нест.</string>
-    <string name="loyalty_cap_note">Тахфифи собит 5% мебошад; директор метавонад аз 0 то 15% интихоб кунад. Ба чек тахфифҳои дигар ҳамзамон илова намешаванд. Бе интернет тахфифи корт ҳисоб намешавад.</string>
+    <string name="loyalty_cap_note" formatted="false">Тахфифи собит 5% мебошад; директор метавонад аз 0 то 15% интихоб кунад. Ба чек тахфифҳои дигар ҳамзамон илова намешаванд. Бе интернет тахфифи корт ҳисоб намешавад.</string>
     <string name="loyalty_card_not_applied">Ҳисобкунии %1$d%% тахфифи дастӣ фаъол аст; тахфифи корт ҷамъ намешавад.</string>
     <string name="loyalty_card_applied">Тахфифи корти муштарӣ: %1$d%% (бо тахфифи дигар ҷамъ намешавад).</string>
     <string name="loyalty_identity_checked">Санҷиши шахсияти муштариро анҷом додам.</string>

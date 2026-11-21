@@ -706,7 +706,7 @@
     <string name="loyalty_create">Создать карту и QR</string>
     <string name="loyalty_qr_title">QR карты клиента</string>
     <string name="loyalty_qr_keep_safe">Это случайный QR; не пересылайте его посторонним. Он не является документом личности.</string>
-    <string name="loyalty_cap_note">Фиксированная скидка. Директор выбирает от 0 до 15%. С другими скидками не складывается. Без интернета скидка карты не рассчитывается.</string>
+    <string name="loyalty_cap_note" formatted="false">Фиксированная скидка. Директор выбирает от 0 до 15%. С другими скидками не складывается. Без интернета скидка карты не рассчитывается.</string>
     <string name="loyalty_card_not_applied">Применена ручная скидка %1$d%%; скидка карты не суммируется.</string>
     <string name="loyalty_card_applied">Скидка карты клиента: %1$d%% (не складывается с другими скидками).</string>
     <string name="loyalty_identity_checked">Личность клиента проверена лично.</string>

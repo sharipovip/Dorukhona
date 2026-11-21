@@ -152,6 +152,7 @@ fun ExpenseSettingsDialog(
                                     duplicate = duplicate,
                                     archived = archived,
                                     restored = restored,
+                                    settingsSaved = settingsSaved,
                                 )
                             }
                         }
@@ -179,6 +180,7 @@ private fun ExpenseCategoryAdminRow(
     duplicate: String,
     archived: String,
     restored: String,
+    settingsSaved: String,
 ) {
     var name by remember(category.id, category.name) { mutableStateOf(category.name) }
     var busy by remember(category.id) { mutableStateOf(false) }
