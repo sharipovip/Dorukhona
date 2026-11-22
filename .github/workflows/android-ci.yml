@@ -2,22 +2,16 @@ name: Android
 
 # =============================================================================
 #  Дорухона (com.darmon.app) — одна кнопка «Run workflow»:
-#  По умолчанию — тестовая сборка без релизной подписи (ставится на телефон).
-#  Для подписанной выберите signing = signed при запуске «Run workflow».
+#  Все APK/AAB для распространения собираются только с постоянным keystore
+#  из GitHub Secrets. Не выпускаем debug-подписанные APK, которые нельзя
+#  надёжно обновлять следующим запуском CI.
 # =============================================================================
 
 on:
   workflow_dispatch:
     inputs:
-      signing:
-        description: "Тип сборки: unsigned — тестовая (подпись отладочным ключом, ставится на телефон) | signed — подписанная ключом из Secrets"
-        type: choice
-        options:
-          - unsigned
-          - signed
-        default: unsigned
       make_release:
-        description: "Прикрепить APK (и AAB для signed) к GitHub Releases"
+        description: "Прикрепить подписанные APK и AAB к GitHub Releases"
         type: boolean
         default: true
 
@@ -30,7 +24,7 @@ permissions:
 
 jobs:
   apk:
-    name: Сборка APK и AAB (signed / unsigned)
+    name: Сборка APK и AAB (постоянная подпись)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -50,8 +44,7 @@ jobs:
       - name: Сделать gradlew исполняемым
         run: chmod +x gradlew
 
-      - name: Подготовка keystore
-        if: ${{ inputs.signing == 'signed' }}
+      - name: Подготовка постоянного keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -149,13 +142,6 @@ jobs:
             echo "KEY_ALIAS=$FOUND_ALIAS"
           } >> "$GITHUB_ENV"
 
-      - name: Подготовка keystore (unsigned — пропуск)
-        if: ${{ inputs.signing != 'signed' }}
-        run: |
-          echo "::warning title=Тестовая сборка без подписи::RELEASE_KEYSTORE не используется."
-          echo "Release APK подпишется отладочным ключом (как локальная сборка) и установится на телефон."
-          echo "Для релиза выберите «Run workflow» → signing = signed (нужен KEYSTORE_BASE64 и секреты)."
-
       - name: google-services.json (если задан секрет)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -228,7 +214,6 @@ jobs:
 
       - name: local.properties из секретов
         env:
-          SIGNING: ${{ inputs.signing }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
@@ -238,18 +223,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           R8_MINIFY: ${{ vars.R8_MINIFY }}
         run: |
-          if [ "$SIGNING" = "signed" ]; then
-            KS_FILE=release.keystore
-            KS_PASS="${KEYSTORE_PASSWORD:-}"
-            KS_ALIAS="${KEY_ALIAS:-dorukhona}"
-            KS_KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-          else
-            echo "unsigned: keystore не подключаем (release будет подписан debug-ключом)"
-            KS_FILE=""
-            KS_PASS=""
-            KS_ALIAS=""
-            KS_KEYPASS=""
-          fi
+          # Для CI всегда используем один постоянный release keystore.
+          # У hosted runner нет гарантированно стабильного debug.keystore.
+          KS_FILE=release.keystore
+          KS_PASS="${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is required}"
+          KS_ALIAS="${KEY_ALIAS:-dorukhona}"
+          KS_KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           # versionCode обязан расти от сборки к сборке, иначе телефон
           # откажется ставить APK поверх установленного. Поэтому его считаем
           # от номера прогона: 100 + № прогона (101, 102, 103…).
@@ -306,7 +285,7 @@ jobs:
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: Dorukhona-${{ inputs.signing }}-${{ github.run_number }}
+          name: Dorukhona-signed-${{ github.run_number }}
           path: out/Dorukhona-1.0.*.apk
           if-no-files-found: error
           retention-days: 1
@@ -321,8 +300,8 @@ jobs:
             echo "Проверьте место в Actions artifacts или запускайте workflow с make_release=true: тогда готовый APK будет приложен к prerelease/release."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Опубликовать в GitHub Releases (signed)
-        if: ${{ inputs.make_release && inputs.signing == 'signed' }}
+      - name: Опубликовать в GitHub Releases
+        if: ${{ inputs.make_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
@@ -330,31 +309,14 @@ jobs:
           body: |
             ### Дорухона 1.0.${{ github.run_number }} — Готовый подписанный APK
 
-            - **Для установки на телефон:** скачайте файл **`Dorukhona-1.0.${{ github.run_number }}.apk`** (подписан вашим ключом по схемам v1 + v2 + v3, не конфликтует и обновляется поверх прошлых версий).
+            - **Для установки на телефон:** скачайте файл **`Dorukhona-1.0.${{ github.run_number }}.apk`** (подписан постоянным keystore по схемам v1 + v2 + v3).
             - **Для Google Play Console:** файл `Dorukhona-1.0.${{ github.run_number }}.aab`.
 
-            > Если на телефоне раньше стояла старая тестовая debug-версия с другим пакетом — её можно удалить, а эту релизную версию ставить и обновлять напрямую.
+            > Все последующие обновления должны собираться тем же keystore. APK с иной подписью Android не установит поверх приложения.
           files: |
             out/Dorukhona-1.0.*.apk
             out/Dorukhona-1.0.*.aab
           prerelease: false
-          draft: false
-
-      - name: Опубликовать в GitHub Releases (unsigned, тестовая)
-        if: ${{ inputs.make_release && inputs.signing != 'signed' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}-unsigned
-          name: "Дорухона 1.0.${{ github.run_number }} (Тестовая, без подписи)"
-          body: |
-            ### Дорухона 1.0.${{ github.run_number }} — Тестовая сборка (без релизной подписи)
-
-            - **Для проверки на телефоне:** скачайте `Dorukhona-1.0.${{ github.run_number }}.apk`. Подписан отладочным ключом — на телефон ставится, но это НЕ релиз.
-            - Для Play и для обновления «поверх» старых подписанных версий нужна сборка **signing = signed**.
-            - Поверх ранее установленной подписанной версии эта тестовая может не встать (другая подпись) — удалите приложение перед установкой или пользуйтесь signed-сборкой.
-          files: |
-            out/Dorukhona-1.0.*.apk
-          prerelease: true
           draft: false
 
       - name: Итог в Summary
@@ -363,14 +325,10 @@ jobs:
           {
             echo "## Дорухона — релизная сборка 1.0.${GITHUB_RUN_NUMBER}"
             echo ""
-            echo "Режим подписи: **${{ inputs.signing }}**"
+            echo "Режим подписи: **постоянный release keystore**"
             if [ -f "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" ]; then
               SIZE=$(du -h "$GITHUB_WORKSPACE/out/Dorukhona-1.0.${GITHUB_RUN_NUMBER}.apk" | cut -f1)
-              if [ "${{ inputs.signing }}" = "signed" ]; then
-                echo "✅ Подписанный Release APK собран и проверен: **${SIZE}**"
-              else
-                echo "✅ Тестовый APK собран (debug-подпись): **${SIZE}**"
-              fi
+              echo "✅ Подписанный Release APK собран и проверен: **${SIZE}**"
               echo ""
               echo "Скачать: вкладка **[Releases](https://github.com/${{ github.repository }}/releases)**"
             else

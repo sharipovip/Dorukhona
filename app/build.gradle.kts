@@ -158,11 +158,14 @@ android {
             }
         }
         release {
-            // Подписываем пользовательским keystore (GitHub Secrets / local.properties),
-            // а если он не задан при локальной сборке — debug-ключом, чтобы APK всегда
-            // был подписан (v1+v2+v3) и гарантированно устанавливался на телефон!
+            // Release никогда не подписываем временным debug.keystore: на CI он
+            // может меняться между запусками, и Android запретит обновление поверх.
+            // Если постоянный release keystore не настроен, лучше завершить сборку
+            // с ясной ошибкой, чем выдать APK с неповторяемой подписью.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
+                ?: throw GradleException(
+                    "Release keystore is required. Set KEYSTORE_FILE/KEYSTORE_PATH and signing secrets."
+                )
             isMinifyEnabled = enableR8Minify
             isShrinkResources = enableR8Minify
             proguardFiles(
