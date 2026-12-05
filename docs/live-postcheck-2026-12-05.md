@@ -13,6 +13,8 @@ The live migration history contains these newly applied migrations:
 - `reconcile_loyalty_pos_0016`
 - `security_hardening_partitions_0017`
 - `atomic_sync_contract_0018`
+- `secure_director_bootstrap_legal_consent`
+- `catalog_derived_fields`
 
 ## Schema and grants
 
@@ -25,6 +27,11 @@ The live migration history contains these newly applied migrations:
 - `apply_sync_operation_v1` and `pull_inventory_delta_v1` are `SECURITY DEFINER`,
   use an explicit `search_path`, reference `auth.uid()`, deny `anon`, and grant
   execution to `authenticated`.
+- `legal_consents` exists with RLS and no direct client table grants; the
+  authenticated `bootstrap_organization_v2` RPC records the consent after
+  verifying signup metadata and checks organization/pharmacy ownership before
+  creating the director profile. The legacy bootstrap overload is no longer
+  executable by clients.
 - Maintenance/trigger helpers deny `anon` and `authenticated` execution where
   intended; `ensure_monthly_partitions` is service-role-only.
 - All current sales, sale-items, and stock-movement child partitions have RLS
@@ -32,12 +39,19 @@ The live migration history contains these newly applied migrations:
   partition policies.
 - `processed_operations` remains inaccessible directly to `anon` and
   `authenticated`; the atomic RPC owns idempotency writes.
+- Catalog migration `catalog_derived_fields` added `medicines.category_key`,
+  `medicines.is_otc`, and `medicines.dose_mg`; existing rows were backfilled
+  with `is_otc = not is_prescription`. A read-only check found 24 rows, zero
+  missing categories, zero negative doses, and zero OTC/prescription mismatches.
 
 ## Auth configuration
 
-- Public signup is now disabled (`disable_signup=true`).
-- Email authentication remains enabled.
-- Refresh-token rotation is enabled by the provider configuration.
+- Public signup is enabled for the director onboarding flow
+  (`disable_signup=false`). The application still creates employee accounts only
+  through an authenticated director flow.
+- Email authentication remains enabled and e-mail confirmation is required
+  (`mailer_autoconfirm=false`).
+- Refresh-token rotation remains enabled by the provider configuration.
 - Redirect allow-list contains only the application confirmation/reset URI
   schemes currently configured in Supabase.
 - The site URL is still the existing localhost value and must be set to the

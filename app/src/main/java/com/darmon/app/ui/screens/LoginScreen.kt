@@ -1,5 +1,7 @@
 package com.darmon.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.Lock
@@ -34,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,8 +118,7 @@ class LoginViewModel @Inject constructor(
         pharmacyName: String,
         address: String,
         directorName: String,
-        username: String,
-        optionalEmail: String,
+        email: String,
         password: String,
         onSuccess: (String) -> Unit,
     ) {
@@ -127,9 +128,8 @@ class LoginViewModel @Inject constructor(
                 pharmacyName = pharmacyName,
                 pharmacyAddress = address,
                 directorName = directorName,
-                username = username,
+                email = email,
                 password = password,
-                optionalEmail = optionalEmail,
             ).onSuccess { staff ->
                 _state.update { it.copy(loading = false) }
                 onSuccess(staff.role)
@@ -172,7 +172,6 @@ fun LoginScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var loginOrEmail by remember { mutableStateOf("") }
-    var optionalEmail by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
@@ -180,13 +179,27 @@ fun LoginScreen(
     var pharmacyName by remember { mutableStateOf("") }
     var pharmacyAddress by remember { mutableStateOf("") }
     var directorName by remember { mutableStateOf("") }
-
+    var legalAccepted by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
+    val privacyUrl = stringResource(R.string.legal_privacy_url)
+    val termsUrl = stringResource(R.string.legal_terms_url)
+    val desktopDownloadUrl = stringResource(R.string.desktop_download_url)
+    val emailRequiredText = stringResource(R.string.auth_email_required)
+    val emailInvalidText = stringResource(R.string.auth_email_invalid)
+    val legalRequiredText = stringResource(R.string.auth_legal_required)
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            localError = it.message ?: "Не удалось открыть ссылку"
+        }
+    }
+
     val loginRequiredText = stringResource(R.string.error_login_required)
-    val loginInvalidText = stringResource(R.string.error_login_invalid)
     val passwordErrorText = stringResource(R.string.error_password_short)
     val fieldsErrorText = stringResource(R.string.error_fields_required)
 
@@ -355,14 +368,27 @@ fun LoginScreen(
         ) {
             Column(Modifier.padding(18.dp)) {
                 TabRow(
-                    selectedTabIndex = 0,
+                    selectedTabIndex = selectedTab,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)),
                 ) {
                     Tab(
-                        selected = true,
-                        onClick = { localError = null; viewModel.clearError() },
+                        selected = selectedTab == 0,
+                        onClick = {
+                            selectedTab = 0
+                            localError = null
+                            viewModel.clearError()
+                        },
                         text = { Text(stringResource(R.string.tab_sign_in), fontWeight = FontWeight.SemiBold) },
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = {
+                            selectedTab = 1
+                            localError = null
+                            viewModel.clearError()
+                        },
+                        text = { Text(stringResource(R.string.tab_register_org), fontWeight = FontWeight.SemiBold) },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -371,6 +397,14 @@ fun LoginScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (selectedTab == 1) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.auth_registration_online_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
 
                 Spacer(Modifier.height(16.dp))
 
@@ -411,29 +445,18 @@ fun LoginScreen(
                     label = {
                         Text(
                             stringResource(
-                                if (selectedTab == 0) R.string.field_login_or_email else R.string.field_login
+                                if (selectedTab == 0) R.string.field_login_or_email else R.string.field_email
                             )
                         )
                     },
                     leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (selectedTab == 1) KeyboardType.Email else KeyboardType.Text,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
-                if (selectedTab == 1) {
-                    OutlinedTextField(
-                        value = optionalEmail,
-                        onValueChange = { optionalEmail = it.trim(); localError = null },
-                        label = { Text(stringResource(R.string.field_email_optional)) },
-                        leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                }
-
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; localError = null; viewModel.clearError() },
@@ -452,6 +475,42 @@ fun LoginScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (selectedTab == 1) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = legalAccepted,
+                            onCheckedChange = {
+                                legalAccepted = it
+                                localError = null
+                            },
+                        )
+                        Text(
+                            text = stringResource(R.string.auth_legal_consent),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(
+                            onClick = { openExternalUrl(termsUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.legal_terms_title), textAlign = TextAlign.Center)
+                        }
+                        TextButton(
+                            onClick = { openExternalUrl(privacyUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.legal_privacy_title), textAlign = TextAlign.Center)
+                        }
+                    }
+                }
 
                 val shownError = localError ?: state.error
                 if (!shownError.isNullOrBlank()) {
@@ -477,19 +536,21 @@ fun LoginScreen(
 
                 Button(
                     onClick = {
-                        val usernameOk = Regex("^[a-z0-9._-]{3,32}$").matches(loginOrEmail.lowercase())
+                        val emailOk = android.util.Patterns.EMAIL_ADDRESS.matcher(loginOrEmail.trim()).matches()
                         when {
+                            selectedTab == 1 && loginOrEmail.isBlank() -> localError = emailRequiredText
                             loginOrEmail.isBlank() -> localError = loginRequiredText
                             password.length < 8 -> localError = passwordErrorText
                             selectedTab == 1 && pharmacyName.isBlank() -> localError = fieldsErrorText
-                            selectedTab == 1 && !usernameOk -> localError = loginInvalidText
+                            selectedTab == 1 && directorName.isBlank() -> localError = fieldsErrorText
+                            selectedTab == 1 && !emailOk -> localError = emailInvalidText
+                            selectedTab == 1 && !legalAccepted -> localError = legalRequiredText
                             selectedTab == 0 -> viewModel.signIn(loginOrEmail, password, onLoggedIn)
                             else -> viewModel.registerOrg(
                                 pharmacyName = pharmacyName,
                                 address = pharmacyAddress,
                                 directorName = directorName,
-                                username = loginOrEmail.lowercase(),
-                                optionalEmail = optionalEmail,
+                                email = loginOrEmail.trim().lowercase(),
                                 password = password,
                                 onSuccess = onLoggedIn,
                             )
@@ -522,7 +583,7 @@ fun LoginScreen(
                 if (selectedTab == 0) {
                     TextButton(
                         onClick = {
-                            resetEmail = optionalEmail
+                            resetEmail = loginOrEmail
                             showResetDialog = true
                         },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -587,6 +648,38 @@ fun LoginScreen(
                         contentDescription = null,
                         tint = Color.White,
                     )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            ) {
+                TextButton(
+                    onClick = { openExternalUrl(desktopDownloadUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(R.string.desktop_download_title),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.desktop_download_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.desktop_download_details),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
 

@@ -75,6 +75,15 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
+    val privacyUrl = stringResource(R.string.legal_privacy_url)
+    val termsUrl = stringResource(R.string.legal_terms_url)
+    val desktopDownloadUrl = stringResource(R.string.desktop_download_url)
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
     val syncState by syncViewModel.state.collectAsStateWithLifecycle()
     val deleteState by settingsViewModel.state.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -409,6 +418,40 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                OutlinedButton(
+                    onClick = { openExternalUrl(desktopDownloadUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(stringResource(R.string.desktop_download_title))
+                }
+                Text(
+                    text = stringResource(R.string.desktop_download_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.desktop_download_details),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsCard(title = stringResource(R.string.legal_documents_title)) {
+                OutlinedButton(
+                    onClick = { openExternalUrl(privacyUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(stringResource(R.string.legal_open_privacy))
+                }
+                OutlinedButton(
+                    onClick = { openExternalUrl(termsUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(stringResource(R.string.legal_open_terms))
+                }
             }
 
             // ---- удаление аккаунта: только директору/владельцу ----------------

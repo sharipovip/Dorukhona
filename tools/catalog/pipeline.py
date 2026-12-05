@@ -58,6 +58,18 @@ NS = uuid.UUID("6d617274-6f6e-5f64-6f72-75786f6e6100")  # namespace для uuid5
 SOURCE_PRIORITY = {"tj_moh": 10, "who_eml": 25, "who_atc": 20, "rxnorm": 30, "rxnorm_atc": 30, "curated": 30, "openfda": 40}
 REQUIRED_LANGS = ("tg",)
 
+# Keep all three catalog projections in lockstep:
+# MedicineRecord -> JSONL/SQLite -> the public medicines UPSERT.  These fields
+# are derived by finalize() and are not optional presentation-only metadata;
+# the Android category/OTC screens and the publisher both consume them.
+MEDICINE_EXPORT_COLUMNS = (
+    "id", "external_key", "name_tg", "name_ru", "name_en", "search_name",
+    "active_ingredient_tg", "active_ingredient_ru", "dosage", "dosage_form_tg",
+    "dosage_form_ru", "description_tg", "description_ru", "manufacturer",
+    "country", "barcode", "registry_number", "unit", "is_prescription",
+    "is_verified", "category_key", "is_otc", "dose_mg",
+)
+
 
 # ============================================================================
 # Утилиты
@@ -668,7 +680,11 @@ def build_sqlite(path: Path, medicines: list[dict[str, Any]], groups: list[dict[
             active_ingredient_ru TEXT, dosage TEXT, dosage_form_tg TEXT, dosage_form_ru TEXT,
             description_tg TEXT, description_ru TEXT, manufacturer TEXT, country TEXT,
             barcode TEXT, registry_number TEXT, analog_group_id TEXT, unit TEXT,
-            is_prescription INTEGER DEFAULT 0, is_verified INTEGER DEFAULT 0, image_url TEXT
+            is_prescription INTEGER DEFAULT 0, is_verified INTEGER DEFAULT 0,
+            category_key TEXT NOT NULL DEFAULT 'other',
+            is_otc INTEGER NOT NULL DEFAULT 0,
+            dose_mg REAL NOT NULL DEFAULT 0,
+            image_url TEXT
         );
         CREATE TABLE translation_terms (
             id TEXT PRIMARY KEY, domain TEXT, term_ru TEXT, term_tg TEXT
@@ -690,14 +706,15 @@ def build_sqlite(path: Path, medicines: list[dict[str, Any]], groups: list[dict[
             """INSERT INTO medicines(id,external_key,name_tg,name_ru,name_en,search_name,
                 active_ingredient_tg,active_ingredient_ru,dosage,dosage_form_tg,dosage_form_ru,
                 description_tg,description_ru,manufacturer,country,barcode,registry_number,
-                analog_group_id,unit,is_prescription,is_verified,image_url)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                analog_group_id,unit,is_prescription,is_verified,category_key,is_otc,dose_mg,image_url)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             [(m["id"], m["external_key"], m["name_tg"], m["name_ru"], m["name_en"], m["search_name"],
               m["active_ingredient_tg"], m["active_ingredient_ru"], m["dosage"], m["dosage_form_tg"],
               m["dosage_form_ru"], m["description_tg"], m["description_ru"], m["manufacturer"],
               m["country"], m["barcode"], m["registry_number"],
               group_key_to_id.get(m["analog_group_key"]), m["unit"],
-              int(m["is_prescription"]), int(m["is_verified"]), None) for m in medicines],
+              int(m["is_prescription"]), int(m["is_verified"]), m["category_key"],
+              int(m["is_otc"]), m["dose_mg"], None) for m in medicines],
         )
         con.executemany(
             "INSERT INTO translation_terms(id,domain,term_ru,term_tg) VALUES(?,?,?,?)",
@@ -929,6 +946,28 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if bad:
         print(f"[FAIL] {len(bad)} записей без name_tg — таджикское название обязательно", file=sys.stderr)
         ok = False
+
+    # JSONL, generated SQLite and REST publish must expose the same derived
+    # fields.  Catch a dropped column before an artifact reaches a device or
+    # PostgREST (where the failure would otherwise be much less descriptive).
+    missing_derived = [
+        r.get("id", "<unknown>") for r in rows
+        if any(field not in r for field in ("category_key", "is_otc", "dose_mg"))
+    ]
+    invalid_derived = [
+        r.get("id", "<unknown>") for r in rows
+        if not isinstance(r.get("category_key"), str)
+        or not r.get("category_key")
+        or not isinstance(r.get("is_otc"), bool)
+        or not isinstance(r.get("dose_mg"), (int, float))
+        or r.get("dose_mg") < 0
+    ]
+    if missing_derived:
+        print(f"[FAIL] {len(missing_derived)} записей без category_key/is_otc/dose_mg", file=sys.stderr)
+        ok = False
+    if invalid_derived:
+        print(f"[FAIL] {len(invalid_derived)} записей с некорректными derived catalog fields", file=sys.stderr)
+        ok = False
     if manifest.get("medicines_count", 0) == 0:
         print("[FAIL] каталог пуст", file=sys.stderr)
         ok = False
@@ -1063,13 +1102,11 @@ def cmd_publish(args: argparse.Namespace) -> int:
     med_rows = read_jsonl_gz(out_dir / manifest["files"]["catalog"]["name"])
     grp_rows = read_jsonl_gz(out_dir / manifest["files"]["analog_groups"]["name"])
 
-    # в БД кладём только колонки, существующие в схеме
-    MED_COLS = ["id", "external_key", "name_tg", "name_ru", "name_en", "search_name",
-                "active_ingredient_tg", "active_ingredient_ru", "dosage", "dosage_form_tg",
-                "dosage_form_ru", "description_tg", "description_ru", "manufacturer",
-                "country", "barcode", "registry_number", "unit", "is_prescription",
-                "is_verified"]
-    med_payload = [{k: r.get(k) for k in MED_COLS} for r in med_rows]
+    # Must match the columns added by the catalog schema migration.  Keep this
+    # explicit: sending helper-only fields such as analog_group_key makes a
+    # PostgREST insert fail, while silently dropping these derived fields makes
+    # the server and bundled SQLite disagree.
+    med_payload = [{k: r.get(k) for k in MEDICINE_EXPORT_COLUMNS} for r in med_rows]
     grp_map = {g["id"]: g["id"] for g in grp_rows}
     key_to_group = {r["analog_group_key"]: grp_map.get(make_id("group:" + r["analog_group_key"]))
                     for r in med_rows if r.get("analog_group_key")}

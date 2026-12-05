@@ -22,6 +22,10 @@ on:
         description: "Версия сборки (цифры через точку), например 1.0.0"
         type: string
         default: "1.0.0"
+      changelog:
+        description: "Краткое описание изменений для release notes"
+        type: string
+        default: "Первый стабильный релиз кабинета директора для Windows."
       make_release:
         description: "Прикрепить EXE к GitHub Releases"
         type: boolean
@@ -139,6 +143,37 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Установщик не найден: $exe" }
           Get-Item $exe | Select-Object FullName, Length
 
+      - name: Вычислить SHA-256
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ inputs.version }}
+        run: |
+          $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Out-File -FilePath "desktop/build/installer/SHA256SUMS.txt" -Encoding ascii
+          "DESKTOP_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "SHA-256: $hash"
+
+      - name: Сформировать metadata релиза
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ inputs.version }}
+          CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
+          $builtAt = (Get-Date).ToUniversalTime().ToString("o")
+          $metadata = [ordered]@{
+            version = $env:APP_VERSION
+            built_at = $builtAt
+            platform = "Windows 10/11, 64-bit"
+            requirements = "Windows 10 or 11, 64-bit; per-user installation"
+            changelog = $env:CHANGELOG
+            installer = $exe.Name
+            sha256 = $env:DESKTOP_SHA256
+          } | ConvertTo-Json -Depth 4
+          $metadata | Out-File -FilePath "desktop/build/installer/desktop-release.json" -Encoding utf8
+          "DESKTOP_BUILD_DATE=$builtAt" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Выгрузка артефактов
         uses: actions/upload-artifact@v4
         with:
@@ -147,6 +182,8 @@ jobs:
           retention-days: 30
           path: |
             desktop/build/installer/Dorukhona-Setup-*.exe
+            desktop/build/installer/SHA256SUMS.txt
+            desktop/build/installer/desktop-release.json
 
       - name: Прикрепить к GitHub Releases
         if: ${{ inputs.make_release }}
@@ -157,9 +194,16 @@ jobs:
           body: |
             ПК-версия для директора (Windows 10/11, 64-бит).
 
+            - Версия: `${{ inputs.version }}`
+            - Дата сборки UTC: `${{ env.DESKTOP_BUILD_DATE }}`
+            - Изменения: ${{ inputs.changelog }}
             - `Dorukhona-Setup-${{ inputs.version }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
 
             Windows 7 и 8.1 не поддерживаются — ограничение Compose Desktop и JDK 17.
+            SHA-256 публикуется отдельным файлом `SHA256SUMS.txt` рядом с EXE.
+            SHA-256 установщика: `${{ env.DESKTOP_SHA256 }}`
           files: |
             desktop/build/installer/Dorukhona-Setup-*.exe
+            desktop/build/installer/SHA256SUMS.txt
+            desktop/build/installer/desktop-release.json
           fail_on_unmatched_files: true

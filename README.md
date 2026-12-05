@@ -92,7 +92,11 @@ Offline-first Android-приложение для аптеки и аптечно
 | [`local.properties.example`](local.properties.example) | Шаблон того, что попадает в APK (только 3 значения) |
 | [`docs/09_ПРОВЕРКА_НА_ТЕЛЕФОНЕ.md`](docs/09_ПРОВЕРКА_НА_ТЕЛЕФОНЕ.md) | **Чек-лист проверки на телефоне** (Samsung A15) + ручные шаги: Resend/SMTP, Firebase, каталог |
 | [`docs/10_GOOGLE_PLAY.md`](docs/10_GOOGLE_PLAY.md) | **Публикация в Play Console** шаг за шагом + `play/` (иконка 512, баннер, тексты RU/TG) |
-| [`docs/privacy-policy.md`](docs/privacy-policy.md) | **Политика конфиденциальности** (хостится через GitHub Pages) |
+| [`docs/privacy-policy.md`](docs/privacy-policy.md) | **Политика конфиденциальности** (двуязычный исходник) |
+| [`docs/privacy-policy-ru.md`](docs/privacy-policy-ru.md) / [`docs/privacy-policy-tg.md`](docs/privacy-policy-tg.md) | Публичные версии политики RU/TJ |
+| [`docs/terms-of-use.md`](docs/terms-of-use.md) | **Пользовательское соглашение** (двуязычный исходник) |
+| [`docs/terms-of-use-ru.md`](docs/terms-of-use-ru.md) / [`docs/terms-of-use-tg.md`](docs/terms-of-use-tg.md) | Публичные версии соглашения RU/TJ |
+| [`docs/contact.md`](docs/contact.md) | Публичная страница поддержки и контактов |
 
 ## Статус
 
@@ -104,6 +108,7 @@ Offline-first Android-приложение для аптеки и аптечно
   - `0003_catalog_pipeline` — версии каталога, источники, словарь терминов, `fn_catalog_manifest()`
   - `0004_seed_catalog` — двуязычный каталог: 24 препарата (`TJ-0001-2024` … `TJ-0101-2024`), 16 групп по АТХ
   - `0005_storage` — бакеты Supabase Storage (накладные, снапшоты каталога) + RLS на `storage.objects` (бакет `media` из задания Этапа В приложению больше не нужен — фото упаковок убраны)
+  - `0020_catalog_derived_fields` — синхронные с Android поля `category_key`, `is_otc`, `dose_mg` в публичном каталоге и индекс витрины «без рецепта»
 - [x] Тесты безопасности `supabase/tests/10_rls_test.sql` — **30 проверок `test_assert`, все проходят**
 - [x] Пайплайн каталога `tools/catalog/pipeline.py` (build / delta / verify / publish) + `.github/workflows/catalog-weekly.yml` (cron `0 3 * * 1` — каждый понедельник)
 - [x] Каркас Android `com.darmon.app` — Gradle, Hilt, Compose, Room, WorkManager, локализация tg (основной) + ru, CI

@@ -2,7 +2,9 @@
 
 > Что уже готово в репозитории: подписанный Release APK/AAB (CI), иконка `play/icon-512.png`,
 > баннер `play/feature-graphic-1024x500.png`, тексты карточки `play/store-listing-ru.md` и
-> `play/store-listing-tg.md`, политика конфиденциальности `docs/privacy-policy.md`.
+> `play/store-listing-tg.md`, политика конфиденциальности `docs/privacy-policy.md` и
+> пользовательское соглашение `docs/terms-of-use.md`. Контакт оператора:
+> `zamonavitv@gmail.com`.
 > Осталось: скриншоты с телефона + заполнить консоль (30–45 минут).
 
 ---
@@ -41,10 +43,16 @@
 
 ## Шаг 4. Политика конфиденциальности и контакты
 
-1. Включи GitHub Pages: репозиторий → **Settings → Pages → Build and deployment → Source: Deploy from a branch → main / /docs → Save**.
-2. Через 1–2 минуты файл `docs/privacy-policy.md` будет доступен по адресу:
-   `https://sharipovip.github.io/Dorukhona/privacy-policy.html`
-3. Вставь этот URL в поле **Privacy policy** (и привяжи ту же почту, что в `privacy-policy.md`).
+1. Включи GitHub Pages: репозиторий → **Settings → Pages → Build and deployment → Source: GitHub Actions**. После merge workflow `Public legal pages` соберёт документы; контакт оператора уже внесён в документы.
+2. После успешного запуска workflow документы будут доступны по адресам:
+   - RU: `https://sharipovdonish.github.io/Dorukhona-/privacy-policy-ru.html` и
+     `https://sharipovdonish.github.io/Dorukhona-/terms-of-use-ru.html`
+   - TJ: `https://sharipovdonish.github.io/Dorukhona-/privacy-policy-tg.html` и
+     `https://sharipovdonish.github.io/Dorukhona-/terms-of-use-tg.html`
+   - Контакты: `https://sharipovdonish.github.io/Dorukhona-/contact.html`
+3. Вставь русскую политику в поле **Privacy policy**; таджикскую ссылку можно
+   добавить в поддержку и карточку приложения. Перед этим проверь ссылки в
+   режиме инкогнито; контакт оператора уже указан как `zamonavitv@gmail.com`.
 
 ## Шаг 5. Data safety (App content → Data safety) — рекомендация, подтверди сам
 
@@ -53,7 +61,7 @@
 | Вопрос | Ответ |
 |---|---|
 | Собирает ли приложение данные? | **Да** |
-| Какие: Personal info | Names, Email addresses (учётные записи сотрудников — вводит администратор аптеки) |
+| Какие: Personal info | Names, Email addresses; optional phone numbers and buyer/loyalty identifiers when the pharmacy enables these functions |
 | Какие: Financial info | **Нет** (продажи — это учётные операции организации, не банковские данные пользователей) |
 | Данные шифруются при передаче? | **Да** (HTTPS/TLS) |
 | Можно ли запросить удаление? | **Да** (через администратора аптеки / по email поддержки) |

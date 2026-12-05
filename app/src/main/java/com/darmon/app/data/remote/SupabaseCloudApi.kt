@@ -133,6 +133,9 @@ class SupabaseCloudApi @Inject constructor(
         password: String,
         fullName: String,
         emailRedirectTo: String? = null,
+        termsVersion: String? = null,
+        privacyVersion: String? = null,
+        legalConsentAt: String? = null,
     ): SupabaseAuthResponse {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         return client.post("$url/auth/v1/signup") {
@@ -142,7 +145,12 @@ class SupabaseCloudApi @Inject constructor(
             setBody(buildJsonObject {
                 put("email", email)
                 put("password", password)
-                put("data", buildJsonObject { put("full_name", fullName) })
+                put("data", buildJsonObject {
+                    put("full_name", fullName)
+                    termsVersion?.let { put("terms_version", it) }
+                    privacyVersion?.let { put("privacy_version", it) }
+                    legalConsentAt?.let { put("legal_consent_at", it) }
+                })
             })
         }.body()
     }
@@ -320,13 +328,9 @@ class SupabaseCloudApi @Inject constructor(
     /**
      * Первичная регистрация аптеки: организация + филиал + профиль директора.
      *
-     * Вызывает SQL-функцию public.bootstrap_organization (миграция 0006).
-     * Функция выполняется на сервере с SECURITY DEFINER, поэтому обходит RLS —
-     * иначе клиент не имеет права создать организацию (и это правильно:
-     * иначе любой залогиненный мог бы плодить их пачками).
-     *
-     * Повторный вызов безопасен: если профиль уже есть, вернётся
-     * created = false и существующие идентификаторы.
+     * Серверная v2-функция дополнительно проверяет legal metadata, записывает
+     * неизменяемый audit-факт согласия и проверяет владельца организации и
+     * филиала перед повторным bootstrap.
      */
     suspend fun bootstrapOrganization(
         accessToken: String,
@@ -336,6 +340,9 @@ class SupabaseCloudApi @Inject constructor(
         pharmacyName: String,
         address: String?,
         directorName: String?,
+        termsVersion: String,
+        privacyVersion: String,
+        legalConsentAt: String,
     ): JsonObject {
         val body = buildJsonObject {
             put("p_org_id", orgId)
@@ -344,8 +351,11 @@ class SupabaseCloudApi @Inject constructor(
             put("p_pharmacy_name", pharmacyName)
             put("p_address", address ?: "")
             put("p_director_name", directorName ?: "")
+            put("p_terms_version", termsVersion)
+            put("p_privacy_version", privacyVersion)
+            put("p_legal_consent_at", legalConsentAt)
         }
-        return client.post("$url/rest/v1/rpc/bootstrap_organization") {
+        return client.post("$url/rest/v1/rpc/bootstrap_organization_v2") {
             header("apikey", anonKey)
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)

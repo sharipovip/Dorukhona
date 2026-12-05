@@ -48,6 +48,9 @@ private data class PendingOrganizationRegistration(
     val pharmacyName: String,
     val pharmacyAddress: String,
     val directorName: String,
+    val termsVersion: String = "1.0",
+    val privacyVersion: String = "1.1",
+    val legalConsentAt: String = "",
 )
 
 @Singleton
@@ -67,6 +70,8 @@ class AuthRepository @Inject constructor(
 ) {
 
     private val USERNAME_REGEX = Regex("^[a-z0-9._-]{3,32}$")
+    private val termsVersion = "1.0"
+    private val privacyVersion = "1.1"
     private val pendingRegistrationPrefs by lazy {
         appContext.getSharedPreferences("pending_org_registration", Context.MODE_PRIVATE)
     }
@@ -229,39 +234,38 @@ class AuthRepository @Inject constructor(
 
     /**
      * Регистрация новой аптеки (главный аккаунт Директора).
-     * Логин обязателен; e-mail — НЕТ (он нужен только для восстановления пароля,
-     * и тогда его просим явно). Если e-mail не указан, Supabase создаётся на
-     * синтетический адрес login@darmon.local — письма ему не уходят никогда.
+     * Реальный e-mail обязателен: он используется для подтверждения и
+     * последующего восстановления доступа на другом устройстве.
      */
     suspend fun registerOrganization(
         pharmacyName: String,
         pharmacyAddress: String,
         directorName: String,
-        username: String,
+        email: String,
         password: String,
-        optionalEmail: String,
     ): Result<StaffEntity> = runCatching {
-        val cleanUsername = username.trim().lowercase()
         val texts = localizedContext()
-        check(USERNAME_REGEX.matches(cleanUsername)) {
-            texts.getString(R.string.auth_invalid_username)
-        }
         check(password.length >= 8) { texts.getString(R.string.auth_password_too_short) }
         check(pharmacyName.isNotBlank()) { texts.getString(R.string.auth_pharmacy_name_required) }
-        catalogUpdater.seedCatalogIfEmpty()
-
-        val suppliedEmail = optionalEmail.trim().lowercase()
-        if (suppliedEmail.isNotBlank()) {
-            check(android.util.Patterns.EMAIL_ADDRESS.matcher(suppliedEmail).matches()) {
-                texts.getString(R.string.auth_email_invalid)
-            }
-            check(supabaseApi.isConfigured) {
-                texts.getString(R.string.auth_email_service_unavailable)
-            }
+        check(directorName.isNotBlank()) { texts.getString(R.string.error_fields_required) }
+        check(supabaseApi.isConfigured) {
+            texts.getString(R.string.auth_email_service_unavailable)
         }
-        val cleanEmail = suppliedEmail.ifBlank { "$cleanUsername@darmon.local" }
+
+        // Новый директор должен иметь настоящий облачный аккаунт: локальный
+        // fallback и адреса @darmon.local не подходят для работы с нескольких
+        // устройств и восстановления пароля.
+        val suppliedEmail = email.trim().lowercase()
+        check(suppliedEmail.isNotBlank()) {
+            texts.getString(R.string.auth_email_required)
+        }
+        check(android.util.Patterns.EMAIL_ADDRESS.matcher(suppliedEmail).matches()) {
+            texts.getString(R.string.auth_email_invalid)
+        }
+        val cleanEmail = suppliedEmail
         val now = System.currentTimeMillis()
-        var userId = UUID.randomUUID().toString()
+        val legalConsentAt = java.time.Instant.now().toString()
+        var userId = ""
         var sessionAuth: SupabaseAuthResponse? = null
 
         val orgId = UUID.randomUUID().toString()
@@ -275,81 +279,69 @@ class AuthRepository @Inject constructor(
             pharmacyName = pharmacyName.trim().ifBlank { "Дорухона №1" },
             pharmacyAddress = pharmacyAddress.trim(),
             directorName = directorName.trim(),
+            termsVersion = termsVersion,
+            privacyVersion = privacyVersion,
+            legalConsentAt = legalConsentAt,
         )
 
-        // Почта привязывает аккаунт к Supabase Auth. Если пользователь регистрируется
-        // только по логину, пробуем облако, но не блокируем локальную регистрацию, если
-        // для синтетического адреса нужен недоступный e-mail-подтверждающий линк.
-        if (supabaseApi.isConfigured) {
-            val signUpResult = runCatching {
-                supabaseApi.signUp(
-                    cleanEmail,
-                    password,
-                    directorName.trim(),
-                    emailRedirectTo = "com.darmon.app://auth/confirm",
-                )
-            }
-            val signUp = signUpResult.getOrNull()
-            if (signUp == null) {
-                val error = signUpResult.exceptionOrNull()
-                Timber.w(error, "Регистрация в Supabase не удалась")
-                if (suppliedEmail.isNotBlank()) {
-                    throw IllegalStateException(
-                        localizedContext().getString(R.string.auth_signup_failed),
-                        error,
-                    )
-                }
-                // Без настоящей почты остаётся офлайн-аккаунт на этом устройстве.
-            } else {
-                signUp.user?.id?.let { userId = it }
-                sessionAuth = signUp
-                val accessToken = signUp.accessToken
+        // Регистрация директора всегда облачная. Без access token ждём
+        // подтверждение e-mail и завершаем bootstrap при следующем входе.
+        val signUp = runCatching {
+            supabaseApi.signUp(
+                cleanEmail,
+                password,
+                directorName.trim(),
+                emailRedirectTo = "com.darmon.app://auth/confirm",
+                termsVersion = termsVersion,
+                privacyVersion = privacyVersion,
+                legalConsentAt = legalConsentAt,
+            )
+        }.getOrElse { error ->
+            Timber.w(error, "Регистрация в Supabase не удалась")
+            throw IllegalStateException(
+                localizedContext().getString(R.string.auth_signup_failed),
+                error,
+            )
+        }
 
-                if (accessToken.isNullOrBlank()) {
-                    if (suppliedEmail.isNotBlank()) {
-                        // После подтверждения адреса следующий вход завершит setup.
-                        savePendingRegistration(pendingRegistration)
-                        Timber.w("Регистрация создана без access token; ожидается подтверждение почты")
-                        throw EmailConfirmationRequiredException(
-                            localizedContext().getString(R.string.auth_signup_pending),
-                        )
-                    }
-                    // Нельзя ждать письмо на @darmon.local: сохраняем рабочую локальную учётную запись.
-                    Timber.w("Supabase требует подтверждение для синтетического адреса; продолжаем локально")
+        userId = signUp.user?.id
+            ?: error(localizedContext().getString(R.string.auth_error_no_user_id))
+        sessionAuth = signUp
+        val accessToken = signUp.accessToken
+        if (accessToken.isNullOrBlank()) {
+            savePendingRegistration(pendingRegistration)
+            Timber.w("Регистрация создана без access token; ожидается подтверждение почты")
+            throw EmailConfirmationRequiredException(
+                localizedContext().getString(R.string.auth_signup_pending),
+            )
+        }
+
+        // Если bootstrap прервётся, pending-запись позволит завершить его
+        // после обычного входа тем же e-mail и паролем.
+        savePendingRegistration(pendingRegistration)
+        runCatching {
+            supabaseApi.bootstrapOrganization(
+                accessToken = accessToken,
+                orgId = orgId,
+                orgName = pharmacyName.trim(),
+                pharmacyId = pharmacyId,
+                pharmacyName = pharmacyName.trim(),
+                address = pharmacyAddress.trim(),
+                directorName = directorName.trim(),
+                termsVersion = termsVersion,
+                privacyVersion = privacyVersion,
+                legalConsentAt = legalConsentAt,
+            )
+        }.getOrElse { error ->
+            Timber.e(error, "bootstrap_organization не сработала")
+            val hint = localizedContext().getString(
+                if (error.message?.contains("401") == true || error.message?.contains("403") == true) {
+                    R.string.auth_register_complete_auth_error
                 } else {
-                    // Если облачный bootstrap прервётся, следующий вход сможет повторить его.
-                    savePendingRegistration(pendingRegistration)
-
-                    // Организация + филиал + профиль директора одной транзакцией на сервере.
-                    runCatching {
-                        supabaseApi.bootstrapOrganization(
-                            accessToken = accessToken,
-                            orgId = orgId,
-                            orgName = pharmacyName.trim().ifBlank { "Дорухона №1" },
-                            pharmacyId = pharmacyId,
-                            pharmacyName = pharmacyName.trim().ifBlank { "Дорухона №1" },
-                            address = pharmacyAddress.trim(),
-                            directorName = directorName.trim(),
-                        )
-                    }.getOrElse { error ->
-                        Timber.e(error, "bootstrap_organization не сработала")
-                        val hint = localizedContext().getString(
-                            if (error.message?.contains("401") == true || error.message?.contains("403") == true) {
-                                R.string.auth_register_complete_auth_error
-                            } else {
-                                R.string.auth_register_complete_error
-                            },
-                        )
-                        if (suppliedEmail.isNotBlank()) {
-                            throw IllegalStateException(hint, error)
-                        }
-                        // Для логина без почты облако необязательно: не оставляем пользователя
-                        // без рабочего локального аккаунта из-за настроек Supabase.
-                        sessionAuth = null
-                        clearPendingRegistration(cleanEmail)
-                    }
-                }
-            }
+                    R.string.auth_register_complete_error
+                },
+            )
+            throw IllegalStateException(hint, error)
         }
 
         val pharmacy = PharmacyEntity(
@@ -395,6 +387,9 @@ class AuthRepository @Inject constructor(
             .putString("pharmacy_name", pending.pharmacyName)
             .putString("pharmacy_address", pending.pharmacyAddress)
             .putString("director_name", pending.directorName)
+            .putString("terms_version", pending.termsVersion)
+            .putString("privacy_version", pending.privacyVersion)
+            .putString("legal_consent_at", pending.legalConsentAt)
             .apply()
     }
 
@@ -409,6 +404,9 @@ class AuthRepository @Inject constructor(
             pharmacyName = prefs.getString("pharmacy_name", null) ?: return null,
             pharmacyAddress = prefs.getString("pharmacy_address", "").orEmpty(),
             directorName = prefs.getString("director_name", "").orEmpty(),
+            termsVersion = prefs.getString("terms_version", termsVersion) ?: termsVersion,
+            privacyVersion = prefs.getString("privacy_version", privacyVersion) ?: privacyVersion,
+            legalConsentAt = prefs.getString("legal_consent_at", "").orEmpty(),
         )
     }
 
@@ -439,6 +437,9 @@ class AuthRepository @Inject constructor(
                 pharmacyName = pending.pharmacyName,
                 address = pending.pharmacyAddress,
                 directorName = pending.directorName,
+                termsVersion = pending.termsVersion,
+                privacyVersion = pending.privacyVersion,
+                legalConsentAt = pending.legalConsentAt,
             )
         }.getOrElse { error ->
             Timber.e(error, "Не удалось завершить ожидающую регистрацию")

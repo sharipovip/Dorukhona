@@ -1,0 +1,60 @@
+name: Public legal pages
+
+# Публикует документы, которые используются ссылками из Android.
+# До внесения реального контакта оператора публикация специально блокируется.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/public-legal-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверить контакт до публикации
+        shell: bash
+        run: |
+          files=(
+            docs/privacy-policy-ru.md
+            docs/privacy-policy-tg.md
+            docs/terms-of-use-ru.md
+            docs/terms-of-use-tg.md
+          )
+          if grep -nH '<CONTACT_EMAIL>' "${files[@]}"; then
+            echo "::error::Замените <CONTACT_EMAIL> на реальный контакт оператора во всех юридических документах."
+            exit 1
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

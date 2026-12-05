@@ -13,7 +13,21 @@
     <!-- Авторизация и регистрация -->
     <string name="login_title">Воридшавӣ ба Дорухона</string>
     <string name="login_subtitle">Ба ҳисоби кории худ ворид шавед</string>
-    <string name="auth_registration_closed">Ҳисобҳоро танҳо директор ё администратори система месозад.</string>
+    <string name="auth_registration_closed">Ҳисоби директори навро худатон созед. Кормандонро баъд аз дохилшавӣ танҳо директор илова мекунад.</string>
+    <string name="auth_registration_online_required">Барои бақайдгирии директори нав интернет лозим аст. Баъд аз тасдиқи почта метавонед ба барнома дароед.</string>
+    <string name="auth_legal_required">Барои идома ба ҳуҷҷатҳои ҳуқуқӣ розӣ шудан лозим аст.</string>
+    <string name="auth_legal_consent">Ман шартҳои ҳуҷҷатҳои зеринро хондам ва қабул мекунам:</string>
+    <string name="legal_privacy_title">Сиёсати махфият</string>
+    <string name="legal_terms_title">Созишномаи истифодабаранда</string>
+    <string name="desktop_download_title">Версия барои Windows</string>
+    <string name="desktop_download_hint">Кабинети директор барои Windows 10/11 · SHA-256-ро дар релиз санҷед</string>
+    <string name="desktop_download_details">Дар релиз версия, сана, тағйирот ва SHA-256 нишон дода мешавад. Агар сервер дастнорас бошад, сервери барномаро иваз накунед ва баъдтар такрор кунед.</string>
+    <string name="legal_documents_title">Ҳуҷҷатҳои ҳуқуқӣ</string>
+    <string name="legal_open_privacy">Сиёсати махфиятро кушодан</string>
+    <string name="legal_open_terms">Созишномаи истифодабарандаро кушодан</string>
+    <string name="legal_privacy_url">https://sharipovdonish.github.io/Dorukhona-/privacy-policy-tg.html</string>
+    <string name="legal_terms_url">https://sharipovdonish.github.io/Dorukhona-/terms-of-use-tg.html</string>
+    <string name="desktop_download_url">https://github.com/sharipovdonish/Dorukhona-/releases/latest</string>
     <string name="tab_sign_in">Воридшавӣ</string>
     <string name="tab_register_org">Дорухонаи нав</string>
     <string name="field_email">Почтаи электронӣ</string>
@@ -358,7 +372,7 @@
     <string name="validation_name_required">Номро ворид кунед</string>
 
     <!-- Локализация интерфейса, кассы и авторизации -->
-    <string name="auth_email_service_unavailable">Барои бақайдгирӣ бо почтаи электронӣ пайвастшавӣ ба Supabase лозим аст. Танзимоти барномаро санҷед ё бе почта ҳисоб созед.</string>
+    <string name="auth_email_service_unavailable">Барои бақайдгирии директор интернет ва пайвастшавӣ ба Supabase лозим аст. Баъдтар дубора кӯшиш кунед.</string>
 
     <!-- Локализация интерфейса, кассы и авторизации -->
     <string name="pos_payment_cash_label">Нақд</string>

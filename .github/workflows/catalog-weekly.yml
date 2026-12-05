@@ -3,8 +3,9 @@ name: Catalog weekly sync
 # Еженедельное автообновление каталога лекарств.
 # Понедельник 03:00 UTC = 08:00 по Душанбе.
 #
-# ВКЛЮЧЕНИЕ: сначала добавь секреты (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY),
-# затем переменную репозитория CATALOG_SYNC_ENABLED=true — иначе задача пропускается.
+# Для расписания нужны секреты (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) и
+# переменная репозитория CATALOG_SYNC_ENABLED=true. Ручной запуск с
+# force_full=true является явным разрешением и может использоваться разово.
 #
 # ХРАНИЛИЩЕ: Supabase Storage (бакет snapshots) — входит в тариф Supabase,
 # банковская карта для этого НЕ нужна. Cloudflare R2 не используется
@@ -33,10 +34,10 @@ jobs:
     name: Собрать и опубликовать каталог
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Пока не добавлены секреты Supabase, задача ПРОПУСКАЕТСЯ (серый значок, не красный).
-    # Включение: Settings → Secrets and variables → Actions → Variables →
-    # New repository variable → имя CATALOG_SYNC_ENABLED, значение true
-    if: vars.CATALOG_SYNC_ENABLED == 'true'
+    # По расписанию запуск разрешён только после явного включения переменной.
+    # Ручной запуск с force_full=true — такое же явное подтверждение публикации
+    # и не требует отдельной переменной CATALOG_SYNC_ENABLED.
+    if: vars.CATALOG_SYNC_ENABLED == 'true' || inputs.force_full == true
 
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

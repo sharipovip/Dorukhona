@@ -4,12 +4,21 @@
 Главный риск, который они закрывают: файл реестра от Минздрава приходит
 с русскими колонками, пайплайн их не узнаёт и молча собирает пустой каталог.
 """
+import sqlite3
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pipeline import clean_header, load_rxnorm_atc  # noqa: E402
+from pipeline import (  # noqa: E402
+    MEDICINE_EXPORT_COLUMNS,
+    AnalogGroup,
+    MedicineRecord,
+    build_sqlite,
+    clean_header,
+    load_rxnorm_atc,
+)
 import tempfile
 
 
@@ -66,6 +75,44 @@ def test_rxnorm_atc_entries_are_reference_only():
         assert not row.is_verified
         assert not row.dosage and not row.dosage_form_ru
         assert row.analog_group_key == "atc:A01AB01"
+
+
+def test_derived_fields_are_written_to_sqlite_and_publisher_contract():
+    """JSON/Room filters must not lose fields at the SQLite/REST boundary."""
+    required = {"category_key", "is_otc", "dose_mg"}
+    assert required.issubset(MEDICINE_EXPORT_COLUMNS)
+
+    medicine = MedicineRecord(
+        source="curated",
+        name_tg="Парацетамол 500 мг",
+        name_ru="Парацетамол 500 мг",
+        active_ingredient_tg="Парацетамол",
+        active_ingredient_ru="Парацетамол",
+        dosage="500 мг",
+        dosage_form_tg="таблетки",
+        dosage_form_ru="таблетки",
+        analog_group_key="atc:N02BE01",
+        is_prescription=False,
+        is_verified=True,
+    ).finalize()
+    group = AnalogGroup(
+        key="atc:N02BE01",
+        name_tg="Парацетамол",
+        name_ru="Парацетамол",
+        atc_code="N02BE01",
+    ).finalize()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "catalog.db"
+        build_sqlite(db, [medicine.to_row()], [asdict(group)], [], "test")
+        with sqlite3.connect(db) as con:
+            columns = {row[1] for row in con.execute("PRAGMA table_info(medicines)")}
+            assert required.issubset(columns)
+            row = con.execute(
+                "SELECT category_key, is_otc, dose_mg FROM medicines WHERE id = ?",
+                (medicine.id,),
+            ).fetchone()
+        assert row == ("pain", 1, 500.0)
 
 
 if __name__ == "__main__":
