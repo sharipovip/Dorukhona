@@ -355,21 +355,22 @@ fun LoginScreen(
         ) {
             Column(Modifier.padding(18.dp)) {
                 TabRow(
-                    selectedTabIndex = selectedTab,
+                    selectedTabIndex = 0,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)),
                 ) {
                     Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0; localError = null; viewModel.clearError() },
+                        selected = true,
+                        onClick = { localError = null; viewModel.clearError() },
                         text = { Text(stringResource(R.string.tab_sign_in), fontWeight = FontWeight.SemiBold) },
                     )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1; localError = null; viewModel.clearError() },
-                        text = { Text(stringResource(R.string.tab_register_org), fontWeight = FontWeight.SemiBold) },
-                    )
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.auth_registration_closed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Spacer(Modifier.height(16.dp))
 

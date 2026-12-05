@@ -10,12 +10,11 @@ import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.PharmacyDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.StaffDao
-import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.PharmacyEntity
 import com.darmon.app.data.local.entity.StaffEntity
-import com.darmon.app.data.local.entity.SyncQueueEntity
-import com.darmon.app.data.local.entity.SyncStatus
+import com.darmon.app.data.remote.SupabaseAuthResponse
 import com.darmon.app.data.remote.SupabaseCloudApi
+import com.darmon.app.data.remote.SyncApi
 import com.darmon.app.data.sync.SyncScheduler
 import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.sync.SyncSettings
@@ -23,8 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonPrimitive
 import timber.log.Timber
 import java.security.MessageDigest
 import java.util.UUID
@@ -60,9 +58,9 @@ class AuthRepository @Inject constructor(
     private val catalogDao: CatalogDao,
     private val inventoryDao: InventoryDao,
     private val salesDao: SalesDao,
-    private val syncQueueDao: SyncQueueDao,
     private val catalogUpdater: CatalogUpdater,
     private val supabaseApi: SupabaseCloudApi,
+    private val syncApi: SyncApi,
     private val syncSettings: SyncSettings,
     private val syncScheduler: SyncScheduler,
     @ApplicationContext private val appContext: Context,
@@ -193,7 +191,7 @@ class AuthRepository @Inject constructor(
                         createdAt = now,
                     )
                     staffDao.upsert(entity)
-                    activateSession(entity, chosenPharmacyId, token)
+                    activateSession(entity, chosenPharmacyId, auth)
                     syncScheduler.syncNow()
                     return@runCatching entity
                 } else {
@@ -201,7 +199,7 @@ class AuthRepository @Inject constructor(
                     // регистрации, которую ещё не успели завершить после подтверждения.
                     val pending = loadPendingRegistration(cleanEmail)
                     if (pending != null) {
-                        completePendingRegistration(pending, token, userId, password)
+                        completePendingRegistration(pending, auth, userId, password)
                     } else {
                         error(localizedContext().getString(R.string.auth_profile_missing))
                     }
@@ -264,7 +262,7 @@ class AuthRepository @Inject constructor(
         val cleanEmail = suppliedEmail.ifBlank { "$cleanUsername@darmon.local" }
         val now = System.currentTimeMillis()
         var userId = UUID.randomUUID().toString()
-        var token: String? = null
+        var sessionAuth: SupabaseAuthResponse? = null
 
         val orgId = UUID.randomUUID().toString()
         val pharmacyId = UUID.randomUUID().toString()
@@ -304,8 +302,8 @@ class AuthRepository @Inject constructor(
                 // Без настоящей почты остаётся офлайн-аккаунт на этом устройстве.
             } else {
                 signUp.user?.id?.let { userId = it }
-                token = signUp.accessToken
-                val accessToken = token
+                sessionAuth = signUp
+                val accessToken = signUp.accessToken
 
                 if (accessToken.isNullOrBlank()) {
                     if (suppliedEmail.isNotBlank()) {
@@ -347,7 +345,7 @@ class AuthRepository @Inject constructor(
                         }
                         // Для логина без почты облако необязательно: не оставляем пользователя
                         // без рабочего локального аккаунта из-за настроек Supabase.
-                        token = null
+                        sessionAuth = null
                         clearPendingRegistration(cleanEmail)
                     }
                 }
@@ -382,7 +380,7 @@ class AuthRepository @Inject constructor(
             staffDao.upsert(director)
         }
 
-        activateSession(director, pharmacyId, token)
+        activateSession(director, pharmacyId, sessionAuth)
         clearPendingRegistration(cleanEmail)
         syncScheduler.syncNow()
         director
@@ -426,10 +424,11 @@ class AuthRepository @Inject constructor(
      */
     private suspend fun completePendingRegistration(
         pending: PendingOrganizationRegistration,
-        accessToken: String,
+        auth: SupabaseAuthResponse,
         userId: String,
         password: String,
     ): StaffEntity {
+        val accessToken = auth.accessToken ?: error(AppStrings.get(R.string.auth_error_no_token))
         val texts = localizedContext()
         runCatching {
             supabaseApi.bootstrapOrganization(
@@ -471,7 +470,7 @@ class AuthRepository @Inject constructor(
             pharmacyDao.upsert(pharmacy)
             staffDao.upsert(staff)
         }
-        activateSession(staff, pharmacy.id, accessToken)
+        activateSession(staff, pharmacy.id, auth)
         clearPendingRegistration(pending.email)
         syncScheduler.syncNow()
         return staff
@@ -513,7 +512,13 @@ class AuthRepository @Inject constructor(
     ): Result<StaffEntity> = runCatching {
         val texts = localizedContext()
         val current = currentStaff() ?: error(texts.getString(R.string.auth_not_signed_in))
-        check(PermissionMatrix.canManageStaffAndBranches(current.role)) {
+        check(current.role == PermissionMatrix.DIRECTOR) {
+            texts.getString(R.string.auth_director_only)
+        }
+        check(pharmacyDao.getAll().any { it.id == pharmacyId && it.orgId == current.orgId && it.isActive }) {
+            texts.getString(R.string.auth_pharmacy_name_required)
+        }
+        check(role in setOf("manager", "pharmacist", "cashier")) {
             texts.getString(R.string.auth_director_only)
         }
         val cleanUsername = username.trim().lowercase()
@@ -527,17 +532,33 @@ class AuthRepository @Inject constructor(
         val cleanEmail = suppliedEmail.ifBlank { "$cleanUsername@darmon.local" }
         require(password.length >= 8) { texts.getString(R.string.auth_password_too_short) }
 
-        var remoteUserId = UUID.randomUUID().toString()
-        if (supabaseApi.isConfigured) {
+        val provisioned = if (syncApi.isConfigured) {
             runCatching {
-                val signedUp = supabaseApi.signUp(cleanEmail, password, fullName.trim())
-                signedUp.user?.id?.let { remoteUserId = it }
-            }.onFailure { Timber.w(it, "Сотрудник сохранён локально, синхронизируется позже") }
+                syncApi.createStaff(
+                    fullName = fullName.trim(),
+                    email = cleanEmail,
+                    password = password,
+                    role = role,
+                    pharmacyId = pharmacyId,
+                    phone = null,
+                )
+            }.getOrElse { error ->
+                throw IllegalStateException(
+                    texts.getString(R.string.auth_signup_failed),
+                    error,
+                )
+            }
+        } else {
+            error(texts.getString(R.string.error_cloud_not_configured))
         }
+        val remoteUserId = provisioned["user_id"]?.jsonPrimitive?.content
+            ?: error(texts.getString(R.string.auth_error_no_user_id))
+        val remoteStaffId = provisioned["staff_id"]?.jsonPrimitive?.content
+            ?: error(texts.getString(R.string.auth_error_no_user_id))
 
         val now = System.currentTimeMillis()
         val staff = StaffEntity(
-            id = UUID.randomUUID().toString(),
+            id = remoteStaffId,
             userId = remoteUserId,
             orgId = current.orgId,
             pharmacyId = pharmacyId,
@@ -548,30 +569,23 @@ class AuthRepository @Inject constructor(
             isActive = true,
             createdAt = now,
         )
+        // The Worker already committed the Auth user and staff profile. Keep the
+        // local row keyed by the server staff id; enqueueing another staff_upsert
+        // would be a redundant side effect and could never create the Auth user.
         staffDao.upsert(staff)
-        syncQueueDao.enqueue(
-            SyncQueueEntity(
-                clientUuid = UUID.randomUUID().toString(),
-                type = "staff_upsert",
-                payloadJson = buildJsonObject {
-                    put("id", staff.id)
-                    put("user_id", staff.userId)
-                    put("org_id", staff.orgId)
-                    put("pharmacy_id", pharmacyId)
-                    put("full_name", staff.fullName)
-                    put("email", cleanEmail)
-                    put("role", role)
-                }.toString(),
-                createdAt = now,
-                occurredAt = now,
-                status = SyncStatus.PENDING,
-            )
-        )
-        syncScheduler.syncNow()
         staff
     }
 
     suspend fun setStaffActive(staffId: String, isActive: Boolean) {
+        val texts = localizedContext()
+        val current = currentStaff() ?: error(texts.getString(R.string.auth_not_signed_in))
+        check(PermissionMatrix.canManageStaffAndBranches(current.role)) {
+            texts.getString(R.string.auth_director_only)
+        }
+        val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() }
+            ?: error(texts.getString(R.string.error_delete_offline))
+        check(supabaseApi.isConfigured) { texts.getString(R.string.error_cloud_not_configured) }
+        supabaseApi.setStaffActive(token, staffId, isActive)
         staffDao.setActive(staffId, isActive)
     }
 
@@ -654,15 +668,24 @@ class AuthRepository @Inject constructor(
         check(PermissionMatrix.canManageStaffAndBranches(current.role)) {
             texts.getString(R.string.auth_director_only)
         }
-        val now = System.currentTimeMillis()
-        val branch = PharmacyEntity(
-            id = UUID.randomUUID().toString(),
+        check(supabaseApi.isConfigured) { texts.getString(R.string.error_cloud_not_configured) }
+        val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() }
+            ?: error(texts.getString(R.string.error_delete_offline))
+        val remote = supabaseApi.createPharmacy(
+            accessToken = token,
             orgId = current.orgId,
             name = name.trim(),
             address = address.trim().ifBlank { null },
             phone = phone.trim().ifBlank { null },
-            isActive = true,
-            createdAt = now,
+        )
+        val branch = PharmacyEntity(
+            id = remote.id,
+            orgId = remote.orgId,
+            name = remote.name,
+            address = remote.address,
+            phone = remote.phone,
+            isActive = remote.isActive,
+            createdAt = System.currentTimeMillis(),
         )
         pharmacyDao.upsert(branch)
         branch
@@ -696,11 +719,14 @@ class AuthRepository @Inject constructor(
         return created
     }
 
-    private suspend fun activateSession(staff: StaffEntity, pharmacyId: String, token: String?) {
+    private suspend fun activateSession(staff: StaffEntity, pharmacyId: String, auth: SupabaseAuthResponse?) {
         syncSettings.setOrg(staff.orgId)
         syncSettings.setStaff(staff.id)
         syncSettings.setPharmacy(pharmacyId)
-        syncSettings.setAccessToken(token)
+        val expiresAt = auth?.expiresIn?.takeIf { it > 0L }?.let {
+            System.currentTimeMillis() + it * 1000L
+        } ?: 0L
+        syncSettings.setSessionTokens(auth?.accessToken, auth?.refreshToken, expiresAt)
 
         // Телефон подписывается на уведомления этой аптеки.
         // Если Firebase не настроен — PushTokens просто ничего не делает.

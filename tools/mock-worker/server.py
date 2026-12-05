@@ -166,7 +166,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.api_key_required:
             return True
         key = self.headers.get("apikey") or self.headers.get("x-api-key")
-        return key == self.api_key_required
+        # The real gateway uses a Supabase Bearer token. The local mock does not
+        # validate JWTs, but accepting a non-empty bearer header keeps the HTTP
+        # contract compatible without pretending to provide production auth.
+        bearer = self.headers.get("Authorization", "")
+        bearer_parts = bearer.split(None, 1)
+        has_bearer = len(bearer_parts) == 2 and bearer_parts[0].lower() == "bearer" and bool(bearer_parts[1].strip())
+        return key == self.api_key_required or has_bearer
 
     def log_message(self, fmt: str, *args) -> None:  # компактный лог
         print(f"[mock] {self.address_string()} {fmt % args}")
@@ -189,10 +195,6 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
-        if not self._authorized():
-            self._json(401, {"error": "unauthorized", "hint": "передай заголовок apikey: local-dev"})
-            return
-
         if path == "/v1/catalog/manifest":
             manifest = _catalog_manifest()
             self._json(200 if "error" not in manifest else 503, manifest)
@@ -206,6 +208,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             ctype = "application/gzip" if name.endswith(".gz") else "application/json"
             self._bytes(200, file_path.read_bytes(), ctype)
+            return
+
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized", "hint": "передай заголовок Authorization: Bearer ..."})
             return
 
         if path == "/v1/sync/pull":

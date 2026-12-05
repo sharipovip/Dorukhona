@@ -1,11 +1,11 @@
 -- Client-card POS integration (no item-level history and no customer id in sales).
 -- The QR is a random opaque token; no passport/date-of-birth/gender is collected.
 
--- Remove the unused draft registration signature with unnecessary personal fields.
-revoke all on function public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean) from public,anon,authenticated;
-drop function if exists public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean);
-alter table public.loyalty_customers drop column if exists birth_year;
-alter table public.loyalty_customers drop column if exists gender;
+-- Compatibility-first rollout: keep the legacy registration overload and legacy
+-- columns during the client migration window. Dropping them here would destroy
+-- live customer data and would make an older APK fail immediately. A later,
+-- separately reviewed cleanup migration may remove them after all clients are
+-- upgraded and a data-retention decision is approved.
 
 create or replace function public.register_loyalty_customer(
   p_id uuid, p_home_pharmacy_id uuid, p_first_name text, p_last_name text,

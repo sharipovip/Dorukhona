@@ -3,69 +3,82 @@
 Продакшн-шлюз между приложением и Supabase. Контракт тот же, что у локального
 мока (`tools/mock-worker/server.py`) — приложение не различает.
 
-**Зачем он есть:** телефоны не ходят в Supabase напрямую; `service_role` лежит
-только здесь; манифест каталога кэшируется на edge (5 минут), файлы отдаются
-только по актуальным опубликованным ключам (бакет `snapshots` наружу закрыт);
-`/v1/sync/push` идемпотентен по `processed_operations`.
+## Модель безопасности
 
-## Что он делает
+Телефон передаёт Supabase access token в заголовке:
 
-| Маршрут | Назначение |
-|---|---|
-| `GET /health` | живость |
-| `GET /v1/catalog/manifest` | версия каталога + sha256 снапшота/дельты (edge cache 5 мин) |
-| `GET /v1/catalog/file/<name>` | файл каталога (только ключи текущего манифеста) |
-| `POST /v1/sync/push` | чеки/движения/возвраты/сотрудники — идемпотентно |
-| `GET /v1/sync/pull?pharmacy_id=<uuid>&since=<iso>` | дельта остатков филиала (до 500) |
-| `GET /v1/reference/pharmacies` | публичный минимум для входа |
+```text
+Authorization: Bearer <access_token>
+```
 
-Продажа применяется атомарно «по шагам»: `sales` (upsert по стабильному id) →
-`sale_items` → отрицательное движение в `stock_movements` (триггер БД сам
-пересчитывает остаток). Возврат зеркально: `sale_returns` → `sale_return_items` →
-положительное движение. `staff_upsert` — upsert в `staff_profiles`.
+Worker сначала проверяет токен через Supabase Auth и находит активный
+`staff_profiles`. Только после этого разрешаются sync-запросы. `org_id`,
+`pharmacy_id`, роль и сотрудник дополнительно проверяются в database RPC; поля
+из JSON не могут выдать пользователю права другой организации.
+
+`SUPABASE_SERVICE_ROLE_KEY` находится только в Cloudflare Worker. Он используется
+для контролируемого server-side lookup и каталога, но не считается личностью
+пользователя. Критические операции передаются в Supabase с пользовательским JWT.
+
+## Маршруты
+
+| Маршрут | Auth | Назначение |
+|---|---|---|
+| `GET /health` | нет | живость |
+| `GET /v1/catalog/manifest` | нет | опубликованный каталог, edge cache 5 мин |
+| `GET /v1/catalog/file/<name>` | нет | только файл из текущего манифеста |
+| `POST /v1/sync/push` | JWT | атомарные продажи, движения, возвраты, staff operations |
+| `GET /v1/sync/pull?pharmacy_id=<uuid>&cursor=<token>` | JWT | tenant-изолированная дельта остатков |
+| `GET /v1/reference/pharmacies` | JWT | филиалы только организации текущего сотрудника |
+| `POST /v1/admin/staff` | JWT директора | создание Auth-пользователя и staff profile одной защищённой операции |
+
+`cursor` имеет формат `server_updated_at|id`; старый параметр `since` принимается
+для совместимости. Максимум одной push-посылки — 100 операций и 2 MiB.
+
+## Атомарность
+
+Worker не пишет продажу, позиции и движения отдельными REST-запросами. Каждая
+операция передаётся в `public.apply_sync_operation_v1`, где в одной транзакции:
+
+- проверяется `auth.uid()`, staff, организация, аптека и роль;
+- резервируется `processed_operations.client_uuid`;
+- создаются чек/позиции/движения или возврат/движения;
+- результат записывается в idempotency marker;
+- при ошибке откатываются все side effects.
+
+Повтор с тем же `client_uuid` возвращает `duplicate` и не уменьшает остаток
+повторно.
 
 ## Деплой (один раз)
 
 1. Cloudflare → **My Profile → API Tokens → Create Token** → шаблон «Edit Cloudflare
-   Workers». Скопируй токен и ваш Account ID (справа в дашборде).
-2. GitHub → репозиторий → **Settings → Secrets and variables → Actions**:
-   - `CLOUDFLARE_API_TOKEN` = тот токен;
-   - `CLOUDFLARE_ACCOUNT_ID` = ваш Account ID.
-3. Секрет воркера ставится автоматически из GitHub-секрета `SUPABASE_SERVICE_ROLE_KEY`
-   при каждом деплое (шаг «Секрет воркера» в workflow). Вручную — только если захочешь:
-   дашборд Cloudflare → Workers & Pages → `dorukhona-gateway` → Settings →
-   Variables and secrets → Add secret.
-4. Проверить: `curl https://dorukhona-gateway.<subdomain>.workers.dev/health`
-   (поддомен виден в дашборде после первого деплоя).
-5. В APK прописать адрес воркера: `API_BASE_URL=https://dorukhona-gateway.<subdomain>.workers.dev`
-   — в GitHub Secrets (`API_BASE_URL`), он же попадает в `local.properties` при CI.
-   Секрет `API_BASE_URL` уже есть в списке секретов CI.
+   Workers». Скопируй токен и Account ID.
+2. В основном GitHub-репозитории установи:
+   - `CLOUDFLARE_API_TOKEN`;
+   - `CLOUDFLARE_ACCOUNT_ID`;
+   - `SUPABASE_SERVICE_ROLE_KEY` — только как GitHub secret.
+3. Workflow устанавливает `SUPABASE_SERVICE_ROLE_KEY` в Worker. Вручную это можно
+   сделать в Cloudflare → Workers & Pages → `dorukhona-gateway` → Variables and
+   secrets.
+4. Проверить публичный health endpoint после deploy.
+5. В APK прописать только URL Worker через `API_BASE_URL`; service-role key в APK
+   запрещён.
 
 ## Деплой (каждый push)
 
-Workflow `.github/workflows/cloudflare-worker.yml` автоматически выкатывает
-воркер и обновляет его секрет `SUPABASE_SERVICE_ROLE_KEY` из одноимённого
-GitHub-секрета — запускается при изменении `cloudflare-worker/**`
-(или вручную: Actions → «Cloudflare Worker (deploy)» → Run workflow).
-Ничего в терминале делать не нужно.
+Workflow `.github/workflows/cloudflare-worker.yml` выкатывает Worker при изменении
+`cloudflare-worker/**` или вручную. Перед первым production deploy нужно убедиться,
+что GitHub secret содержит новый рабочий Supabase secret и только после проверки
+отозвать старый ключ.
 
-`SUPABASE_URL` в `wrangler.toml` — ref твоего проекта (`nfvduzoouqbgnzqqaupz`);
-если проект переедет — поправь одну строку.
+`SUPABASE_URL` в `wrangler.toml` указывает на проект `nfvduzoouqbgnzqqaupz`.
 
-## Сколько это выдерживает
-
-| Уровень | Лимит | Что значит для сети аптек |
-|---|---|---|
-| Cloudflare **Free** | 100 000 запросов/день, 10 мс CPU | при ~15-минутной синхронизации это **сотни аптек** |
-| Supabase **Free** | 500 МБ БД, 1 ГБ Storage | узкое место: **~10–20 аптек** |
-| Supabase **Pro** ($25/мес) | 8 ГБ БД, 100 ГБ Storage | **сотни–тысячи аптек**; воркер тот же |
-
-Вывод: масштабирование упирается в Supabase, не в воркер. Edge-кэш манифеста
-снимает львиную долю повторяющихся запросов на прочтение каталога.
-
-## Локальная проверка контракта без Cloudflare
+## Локальная проверка
 
 ```bash
-python3 tools/mock-worker/server.py --port 8787   # тот же контракт
+python3 tools/mock-worker/server.py --port 8787
 API_BASE_URL=http://10.0.2.2:8787 ./gradlew assembleDebug
 ```
+
+Локальный mock не является production security boundary; production проверяется
+только JWT и live Supabase RPC.

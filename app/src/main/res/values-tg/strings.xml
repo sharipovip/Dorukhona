@@ -10,7 +10,8 @@
     <string name="lang_short_ru">РУ</string>
 
     <string name="login_title">Воридшавӣ ба Дорухона</string>
-    <string name="login_subtitle">Бо почтаи электронӣ ворид шавед ё дорухонаи нав кушоед</string>
+    <string name="login_subtitle">Ба ҳисоби кории худ ворид шавед</string>
+    <string name="auth_registration_closed">Ҳисобҳоро танҳо директор ё администратори система месозад.</string>
     <string name="tab_sign_in">Воридшавӣ</string>
     <string name="tab_register_org">Дорухонаи нав</string>
     <string name="field_email">Почтаи электронӣ</string>

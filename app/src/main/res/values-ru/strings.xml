@@ -10,7 +10,8 @@
     <string name="lang_short_ru">РУ</string>
 
     <string name="login_title">Вход в Дорухона</string>
-    <string name="login_subtitle">Войдите по почте или зарегистрируйте новую аптеку</string>
+    <string name="login_subtitle">Войдите в рабочую учётную запись</string>
+    <string name="auth_registration_closed">Учётные записи создаёт только директор или администратор системы.</string>
     <string name="tab_sign_in">Вход</string>
     <string name="tab_register_org">Новая аптека</string>
     <string name="field_email">Электронная почта</string>

@@ -24,6 +24,8 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
         val orgId = stringPreferencesKey("org_id")
         val staffId = stringPreferencesKey("staff_id")
         val accessToken = stringPreferencesKey("access_token")
+        val refreshToken = stringPreferencesKey("refresh_token")
+        val accessTokenExpiresAt = longPreferencesKey("access_token_expires_at")
         val cursor = stringPreferencesKey("pull_cursor")
         val lastSyncAt = longPreferencesKey("last_sync_at")
         val lastError = stringPreferencesKey("last_error")
@@ -38,6 +40,8 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     val orgId: Flow<String?> = context.dataStore.data.map { it[Keys.orgId] }
     val staffId: Flow<String?> = context.dataStore.data.map { it[Keys.staffId] }
     val accessToken: Flow<String?> = context.dataStore.data.map { it[Keys.accessToken] }
+    val refreshToken: Flow<String?> = context.dataStore.data.map { it[Keys.refreshToken] }
+    val accessTokenExpiresAt: Flow<Long> = context.dataStore.data.map { it[Keys.accessTokenExpiresAt] ?: 0L }
     val cursor: Flow<String?> = context.dataStore.data.map { it[Keys.cursor] }
     val lastSyncAt: Flow<Long> = context.dataStore.data.map { it[Keys.lastSyncAt] ?: 0L }
     val lastError: Flow<String?> = context.dataStore.data.map { it[Keys.lastError] }
@@ -46,14 +50,35 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     suspend fun orgIdValue(): String? = orgId.first()
     suspend fun staffIdValue(): String? = staffId.first()
     suspend fun accessTokenValue(): String? = accessToken.first()
+    suspend fun refreshTokenValue(): String? = refreshToken.first()
+    suspend fun accessTokenExpiresAtValue(): Long = accessTokenExpiresAt.first()
     suspend fun cursorValue(): String? = cursor.first()
 
     suspend fun setPharmacy(id: String) = context.dataStore.edit { it[Keys.pharmacyId] = id }
     suspend fun setOrg(id: String) = context.dataStore.edit { it[Keys.orgId] = id }
     suspend fun setStaff(id: String) = context.dataStore.edit { it[Keys.staffId] = id }
     suspend fun setAccessToken(token: String?) = context.dataStore.edit {
-        if (token.isNullOrBlank()) it.remove(Keys.accessToken) else it[Keys.accessToken] = token
+        if (token.isNullOrBlank()) {
+            it.remove(Keys.accessToken)
+            it.remove(Keys.accessTokenExpiresAt)
+        } else {
+            it[Keys.accessToken] = token
+        }
     }
+
+    suspend fun setSessionTokens(accessToken: String?, refreshToken: String?, expiresAt: Long = 0L) =
+        context.dataStore.edit {
+            if (accessToken.isNullOrBlank()) {
+                it.remove(Keys.accessToken)
+                it.remove(Keys.accessTokenExpiresAt)
+            } else {
+                it[Keys.accessToken] = accessToken
+                if (expiresAt > 0L) it[Keys.accessTokenExpiresAt] = expiresAt
+                else it.remove(Keys.accessTokenExpiresAt)
+            }
+            if (refreshToken.isNullOrBlank()) it.remove(Keys.refreshToken)
+            else it[Keys.refreshToken] = refreshToken
+        }
     suspend fun setCursor(value: String) = context.dataStore.edit { it[Keys.cursor] = value }
     suspend fun setLastSync(at: Long) = context.dataStore.edit { it[Keys.lastSyncAt] = at }
     suspend fun setLastError(message: String?) = context.dataStore.edit {
@@ -63,6 +88,8 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     suspend fun clearSession() = context.dataStore.edit {
         it.remove(Keys.staffId)
         it.remove(Keys.accessToken)
+        it.remove(Keys.refreshToken)
+        it.remove(Keys.accessTokenExpiresAt)
     }
 
     /**
@@ -75,6 +102,8 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     suspend fun clearAll() = context.dataStore.edit {
         it.remove(Keys.staffId)
         it.remove(Keys.accessToken)
+        it.remove(Keys.refreshToken)
+        it.remove(Keys.accessTokenExpiresAt)
         it.remove(Keys.orgId)
         it.remove(Keys.pharmacyId)
         it.remove(Keys.cursor)

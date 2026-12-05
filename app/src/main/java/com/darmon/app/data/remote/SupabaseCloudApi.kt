@@ -2,11 +2,16 @@ package com.darmon.app.data.remote
 
 import com.darmon.app.BuildConfig
 import com.darmon.app.data.remote.dto.InventoryRowDto
+import com.darmon.app.data.remote.dto.PullCursorDto
+import com.darmon.app.data.remote.dto.PullResponse
+import com.darmon.app.data.remote.dto.PullTablesDto
+import com.darmon.app.data.remote.dto.SyncOperationDto
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -16,12 +21,15 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.darmon.app.R
@@ -31,6 +39,7 @@ import com.darmon.app.core.AppStrings
 data class SupabaseAuthResponse(
     @SerialName("access_token") val accessToken: String? = null,
     @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
     val user: SupabaseUserDto? = null,
 )
 
@@ -106,6 +115,16 @@ class SupabaseCloudApi @Inject constructor(
                 put("email", email)
                 put("password", password)
             })
+        }.body()
+    }
+
+    suspend fun refreshSession(refreshToken: String): SupabaseAuthResponse {
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
+        require(refreshToken.isNotBlank())
+        return client.post("$url/auth/v1/token?grant_type=refresh_token") {
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("refresh_token", refreshToken) })
         }.body()
     }
 
@@ -190,21 +209,102 @@ class SupabaseCloudApi @Inject constructor(
             parameter("deleted_at", "is.null")
         }.body()
 
-    suspend fun pullInventory(accessToken: String?, pharmacyId: String, since: String?): List<InventoryRowDto> {
-        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
-        return client.get("$url/rest/v1/inventory") {
+    /** Director-only, tenant-scoped activation change. The server policy checks the target row. */
+    suspend fun setStaffActive(accessToken: String, staffId: String, isActive: Boolean) {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && staffId.isNotBlank())
+        client.patch("$url/rest/v1/staff_profiles") {
             header("apikey", anonKey)
-            header(HttpHeaders.Authorization, "Bearer $bearer")
-            parameter("pharmacy_id", "eq.$pharmacyId")
-            parameter(
-                "select",
-                "id,medicine_id,quantity,retail_price,purchase_price,min_threshold,server_updated_at",
-            )
-            if (!since.isNullOrBlank()) {
-                parameter("server_updated_at", "gt.$since")
-            }
-            parameter("order", "server_updated_at.asc")
-            parameter("limit", "500")
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            header("Prefer", "return=minimal")
+            parameter("id", "eq.$staffId")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("is_active", isActive) })
+        }
+    }
+
+    /** Create a branch through the director's RLS policy; never create only local state. */
+    suspend fun createPharmacy(
+        accessToken: String,
+        orgId: String,
+        name: String,
+        address: String?,
+        phone: String?,
+    ): SupabasePharmacyDto {
+        check(isConfigured) { "Supabase is not configured" }
+        require(accessToken.isNotBlank() && orgId.isNotBlank() && name.isNotBlank())
+        val rows: List<SupabasePharmacyDto> = client.post("$url/rest/v1/pharmacies") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("org_id", orgId)
+                put("name", name.trim())
+                if (address.isNullOrBlank()) put("address", JsonNull) else put("address", address.trim())
+                if (phone.isNullOrBlank()) put("phone", JsonNull) else put("phone", phone.trim())
+            })
+        }.body()
+        return rows.single()
+    }
+
+    /**
+     * Stable, tenant-checked inventory pull. The server returns a high-water
+     * mark and a (server_updated_at|id) cursor so equal timestamps cannot be
+     * skipped. The same RPC is used by the Worker and the direct fallback.
+     */
+    suspend fun pullInventory(accessToken: String, pharmacyId: String, cursor: String?): PullResponse {
+        check(accessToken.isNotBlank()) { "Access token is required" }
+        require(pharmacyId.isNotBlank())
+        val separator = cursor?.lastIndexOf('|') ?: -1
+        val afterUpdatedAt = if (separator > 0) cursor.substring(0, separator) else cursor?.takeIf { it.isNotBlank() }
+        val afterId = cursor?.takeIf { separator > 0 }?.substring(separator + 1)?.takeIf { it.isNotBlank() }
+        val payload = buildJsonObject {
+            put("p_pharmacy_id", pharmacyId)
+            if (afterUpdatedAt.isNullOrBlank()) put("p_after_updated_at", JsonNull)
+            else put("p_after_updated_at", afterUpdatedAt)
+            if (afterId.isNullOrBlank()) put("p_after_id", JsonNull)
+            else put("p_after_id", afterId)
+            put("p_limit", 500)
+        }
+        val raw: JsonObject = client.post("$url/rest/v1/rpc/pull_inventory_delta_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }.body()
+        val rows = raw["inventory"]?.jsonArray?.map {
+            Json.decodeFromJsonElement<InventoryRowDto>(it)
+        }.orEmpty()
+        val hasMore = raw["has_more"]?.jsonPrimitive?.content?.toBoolean() ?: false
+        val next = raw["next_cursor"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        return PullResponse(
+            serverTime = raw["server_time"]?.jsonPrimitive?.content,
+            cursor = PullCursorDto(offset = rows.size, hasMore = hasMore, next = next),
+            tables = PullTablesDto(inventory = rows),
+        )
+    }
+
+    /** Apply one outbox operation in the same transaction used by the Worker. */
+    suspend fun applySyncOperation(
+        accessToken: String,
+        operation: SyncOperationDto,
+        deviceId: String,
+    ): JsonObject {
+        check(accessToken.isNotBlank()) { "Access token is required" }
+        return client.post("$url/rest/v1/rpc/apply_sync_operation_v1") {
+            header("apikey", anonKey)
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("p_operation", buildJsonObject {
+                    put("client_uuid", operation.clientUuid)
+                    put("type", operation.type)
+                    put("occurred_at", operation.occurredAt)
+                    put("device_id", deviceId)
+                    put("payload", operation.payload)
+                })
+            })
         }.body()
     }
 
@@ -577,26 +677,4 @@ class SupabaseCloudApi @Inject constructor(
         return result
     }
 
-    /** Вставка массива строк за один запрос (check constraints и схемы — на сервере). */
-    suspend fun postRows(accessToken: String?, table: String, payload: kotlinx.serialization.json.JsonArray) {
-        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
-        client.post("$url/rest/v1/$table") {
-            header("apikey", anonKey)
-            header(HttpHeaders.Authorization, "Bearer $bearer")
-            header("Prefer", "resolution=merge-duplicates,return=minimal")
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }
-    }
-
-    suspend fun postRow(accessToken: String?, table: String, payload: JsonObject) {
-        val bearer = accessToken?.takeIf { it.isNotBlank() } ?: anonKey
-        client.post("$url/rest/v1/$table") {
-            header("apikey", anonKey)
-            header(HttpHeaders.Authorization, "Bearer $bearer")
-            header("Prefer", "resolution=merge-duplicates,return=minimal")
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }
-    }
 }

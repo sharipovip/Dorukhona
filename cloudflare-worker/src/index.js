@@ -1,27 +1,33 @@
 /**
- * Дорухона — Cloudflare Worker (продакшн-шлюз к Supabase).
+ * Dorukhona Cloudflare Worker — authenticated gateway to Supabase.
  *
- * Зачем он есть:
- *  - телефоны НИКОГДА не ходят в Supabase напрямую (service_role лежит только здесь);
- *  - манифест каталога кэшируется на edge (5 минут) — 100 000 телефонов не будят базу;
- *  - файлы каталога (снапшот/дельта) раздаются из приватного бакета `snapshots`
- *    через подписанный доступ только по актуальным ключам — бакет наружу закрыт;
- *  - /v1/sync/push идемпотентен по processed_operations.client_uuid
- *    (повтор при ретрае не задваивает чеки).
+ * Public routes are limited to health and the published catalog. User data and
+ * all sync routes require a Supabase access token. The Worker validates the
+ * token, resolves the active staff profile, and calls the database through the
+ * authenticated user's JWT. The service-role key is used only for controlled
+ * server-side catalog/identity lookups and is never trusted as user identity.
  *
- * Контракт идентичен tools/mock-worker/server.py — приложение его не различает.
- *
- * Переменные и секреты (wrangler.toml + wrangler secret put ...):
- *   SUPABASE_URL               — например https://xxxx.supabase.co   (var)
- *   SUPABASE_SERVICE_ROLE_KEY  — sb_secret_... / service_role JWT     (secret)
+ * Required bindings:
+ *   SUPABASE_URL
+ *   SUPABASE_SERVICE_ROLE_KEY (Cloudflare secret)
  */
 
-const MANIFEST_CACHE_SECONDS = 300;      // 5 минут на edge
-const DELTA_FILE_CACHE_SECONDS = 86400;  // файлы адресуются версией — кэшируем сутки
+const MANIFEST_CACHE_SECONDS = 300;
+const DELTA_FILE_CACHE_SECONDS = 86400;
 const PULL_LIMIT = 500;
+const MAX_PUSH_OPS = 100;
+const MAX_PUSH_BYTES = 2 * 1024 * 1024;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_RE = /^[A-Za-z0-9._-]{1,160}$/;
+
+class HttpError extends Error {
+  constructor(status, code, message = code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -36,34 +42,52 @@ export default {
         return handleManifest(request, env, ctx);
       }
       if (path.startsWith("/v1/catalog/file/") && request.method === "GET") {
-        return handleCatalogFile(path.substring("/v1/catalog/file/".length), url.origin, env);
+        return handleCatalogFile(path.substring("/v1/catalog/file/".length), env);
       }
-      if (path === "/v1/sync/push" && request.method === "POST") {
-        return handlePush(request, env);
+
+      if (
+        (path === "/v1/sync/push" && request.method === "POST") ||
+        (path === "/v1/sync/pull" && request.method === "GET") ||
+        (path === "/v1/reference/pharmacies" && request.method === "GET") ||
+        (path === "/v1/admin/staff" && request.method === "POST")
+      ) {
+        const auth = await authenticate(request, env);
+        if (path === "/v1/sync/push") return handlePush(request, env, auth);
+        if (path === "/v1/sync/pull") return handlePull(url, env, auth);
+        if (path === "/v1/admin/staff") return handleAdminStaff(request, env, auth);
+        return handlePharmacies(env, auth);
       }
-      if (path === "/v1/sync/pull" && request.method === "GET") {
-        return handlePull(url, env);
-      }
-      if (path === "/v1/reference/pharmacies" && request.method === "GET") {
-        return handlePharmacies(env);
-      }
-      return json({ error: "not found", path }, 404);
+
+      return json({ error: "not_found" }, 404);
     } catch (err) {
-      // Шлюз не должен отдавать stack trace наружу — только суть ошибки.
-      return json({ error: "internal error", message: String(err && err.message || err).slice(0, 300) }, 500);
+      if (err instanceof HttpError) {
+        return json({ error: err.code }, err.status);
+      }
+      console.error("Unhandled gateway error", err);
+      return json({ error: "internal_error" }, 500);
     }
   },
 };
 
-// ------------------------------------------------------------------ helpers
+// ------------------------------------------------------------------ HTTP helpers
 function json(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...extraHeaders },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
   });
 }
 
-function supaHeaders(env, extra = {}) {
+function bearerToken(request) {
+  const header = request.headers.get("Authorization") || "";
+  const match = header.match(/^Bearer\s+([^\s]+)$/i);
+  return match?.[1] || null;
+}
+
+function serviceHeaders(env, extra = {}) {
   return {
     apikey: env.SUPABASE_SERVICE_ROLE_KEY,
     Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
@@ -71,27 +95,52 @@ function supaHeaders(env, extra = {}) {
   };
 }
 
+function userHeaders(env, accessToken, extra = {}) {
+  return {
+    // apikey identifies the Supabase project; Authorization determines the
+    // PostgREST role and auth.uid(). The service key is never used as identity.
+    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${accessToken}`,
+    ...extra,
+  };
+}
+
 async function supaFetch(env, path, init = {}) {
-  const res = await fetch(`${env.SUPABASE_URL}${path}`, {
+  return fetch(`${env.SUPABASE_URL}${path}`, {
     ...init,
-    headers: supaHeaders(env, init.headers),
+    headers: serviceHeaders(env, init.headers),
   });
-  return res;
 }
 
-/** rpc → JSON. Бросает понятную ошибку при 4xx/5xx. */
-async function supaRpc(env, fn, body = {}) {
-  const res = await supaFetch(env, `/rest/v1/rpc/${fn}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+async function supaFetchAsUser(env, accessToken, path, init = {}) {
+  return fetch(`${env.SUPABASE_URL}${path}`, {
+    ...init,
+    headers: userHeaders(env, accessToken, init.headers),
   });
+}
+
+async function responseBody(res) {
   const text = await res.text();
-  if (!res.ok) throw new Error(`rpc ${fn} → HTTP ${res.status}: ${text.slice(0, 300)}`);
-  return text ? JSON.parse(text) : null;
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  return { text, body };
 }
 
-/** PostgREST таблица: list/insert/upsert. */
+function safeBackendMessage(body, fallback) {
+  const raw = typeof body === "string" ? body : JSON.stringify(body || "");
+  // Do not send SQL details, stack traces, or token material to mobile clients.
+  if (/permission|not_authenticated|access_denied|role_denied|not_found/i.test(raw)) {
+    return "operation_not_allowed";
+  }
+  if (/duplicate|conflict|unique/i.test(raw)) return "operation_conflict";
+  if (/invalid|required|quantity|amount|uuid|cursor/i.test(raw)) return "invalid_operation";
+  return fallback;
+}
+
 async function supaTable(env, table, { method = "GET", query = "", body, prefer, headers = {} } = {}) {
   const res = await supaFetch(env, `/rest/v1/${table}${query ? `?${query}` : ""}`, {
     method,
@@ -100,36 +149,91 @@ async function supaTable(env, table, { method = "GET", query = "", body, prefer,
       ...(prefer ? { Prefer: prefer } : {}),
       ...headers,
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${table} → HTTP ${res.status}: ${text.slice(0, 300)}`);
-  return text ? JSON.parse(text) : null;
+  const { text, body: parsed } = await responseBody(res);
+  if (!res.ok) throw new HttpError(502, "supabase_unavailable", safeBackendMessage(parsed || text, "backend_error"));
+  return parsed;
 }
 
-// ------------------------------------------------- каталог (manifest + файлы)
+async function supaRpcAsUser(env, accessToken, fn, body = {}) {
+  const res = await supaFetchAsUser(env, accessToken, `/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const { text, body: parsed } = await responseBody(res);
+  if (!res.ok) {
+    const status = res.status === 401 || res.status === 403 ? res.status : 422;
+    throw new HttpError(status, safeBackendMessage(parsed || text, "operation_rejected"));
+  }
+  return parsed;
+}
+
+// --------------------------------------------------------------- authentication
+async function authenticate(request, env) {
+  const accessToken = bearerToken(request);
+  if (!accessToken || accessToken.length > 8192) {
+    throw new HttpError(401, "missing_bearer_token");
+  }
+
+  const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+    headers: serviceHeaders(env, { Authorization: `Bearer ${accessToken}` }),
+  });
+  const { body: user } = await responseBody(authRes);
+  if (!authRes.ok || !user?.id || !UUID_RE.test(user.id)) {
+    throw new HttpError(401, "invalid_bearer_token");
+  }
+
+  const staffRows = await supaTable(env, "staff_profiles", {
+    query: [
+      `select=id,org_id,pharmacy_id,role,is_active,deleted_at`,
+      `user_id=eq.${encodeURIComponent(user.id)}`,
+      "is_active=eq.true",
+      "deleted_at=is.null",
+      "limit=1",
+    ].join("&"),
+  });
+  const staff = Array.isArray(staffRows) ? staffRows[0] : null;
+  if (!staff?.id || !staff.org_id || !staff.role) {
+    throw new HttpError(403, "active_staff_profile_required");
+  }
+  return { accessToken, user, staff };
+}
+
+// ------------------------------------------------- catalog (manifest + files)
 function cacheKeyFor(request) {
   const url = new URL(request.url);
   return new Request(`https://catalog.cache.internal${url.pathname}`, { method: "GET" });
 }
 
 async function getManifest(env) {
-  const raw = await supaRpc(env, "fn_catalog_manifest", {});
+  const raw = await supaTable(env, "rpc/fn_catalog_manifest", {
+    method: "POST",
+    body: {},
+  });
   if (!raw || !raw.version) return null;
-  return raw; // {version, built_at, medicines_count, snapshot:{key,bytes,sha256}, delta:{...}, previous_version}
+  return raw;
 }
 
 function manifestForApp(origin, raw) {
   const file = (f) =>
     f && f.key
-      ? { key: f.key, bytes: Number(f.bytes || 0), sha256: f.sha256 || null, url: `${origin}/v1/catalog/file/${f.key}` }
+      ? {
+          key: f.key,
+          bytes: Number(f.bytes || 0),
+          sha256: f.sha256 || null,
+          url: `${origin}/v1/catalog/file/${f.key}`,
+        }
       : null;
   return {
     version: raw.version,
     built_at: raw.built_at,
     medicines_count: raw.medicines_count ?? 0,
     snapshot: file(raw.snapshot),
-    delta: raw.delta && raw.delta.key ? { from_version: raw.delta.from_version ?? null, ops: 0, ...file(raw.delta) } : null,
+    delta: raw.delta?.key
+      ? { from_version: raw.delta.from_version ?? null, ops: 0, ...file(raw.delta) }
+      : null,
   };
 }
 
@@ -143,26 +247,26 @@ async function handleManifest(request, env, ctx) {
     return res;
   }
   const raw = await getManifest(env);
-  if (!raw) return json({ error: "catalog not published yet" }, 503);
+  if (!raw) return json({ error: "catalog_not_published" }, 503);
   const payload = manifestForApp(new URL(request.url).origin, raw);
-  const res = json(payload, 200, { "Cache-Control": `public, max-age=${MANIFEST_CACHE_SECONDS}`, "x-cache": "MISS" });
+  const res = json(payload, 200, {
+    "Cache-Control": `public, max-age=${MANIFEST_CACHE_SECONDS}`,
+    "x-cache": "MISS",
+  });
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
 
-async function handleCatalogFile(name, origin, env) {
-  if (!FILE_RE.test(name)) return json({ error: "bad file name" }, 400);
-  // Отдаём ТОЛЬКО актуальные опубликованные ключи — приватность бакета сохраняется.
+async function handleCatalogFile(name, env) {
+  if (!FILE_RE.test(name)) return json({ error: "bad_file_name" }, 400);
   const raw = await getManifest(env);
   const allowed = new Set();
   if (raw?.snapshot?.key) allowed.add(raw.snapshot.key);
   if (raw?.delta?.key) allowed.add(raw.delta.key);
-  if (!allowed.has(name)) return json({ error: "file not found" }, 404);
+  if (!allowed.has(name)) return json({ error: "file_not_found" }, 404);
 
-  const res = await supaFetch(env, `/storage/v1/object/snapshots/${encodeURIComponent(name)}`, {
-    method: "GET",
-  });
-  if (!res.ok) return json({ error: "file not found", status: res.status }, 404);
+  const res = await supaFetch(env, `/storage/v1/object/snapshots/${encodeURIComponent(name)}`);
+  if (!res.ok) return json({ error: "file_not_found" }, 404);
   return new Response(res.body, {
     status: 200,
     headers: {
@@ -172,58 +276,63 @@ async function handleCatalogFile(name, origin, env) {
   });
 }
 
-// ------------------------------------------------------------- synchronisation
-const isNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(String(v).replace(",", ".")));
-const num = (v) => Number(String(v).replace(",", "."));
-
-function validateRowId(v) {
-  return typeof v === "string" && UUID_RE.test(v) ? v : null;
+// ------------------------------------------------------------- synchronization
+function parseCursor(raw) {
+  if (!raw) return { updatedAt: null, id: null };
+  const separator = raw.lastIndexOf("|");
+  if (separator > 0) {
+    const updatedAt = raw.slice(0, separator);
+    const id = raw.slice(separator + 1);
+    if (!Number.isNaN(Date.parse(updatedAt)) && UUID_RE.test(id)) {
+      return { updatedAt, id };
+    }
+  }
+  return Number.isNaN(Date.parse(raw)) ? { updatedAt: null, id: null } : { updatedAt: raw, id: null };
 }
 
-async function handlePush(request, env) {
+async function handlePush(request, env, auth) {
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > MAX_PUSH_BYTES) throw new HttpError(413, "push_body_too_large");
+
   const body = await request.json().catch(() => null);
-  if (!body || !Array.isArray(body.ops)) return json({ error: "invalid body: expected {ops: []}" }, 400);
-
-  const deviceId = typeof body.device_id === "string" ? body.device_id.slice(0, 64) : "unknown";
-  const applied = [], duplicates = [], rejected = [];
-
-  // один запрос вместо N: кто уже обработан
-  const candidates = body.ops
-    .map((op) => op && op.client_uuid)
-    .filter((id) => typeof id === "string" && UUID_RE.test(id));
-  let processedSet = new Set();
-  if (candidates.length > 0) {
-    const rows = await supaTable(
-      env,
-      "processed_operations",
-      { query: `select=client_uuid&client_uuid=in.(${candidates.join(",")})` },
-    );
-    processedSet = new Set((rows || []).map((r) => r.client_uuid));
+  if (!body || !Array.isArray(body.ops) || body.ops.length > MAX_PUSH_OPS) {
+    throw new HttpError(400, "invalid_push_body");
   }
 
+  const deviceId = typeof body.device_id === "string" ? body.device_id.slice(0, 128) : "unknown";
+  const applied = [];
+  const duplicates = [];
+  const rejected = [];
+
   for (const op of body.ops) {
-    const clientUuid = op && op.client_uuid;
-    const opType = op && op.type;
-    if (typeof clientUuid !== "string" || !UUID_RE.test(clientUuid)) {
-      rejected.push({ client_uuid: String(clientUuid || "unknown"), reason: "нет валидного client_uuid" });
+    const clientUuid = op?.client_uuid;
+    if (typeof clientUuid !== "string" || !UUID_RE.test(clientUuid) || typeof op?.type !== "string") {
+      rejected.push({ client_uuid: String(clientUuid || "unknown"), reason: "invalid_operation" });
       continue;
     }
-    if (processedSet.has(clientUuid)) {
-      duplicates.push({ client_uuid: clientUuid, note: "уже применено" });
+    if (!op.payload || typeof op.payload !== "object" || Array.isArray(op.payload)) {
+      rejected.push({ client_uuid: clientUuid, reason: "invalid_payload" });
       continue;
     }
 
     try {
-      const pharmacyId = await applyOperation(env, opType, clientUuid, op.payload || {}, deviceId);
-      await supaTable(env, "processed_operations", {
-        method: "POST",
-        body: { client_uuid: clientUuid, op_type: opType || "unknown", pharmacy_id: pharmacyId, device_uuid: deviceId },
-        prefer: "resolution=ignore-duplicates,return=minimal",
+      const result = await supaRpcAsUser(env, auth.accessToken, "apply_sync_operation_v1", {
+        p_operation: {
+          client_uuid: clientUuid,
+          type: op.type,
+          occurred_at: op.occurred_at || new Date().toISOString(),
+          device_id: deviceId,
+          payload: op.payload,
+        },
       });
-      processedSet.add(clientUuid);
-      applied.push({ client_uuid: clientUuid, server_id: clientUuid });
+      if (result?.status === "duplicate") {
+        duplicates.push({ client_uuid: clientUuid, note: "already_applied" });
+      } else {
+        applied.push({ client_uuid: clientUuid, server_id: result?.server_id || clientUuid });
+      }
     } catch (err) {
-      rejected.push({ client_uuid: clientUuid, reason: String(err && err.message || err).slice(0, 200) });
+      if (err instanceof HttpError && (err.status === 401 || err.status === 403)) throw err;
+      rejected.push({ client_uuid: clientUuid, reason: err instanceof HttpError ? err.code : "operation_rejected" });
     }
   }
 
@@ -232,229 +341,143 @@ async function handlePush(request, env) {
     applied,
     duplicates,
     rejected,
-    summary: { sent: body.ops.length, applied: applied.length, duplicates: duplicates.length, rejected: rejected.length },
+    summary: {
+      sent: body.ops.length,
+      applied: applied.length,
+      duplicates: duplicates.length,
+      rejected: rejected.length,
+    },
   });
 }
 
-/** Применяет одну операцию. Возвращает pharmacy_id (для processed_operations). */
-async function applyOperation(env, opType, clientUuid, payload, deviceId) {
-  switch (opType) {
-    case "sale":
-      return applySale(env, clientUuid, payload, deviceId);
-    case "stock_receipt":
-      return applyMovement(env, clientUuid, payload, "receipt");
-    case "write_off":
-      return applyMovement(env, clientUuid, payload, "write_off");
-    case "stocktake":
-      return applyMovement(env, clientUuid, payload, "stocktake");
-    case "sale_return":
-      return applySaleReturn(env, clientUuid, payload, deviceId);
-    case "staff_upsert":
-      return applyStaffUpsert(env, payload);
-    default:
-      throw new Error(`неизвестный тип операции: ${opType}`);
-  }
-}
-
-function payloadPharmacy(payload) {
-  const p = payload && (payload.pharmacy_id || (payload.sale && payload.sale.pharmacy_id));
-  return typeof p === "string" && UUID_RE.test(p) ? p : null;
-}
-
-function mapSaleHead(payloadSale, clientUuid, deviceId, saleId) {
-  const total = num(payloadSale.total_amount);
-  const discount = num(payloadSale.discount_amount ?? 0);
-  const subtotal = isNum(payloadSale.subtotal) ? num(payloadSale.subtotal) : total + discount;
-  if (![total, discount, subtotal].every(Number.isFinite)) throw new Error("нечисловые суммы в чеке");
-  const row = {
-    id: saleId,
-    client_uuid: clientUuid,
-    pharmacy_id: payloadSale.pharmacy_id,
-    cashier_id: payloadSale.cashier_id,
-    shift_id: payloadSale.shift_id ?? null,
-    receipt_no: payloadSale.receipt_no ?? null,
-    subtotal,
-    total_discount: discount,
-    total_amount: total,
-    payment_method: String(payloadSale.payment_method || "cash").toLowerCase(),
-    occurred_at: payloadSale.occurred_at,
-    device_uuid: payloadSale.device_id ?? deviceId,
-  };
-  if (!row.pharmacy_id || !row.cashier_id || !row.occurred_at) throw new Error("в чеке нет pharmacy_id/cashier_id/occurred_at");
-  if (!UUID_RE.test(row.pharmacy_id)) throw new Error("pharmacy_id не uuid");
-  return row;
-}
-
-async function applySale(env, clientUuid, payload, deviceId) {
-  const head = payload.sale;
-  const items = Array.isArray(payload.items) ? payload.items : [];
-  if (!head || items.length === 0) throw new Error("sale без позиций");
-  for (const it of items) {
-    if (!it || !isNum(it.quantity) || num(it.quantity) <= 0) throw new Error("qty <= 0");
-    if (!isNum(it.price_at_sale)) throw new Error("нет цены в позиции");
-  }
-
-  const saleId = validateRowId(head.id) || crypto.randomUUID();
-  const row = mapSaleHead(head, clientUuid, deviceId, saleId);
-
-  await supaTable(env, "sales", { method: "POST", body: row, prefer: "resolution=merge-duplicates,return=minimal" });
-
-  const itemRows = items.map((it) => ({
-    id: validateRowId(it.id) || crypto.randomUUID(),
-    sale_id: saleId,
-    pharmacy_id: row.pharmacy_id,
-    occurred_at: row.occurred_at,
-    medicine_id: it.medicine_id,
-    medicine_name: String(it.medicine_name || it.medicine_id || "").slice(0, 220),
-    quantity: num(it.quantity),
-    price_at_sale: num(it.price_at_sale),
-    purchase_price: isNum(it.purchase_price) ? num(it.purchase_price) : 0,
-    discount: isNum(it.discount) ? num(it.discount) : 0,
-  }));
-  await supaTable(env, "sale_items", { method: "POST", body: itemRows, prefer: "resolution=merge-duplicates,return=minimal" });
-
-  // продажа уменьшает остаток: отрицательное движение той же партией
-  const movementRows = itemRows.map((it) => ({
-    client_uuid: clientUuid,
-    pharmacy_id: it.pharmacy_id,
-    medicine_id: it.medicine_id,
-    movement_type: "sale",
-    qty_delta: -it.quantity,
-    unit_cost: it.purchase_price,
-    retail_price: it.price_at_sale,
-    ref_type: "sale",
-    reason: "продажа",
-    device_uuid: deviceId,
-  }));
-  await supaTable(env, "stock_movements", { method: "POST", body: movementRows, prefer: "return=minimal" });
-
-  return row.pharmacy_id;
-}
-
-async function applyMovement(env, clientUuid, payload, movementType) {
-  const pharmacyId = payloadPharmacy(payload);
-  if (!pharmacyId || !payload.medicine_id) throw new Error("нет pharmacy_id / medicine_id");
-  if (!isNum(payload.quantity_delta)) throw new Error("нет quantity_delta");
-
-  const row = {
-    client_uuid: clientUuid,
-    pharmacy_id: pharmacyId,
-    medicine_id: payload.medicine_id,
-    movement_type: movementType,
-    qty_delta: num(payload.quantity_delta),
-    unit_cost: isNum(payload.purchase_price) ? num(payload.purchase_price) : null,
-    retail_price: isNum(payload.retail_price) ? num(payload.retail_price) : null,
-    ref_type: "sync",
-    reason: payload.reason ? String(payload.reason).slice(0, 200) : null,
-  };
-  if (row.qty_delta === 0) throw new Error("quantity_delta = 0");
-  await supaTable(env, "stock_movements", { method: "POST", body: row, prefer: "return=minimal" });
-  return pharmacyId;
-}
-
-async function applySaleReturn(env, clientUuid, payload, deviceId) {
-  const pharmacyId = payloadPharmacy(payload);
-  if (!pharmacyId || !payload.return_id) throw new Error("нет pharmacy_id / return_id");
-  const items = Array.isArray(payload.items) ? payload.items : [];
-  if (items.length === 0) throw new Error("return без позиций");
-
-  const returnRow = {
-    id: payload.return_id,
-    client_uuid: payload.return_id,
-    sale_id: payload.sale_id ?? null,
-    pharmacy_id: pharmacyId,
-    cashier_id: payload.cashier_id ?? null,
-    shift_id: payload.shift_id ?? null,
-    total_amount: isNum(payload.total_amount) ? num(payload.total_amount) : 0,
-    payment_method: String(payload.payment_method || "cash").toLowerCase(),
-    reason: payload.reason ? String(payload.reason).slice(0, 300) : null,
-    device_uuid: deviceId,
-    occurred_at: payload.occurred_at || new Date().toISOString(),
-  };
-  if (!UUID_RE.test(returnRow.id)) throw new Error("return_id не uuid");
-  await supaTable(env, "sale_returns", { method: "POST", body: returnRow, prefer: "resolution=merge-duplicates,return=minimal" });
-
-  const itemRows = items.map((it) => ({
-    return_id: returnRow.id,
-    pharmacy_id: pharmacyId,
-    medicine_id: it.medicine_id,
-    quantity: isNum(it.quantity) ? num(it.quantity) : 0,
-    price_at_sale: isNum(it.price_at_sale) ? num(it.price_at_sale) : 0,
-  }));
-  for (const r of itemRows) if (r.quantity <= 0) throw new Error("qty <= 0 в возврате");
-  await supaTable(env, "sale_return_items", { method: "POST", body: itemRows, prefer: "return=minimal" });
-
-  const movementRows = itemRows.map((it) => ({
-    client_uuid: clientUuid,
-    pharmacy_id: pharmacyId,
-    medicine_id: it.medicine_id,
-    movement_type: "return",
-    qty_delta: it.quantity,
-    ref_type: "return",
-    ref_id: returnRow.id,
-    reason: "возврат покупателя",
-    device_uuid: deviceId,
-  }));
-  await supaTable(env, "stock_movements", { method: "POST", body: movementRows, prefer: "return=minimal" });
-
-  return pharmacyId;
-}
-
-async function applyStaffUpsert(env, payload) {
-  const pharmacyId = payloadPharmacy(payload);
-  if (!payload.user_id || !payload.org_id || !payload.full_name) throw new Error("staff_upsert: нужны user_id, org_id, full_name");
-  const row = {
-    id: validateRowId(payload.id) || crypto.randomUUID(),
-    user_id: payload.user_id,
-    org_id: payload.org_id,
-    pharmacy_id: pharmacyId ?? payload.pharmacy_id ?? null,
-    full_name: String(payload.full_name).slice(0, 160),
-    role: String(payload.role || "cashier").toLowerCase(),
-  };
-  await supaTable(env, "staff_profiles", {
-    method: "POST",
-    body: row,
-    prefer: "resolution=merge-duplicates,return=minimal",
-  });
-  return pharmacyId;
-}
-
-async function handlePull(url, env) {
-  const since = url.searchParams.get("since");
+async function handlePull(url, env, auth) {
   const pharmacyId = url.searchParams.get("pharmacy_id");
   if (!pharmacyId || !UUID_RE.test(pharmacyId)) {
-    return json({ error: "pharmacy_id query parameter is required (uuid)" }, 400);
+    throw new HttpError(400, "pharmacy_id_required");
   }
-  const sinceFilter = since && !Number.isNaN(Date.parse(since)) ? since : "1970-01-01T00:00:00Z";
-  const query =
-    `select=id,medicine_id,quantity,retail_price,purchase_price,min_threshold,server_updated_at` +
-    `&pharmacy_id=eq.${pharmacyId}` +
-    `&server_updated_at=gt.${encodeURIComponent(sinceFilter)}` +
-    `&order=server_updated_at.asc&limit=${PULL_LIMIT}`;
-  const rows = (await supaTable(env, "inventory", { query })) || [];
+  if (auth.staff.role !== "director" && auth.staff.pharmacy_id !== pharmacyId) {
+    throw new HttpError(403, "pharmacy_access_denied");
+  }
 
-  const inventory = rows.map((r) => ({
-    id: r.id,
-    medicine_id: r.medicine_id,
-    quantity: r.quantity,
-    retail_price: r.retail_price,
-    purchase_price: r.purchase_price,
-    min_threshold: r.min_threshold,
-    server_updated_at: r.server_updated_at,
-  }));
-
+  const cursor = parseCursor(url.searchParams.get("cursor") || url.searchParams.get("since"));
+  const raw = await supaRpcAsUser(env, auth.accessToken, "pull_inventory_delta_v1", {
+    p_pharmacy_id: pharmacyId,
+    p_after_updated_at: cursor.updatedAt,
+    p_after_id: cursor.id,
+    p_limit: PULL_LIMIT,
+  });
+  const inventory = Array.isArray(raw?.inventory) ? raw.inventory : [];
+  const next = raw?.next_cursor || null;
   return json({
-    since: sinceFilter,
-    server_time: new Date().toISOString(),
-    cursor: { offset: inventory.length, has_more: inventory.length === PULL_LIMIT },
+    since: url.searchParams.get("cursor") || url.searchParams.get("since"),
+    server_time: raw?.server_time || new Date().toISOString(),
+    cursor: {
+      offset: inventory.length,
+      has_more: Boolean(raw?.has_more),
+      next,
+    },
     tables: { inventory },
   });
 }
 
-/** Публичный минимум для экрана входа (не секреты). */
-async function handlePharmacies(env) {
-  const rows = await supaTable(env, "pharmacies", {
-    query: "select=id,name&is_active=eq.true&order=name.asc&limit=200",
+async function handleAdminStaff(request, env, auth) {
+  if (auth.staff.role !== "director") throw new HttpError(403, "director_required");
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > 64 * 1024) throw new HttpError(413, "staff_body_too_large");
+  const body = await request.json().catch(() => null);
+  const fullName = typeof body?.full_name === "string" ? body.full_name.trim() : "";
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  const role = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "";
+  const pharmacyId = typeof body?.pharmacy_id === "string" ? body.pharmacy_id : "";
+  const phone = typeof body?.phone === "string" ? body.phone.trim().slice(0, 32) : "";
+
+  if (!fullName || fullName.length > 160 || !email.includes("@") || email.length > 320 ||
+      password.length < 8 || password.length > 256 ||
+      !["manager", "pharmacist", "cashier"].includes(role) ||
+      !UUID_RE.test(pharmacyId)) {
+    throw new HttpError(400, "invalid_staff_request");
+  }
+
+  const pharmacyRows = await supaTable(env, "pharmacies", {
+    query: [
+      "select=id,org_id,is_active,deleted_at",
+      `id=eq.${encodeURIComponent(pharmacyId)}`,
+      `org_id=eq.${encodeURIComponent(auth.staff.org_id)}`,
+      "is_active=eq.true",
+      "deleted_at=is.null",
+      "limit=1",
+    ].join("&"),
   });
-  return json({ pharmacies: rows || [] }, 200, { "Cache-Control": "public, max-age=60" });
+  if (!Array.isArray(pharmacyRows) || pharmacyRows.length !== 1) {
+    throw new HttpError(403, "pharmacy_access_denied");
+  }
+
+  let createdUser = null;
+  try {
+    const createRes = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users`, {
+      method: "POST",
+      headers: serviceHeaders(env, { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: fullName },
+      }),
+    });
+    const created = await responseBody(createRes);
+    if (!createRes.ok || !created.body?.id) {
+      throw new HttpError(createRes.status === 422 ? 409 : 502,
+        createRes.status === 422 ? "staff_auth_user_conflict" : "staff_auth_create_failed");
+    }
+    createdUser = created.body;
+
+    const result = await supaRpcAsUser(env, auth.accessToken, "apply_sync_operation_v1", {
+      p_operation: {
+        client_uuid: crypto.randomUUID(),
+        type: "staff_upsert",
+        occurred_at: new Date().toISOString(),
+        device_id: "worker-admin",
+        payload: {
+          user_id: createdUser.id,
+          org_id: auth.staff.org_id,
+          pharmacy_id: pharmacyId,
+          full_name: fullName,
+          phone,
+          role,
+        },
+      },
+    });
+    return json({
+      staff_id: result?.server_id || null,
+      user_id: createdUser.id,
+      org_id: auth.staff.org_id,
+      pharmacy_id: pharmacyId,
+      full_name: fullName,
+      role,
+      is_active: true,
+    }, 201);
+  } catch (err) {
+    if (createdUser?.id) {
+      await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(createdUser.id)}`, {
+        method: "DELETE",
+        headers: serviceHeaders(env),
+      }).catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
+async function handlePharmacies(env, auth) {
+  const rows = await supaTable(env, "pharmacies", {
+    query: [
+      "select=id,name",
+      `org_id=eq.${encodeURIComponent(auth.staff.org_id)}`,
+      "is_active=eq.true",
+      "deleted_at=is.null",
+      "order=name.asc",
+      "limit=200",
+    ].join("&"),
+  });
+  return json({ pharmacies: Array.isArray(rows) ? rows : [] }, 200, { "Cache-Control": "private, max-age=60" });
 }

@@ -75,6 +75,8 @@ data class PullResponse(
 data class PullCursorDto(
     val offset: Int = 0,
     @SerialName("has_more") val hasMore: Boolean = false,
+    /** Stable (server_updated_at|id) cursor for the next page. */
+    val next: String? = null,
 )
 
 @Serializable
