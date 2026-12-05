@@ -29,11 +29,10 @@ import com.darmon.desktop.AppState
 import com.darmon.desktop.Stage
 import com.darmon.desktop.Tab
 
-/** Корневой экран: переключает «Подключение» → «Вход» → рабочая часть. */
+/** Корневой экран: вход → рабочая часть. Сервер задаётся сборкой, не UI. */
 @Composable
 fun RootScreen(state: AppState) {
     when (state.stage) {
-        Stage.CONNECT -> ConnectScreen(state)
         Stage.LOGIN -> LoginScreen(state)
         Stage.READY -> MainShell(state)
     }

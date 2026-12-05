@@ -55,20 +55,27 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      # Адрес сервера и публичный (anon) ключ Supabase.
-      # Если секреты не заданы — сборка НЕ падает: EXE соберётся без настроек,
-      # и при первом запуске директор введёт адрес и ключ вручную.
-      - name: Настройки сервера (необязательно)
+      # Production EXE должен знать только один сервер. Если секреты не заданы,
+      # сборка останавливается, а не выпускает установщик с экраном ручного
+      # подключения к произвольному Supabase-проекту.
+      - name: Встроить обязательные настройки production-сервера
         shell: pwsh
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          $url = "$env:SUPABASE_URL".Trim()
+          $url = "$env:SUPABASE_URL".Trim().TrimEnd('/')
           $key = "$env:SUPABASE_ANON_KEY".Trim()
           if ([string]::IsNullOrWhiteSpace($url) -or [string]::IsNullOrWhiteSpace($key)) {
-            Write-Host "::warning title=Секреты не заданы::SUPABASE_URL / SUPABASE_ANON_KEY пусты. EXE соберётся без адреса сервера — его введут при первом запуске."
-            exit 0
+            throw "Для Desktop production-сборки обязательны Secrets SUPABASE_URL и SUPABASE_ANON_KEY."
+          }
+          try {
+            $uri = [System.Uri]$url
+          } catch {
+            throw "SUPABASE_URL имеет неправильный формат."
+          }
+          if ($uri.Scheme -ne "https") {
+            throw "SUPABASE_URL должен начинаться с https://."
           }
           New-Item -ItemType Directory -Force -Path "desktop/src/main/resources" | Out-Null
           $content = "supabase.url=$url`nsupabase.anon_key=$key`n"

@@ -256,9 +256,18 @@ class SupabaseCloudApi @Inject constructor(
     suspend fun pullInventory(accessToken: String, pharmacyId: String, cursor: String?): PullResponse {
         check(accessToken.isNotBlank()) { "Access token is required" }
         require(pharmacyId.isNotBlank())
-        val separator = cursor?.lastIndexOf('|') ?: -1
-        val afterUpdatedAt = if (separator > 0) cursor.substring(0, separator) else cursor?.takeIf { it.isNotBlank() }
-        val afterId = cursor?.takeIf { separator > 0 }?.substring(separator + 1)?.takeIf { it.isNotBlank() }
+        val cursorValue = cursor?.takeIf { it.isNotBlank() }
+        val separator = cursorValue?.lastIndexOf('|') ?: -1
+        val afterUpdatedAt = if (cursorValue != null && separator > 0) {
+            cursorValue.substring(0, separator)
+        } else {
+            cursorValue
+        }
+        val afterId = if (cursorValue != null && separator > 0) {
+            cursorValue.substring(separator + 1).takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         val payload = buildJsonObject {
             put("p_pharmacy_id", pharmacyId)
             if (afterUpdatedAt.isNullOrBlank()) put("p_after_updated_at", JsonNull)

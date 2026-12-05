@@ -21,7 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,55 +35,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.darmon.desktop.AppState
 
-/**
- * Экран «Подключение» — если адрес сервера и ключ не вшиты при сборке.
- * Нужен, когда EXE собран без секретов и настраивается у директора.
- */
-@Composable
-fun ConnectScreen(state: AppState) {
-    var url by remember { mutableStateOf(state.config.url) }
-    var key by remember { mutableStateOf(state.config.anonKey) }
-
-    CenterCard(title = "Пайвастшавӣ ба сервер") {
-        Text(
-            "Суроғаи лоиҳаи Supabase ва калиди оммавӣ (anon)-ро гузоред. " +
-                "Ин маълумотро соҳиби лоиҳа медиҳад; он махфӣ нест — дастрасӣ дар сервер танзим мешавад.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Суроғаи сервер") },
-            placeholder = { Text("https://лоиҳаи-шумо.supabase.co") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = key,
-            onValueChange = { key = it },
-            label = { Text("Калиди оммавӣ (anon)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        state.error?.let { ErrorBanner(it) }
-        Button(
-            onClick = { state.saveConfig(url, key) },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-        ) { Text("Нигоҳ доштан ва идома додан") }
-        Text(
-            "Танзимот сохраняются в %APPDATA%\\Dorukhona\\config.properties",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
+/** Экран входа в уже настроенную production-сборку. */
 @Composable
 fun LoginScreen(state: AppState) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val configured = state.config.isConfigured
 
     fun submit() = state.signIn(email, password)
 
@@ -94,6 +50,13 @@ fun LoginScreen(state: AppState) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (!configured) {
+            Text(
+                "Ин нусха бе танзимоти сервер ҷамъ шудааст. Барои нусхаи расмӣ ба соҳиби барнома муроҷиат кунед.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AccentRed,
+            )
+        }
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
@@ -115,7 +78,7 @@ fun LoginScreen(state: AppState) {
         state.error?.let { ErrorBanner(it) }
         Button(
             onClick = { submit() },
-            enabled = !state.busy,
+            enabled = configured && !state.busy,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
         ) {
@@ -128,9 +91,6 @@ fun LoginScreen(state: AppState) {
                 Spacer(Modifier.width(8.dp))
             }
             Text(if (state.busy) "Ворид мешавем…" else "Даромадан")
-        }
-        TextButton(onClick = { state.openServerSettings() }) {
-            Text("Тағйири суроғаи сервер", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

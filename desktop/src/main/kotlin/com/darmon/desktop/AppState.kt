@@ -9,7 +9,6 @@ import com.darmon.desktop.model.StaffRow
 import com.darmon.desktop.model.StockRow
 import com.darmon.desktop.model.dbl
 import com.darmon.desktop.net.ConfigStore
-import com.darmon.desktop.net.ServerConfig
 import com.darmon.desktop.net.SupabaseApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -19,7 +18,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Что показано в окне. */
-enum class Stage { CONNECT, LOGIN, READY }
+enum class Stage { LOGIN, READY }
 
 enum class Tab(val title: String) {
     DASHBOARD("Хулоса"),
@@ -50,7 +49,9 @@ class AppState(private val scope: CoroutineScope) {
 
     var api: SupabaseApi? by mutableStateOf(null)
 
-    var stage by mutableStateOf(if (config.isConfigured) Stage.LOGIN else Stage.CONNECT)
+    // Production EXE всегда начинается с экрана входа. Конфигурация сервера
+    // вшивается в сборку; отдельного экрана её ручного изменения нет.
+    var stage by mutableStateOf(Stage.LOGIN)
 
     var busy by mutableStateOf(false)
 
@@ -73,28 +74,6 @@ class AppState(private val scope: CoroutineScope) {
 
     init {
         if (config.isConfigured) api = SupabaseApi(config)
-    }
-
-    // ---------------------------------------------------------------- настройки сервера
-
-    fun saveConfig(url: String, anonKey: String) {
-        val next = ServerConfig(url, anonKey)
-        if (!next.isConfigured) {
-            error = "Суроға бояд бо https:// оғоз шавад ва калид набояд холӣ бошад"
-            return
-        }
-        ConfigStore.save(next)
-        config = next
-        api = SupabaseApi(next)
-        error = null
-        stage = Stage.LOGIN
-    }
-
-    /** Вернуться к экрану подключения (сменить адрес сервера). */
-    fun openServerSettings() {
-        error = null
-        message = null
-        stage = Stage.CONNECT
     }
 
     fun clearMessages() {
@@ -151,7 +130,7 @@ class AppState(private val scope: CoroutineScope) {
         pharmacyId = null
         lastRefresh = null
         tab = Tab.DASHBOARD
-        stage = if (config.isConfigured) Stage.LOGIN else Stage.CONNECT
+        stage = Stage.LOGIN
     }
 
     fun selectPharmacy(id: String) {

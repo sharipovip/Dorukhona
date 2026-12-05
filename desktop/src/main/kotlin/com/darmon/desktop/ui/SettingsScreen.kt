@@ -91,16 +91,6 @@ fun SettingsScreen(state: AppState) {
             InfoRow("Филиал", session.pharmacies.firstOrNull { it.id == state.pharmacyId }?.name ?: "—")
         }
 
-        SectionCard(title = "Сервер") {
-            InfoRow("Суроға", state.config.baseUrl)
-            InfoRow("Ҷойи нигоҳдории танзимот", "%APPDATA%\\Dorukhona\\config.properties")
-            Spacer(Modifier.width(2.dp))
-            OutlinedButton(
-                onClick = { state.openServerSettings() },
-                shape = RoundedCornerShape(12.dp),
-            ) { Text("Тағйири суроғаи сервер") }
-        }
-
         SectionCard(title = "Нест кардани аккаунт") {
             Text(
                 "Нест кардани аккаунт ташкилотро пурра нест мекунад: анбор, чекҳо, баргардониҳо, кормандон " +
