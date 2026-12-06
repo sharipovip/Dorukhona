@@ -97,11 +97,10 @@ Executed with a transaction and rolled back where applicable:
 
 ## Follow-up — GitHub Release installer
 
-- The Android installer URL now points directly to the desktop-tagged public
-  GitHub Release asset `desktop-v1.1.0/Dorukhona-Setup.exe`. The generic
-  `releases/latest/download/...` URL is not safe here because the same repository
-  also publishes mobile APK releases; GitHub's `latest` release can therefore
-  have no EXE asset.
+- The Android installer resolves the newest stable GitHub Release that contains
+  the exact `Dorukhona-Setup.exe` asset through the public Releases API, so it is
+  not tied to a fixed desktop tag and is not confused by newer APK-only releases.
+  The desktop workflow publishes that stable asset name on every desktop release.
 - The desktop workflow no longer uploads the installer to Supabase Storage; it
   publishes the versioned and stable assets through `softprops/action-gh-release`.
 - A read-only live check found no objects in `storage.objects` for the legacy

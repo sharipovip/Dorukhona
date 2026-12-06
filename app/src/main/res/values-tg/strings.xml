@@ -25,7 +25,7 @@
     <string name="legal_open_terms">Созишномаи истифодабарандаро кушодан</string>
     <string name="legal_privacy_url">https://sharipovdonish.github.io/Dorukhona-/privacy-policy-tg.html</string>
     <string name="legal_terms_url">https://sharipovdonish.github.io/Dorukhona-/terms-of-use-tg.html</string>
-    <string name="desktop_download_url">https://github.com/sharipovip/Dorukhona/releases/download/desktop-v1.1.0/Dorukhona-Setup.exe</string>
+    <string name="desktop_releases_api_url">https://api.github.com/repos/sharipovip/Dorukhona/releases?per_page=100</string>
     <string name="desktop_download_description">Насбкунандаи Windows 10/11 барои директори дорухона</string>
     <string name="desktop_download_action">Боргирии EXE</string>
     <string name="desktop_download_progress">%1$d%% · %2$s аз %3$s</string>

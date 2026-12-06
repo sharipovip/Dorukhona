@@ -26,7 +26,7 @@ interface SyncQueueDao {
         SELECT * FROM sync_queue
         WHERE status IN ('pending', 'error')
           AND next_attempt_at <= :now
-        ORDER BY created_at ASC
+        ORDER BY created_at ASC, local_id ASC
         LIMIT :limit
         """
     )
@@ -76,6 +76,21 @@ interface SyncQueueDao {
 
     @Query("SELECT * FROM sync_queue WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun byClientUuid(clientUuid: String): SyncQueueEntity?
+
+    /** Pending stock rows used to backfill the medicine operation on old APKs. */
+    @Query(
+        """
+        SELECT * FROM sync_queue
+        WHERE type IN ('stock_receipt', 'write_off', 'stocktake')
+          AND status IN ('pending', 'error', 'in_flight', 'conflict')
+        ORDER BY created_at ASC, local_id ASC
+        """
+    )
+    suspend fun unsentStockOperations(): List<SyncQueueEntity>
+
+    /** Existing medicine operations prevent duplicate backfill entries. */
+    @Query("SELECT payload_json FROM sync_queue WHERE type = 'medicine_upsert'")
+    suspend fun allMedicineUpsertPayloads(): List<String>
 
     /** Сброс «зависших» IN_FLIGHT (например, процесс убили во время отправки). */
     @Query("UPDATE sync_queue SET status = 'pending', next_attempt_at = 0 WHERE status = 'in_flight'")

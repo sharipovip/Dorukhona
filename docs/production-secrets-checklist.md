@@ -50,11 +50,10 @@ Add these in the repository at **Settings → Secrets and variables → Actions*
 The EXE is published as a public GitHub Release asset by the existing
 `contents: write` workflow permission. The GitHub repository itself must be
 **public** because Android `DownloadManager` cannot attach a GitHub token to a
-release asset. The Android client uses the public desktop-tagged URL
-`releases/download/desktop-v1.1.0/Dorukhona-Setup.exe` rather than
-`releases/latest/download/...`, because the repository also publishes mobile
-releases and the latest release may not contain an EXE. The desktop workflow does
-not need `SUPABASE_SERVICE_ROLE_KEY`, and no service key is written to
+release asset. The Android client queries the public GitHub Releases API and selects the
+newest stable release containing `Dorukhona-Setup.exe`, so a new desktop build
+does not require an APK update or a hard-coded desktop tag. The desktop workflow
+does not need `SUPABASE_SERVICE_ROLE_KEY`, and no service key is written to
 `config.properties`, the EXE, or the Android APK.
 
 After making the repository public and adding `SUPABASE_ANON_KEY`, run

@@ -27,7 +27,7 @@ Worker сначала проверяет токен через Supabase Auth и 
 | `GET /health` | нет | живость |
 | `GET /v1/catalog/manifest` | нет | опубликованный каталог, edge cache 5 мин |
 | `GET /v1/catalog/file/<name>` | нет | только файл из текущего манифеста |
-| `POST /v1/sync/push` | JWT | атомарные продажи, движения, возвраты, staff operations |
+| `POST /v1/sync/push` | JWT | атомарные продажи, custom medicine, движения, возвраты, staff operations |
 | `GET /v1/sync/pull?pharmacy_id=<uuid>&cursor=<token>` | JWT | tenant-изолированная дельта остатков |
 | `GET /v1/director/dashboard?pharmacy_id=<uuid>&since=<iso>` | JWT директора | один агрегированный ответ для ПК, edge cache 15 сек |
 | `GET /v1/reference/pharmacies` | JWT | филиалы только организации текущего сотрудника |

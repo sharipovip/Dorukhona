@@ -1,9 +1,12 @@
 package com.darmon.app.data.sync
 
 import com.darmon.app.data.local.CatalogUpdater
+import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.entity.MedicineEntity
+import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.remote.SupabaseApiException
 import com.darmon.app.data.remote.SupabaseCloudApi
@@ -14,12 +17,16 @@ import com.darmon.app.data.remote.dto.SyncOperationDto
 import com.darmon.app.di.AppVersion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.darmon.app.R
@@ -66,6 +73,7 @@ class SyncEngine @Inject constructor(
     private val api: SyncApi,
     private val supabaseApi: SupabaseCloudApi,
     private val syncQueueDao: SyncQueueDao,
+    private val catalogDao: CatalogDao,
     private val inventoryDao: InventoryDao,
     private val salesDao: SalesDao,
     private val catalogUpdater: CatalogUpdater,
@@ -94,6 +102,8 @@ class SyncEngine @Inject constructor(
         }
 
         syncQueueDao.resetStuck()
+        runCatching { ensureCustomMedicineOperationsQueued() }
+            .onFailure { Timber.w(it, "Не удалось восстановить операции пользовательского каталога") }
         runCatching { refreshAccessTokenIfNeeded() }
             .onFailure { Timber.w(it, "Не удалось обновить access token; сервер проверит текущую сессию") }
         var report = SyncReport()
@@ -276,6 +286,79 @@ class SyncEngine @Inject constructor(
         }
         return report
     }
+
+    /**
+     * APKs released before medicine_upsert could already have custom medicines
+     * and stock receipts in separate local databases. Reconstruct any missing
+     * catalog operation before sending those rows. This also repairs a crash
+     * between the catalog write and outbox write, without deleting or rewriting
+     * the user's local stock history.
+     */
+    private suspend fun ensureCustomMedicineOperationsQueued() {
+        val stockRows = syncQueueDao.unsentStockOperations()
+        val firstStockByMedicine = stockRows
+            .mapNotNull { row -> medicineIdFromPayload(row.payloadJson)?.let { it to row } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, rows) -> rows.minWithOrNull(compareBy<SyncQueueEntity> { it.createdAt }.thenBy { it.localId }) }
+        val customMedicines = catalogDao.customMedicines()
+        if (customMedicines.isEmpty()) return
+
+        val knownMedicineIds = syncQueueDao.allMedicineUpsertPayloads()
+            .mapNotNull { payload -> medicineIdFromPayload(payload) }
+            .toMutableSet()
+
+        for (medicine in customMedicines) {
+            val medicineId = medicine.id
+            if (medicineId in knownMedicineIds) continue
+            val firstStock = firstStockByMedicine[medicineId]
+            val operationTime = medicine.updatedAt.takeIf { it > 0L }
+                ?: firstStock?.occurredAt
+                ?: System.currentTimeMillis()
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    clientUuid = UUID.randomUUID().toString(),
+                    type = "medicine_upsert",
+                    payloadJson = customMedicinePayload(medicine),
+                    // The dependency must sort before an old stock row even
+                    // when both events were created in the same millisecond.
+                    createdAt = firstStock?.let { stock ->
+                        if (stock.createdAt == Long.MIN_VALUE) Long.MIN_VALUE else stock.createdAt - 1L
+                    } ?: operationTime,
+                    occurredAt = operationTime,
+                    status = SyncStatus.PENDING,
+                )
+            )
+            knownMedicineIds += medicineId
+            Timber.i("В очередь добавлен пропущенный medicine_upsert для %s", medicineId)
+        }
+    }
+
+    private fun medicineIdFromPayload(payloadJson: String): String? =
+        runCatching {
+            json.parseToJsonElement(payloadJson)
+                .jsonObject["medicine_id"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+
+    private fun customMedicinePayload(medicine: MedicineEntity): String = buildJsonObject {
+        put("medicine_id", medicine.id)
+        put("external_key", medicine.externalKey ?: "custom-${medicine.id}")
+        put("name_tg", medicine.nameTg)
+        put("name_ru", medicine.nameRu ?: medicine.nameTg)
+        put("active_ingredient_tg", medicine.activeIngredientTg ?: "")
+        put("active_ingredient_ru", medicine.activeIngredientRu ?: "")
+        put("dosage", medicine.dosage ?: "")
+        put("dosage_form_tg", medicine.dosageFormTg ?: "")
+        put("dosage_form_ru", medicine.dosageFormRu ?: "")
+        put("barcode", medicine.barcode ?: "")
+        medicine.analogGroupId?.let { put("analog_group_id", it) }
+        put("category_key", medicine.categoryKey ?: "other")
+        put("is_otc", medicine.isOtc)
+        put("dose_mg", medicine.doseMg)
+        put("unit", medicine.unit)
+    }.toString()
 
     private fun syncFailureMessage(error: Throwable, push: Boolean, gateway: Boolean = false): String {
         if (error.message == AppStrings.get(R.string.sync_error_no_session)) {

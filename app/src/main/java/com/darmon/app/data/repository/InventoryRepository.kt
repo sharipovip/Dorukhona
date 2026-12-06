@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -116,6 +118,11 @@ class InventoryRepository @Inject constructor(
         require(quantityMilli > 0) { AppStrings.get(R.string.inventory_error_qty_positive) }
         val now = System.currentTimeMillis()
         val expiryMillis = now + expiryDaysFromNow.coerceAtLeast(1) * 86_400_000L
+        val effectiveBatchNumber = batchNumber.trim().ifBlank { "B-${now % 10000}" }
+        val expiryDateUtc = Instant.ofEpochMilli(expiryMillis)
+            .atZone(ZoneOffset.UTC)
+            .toLocalDate()
+            .toString()
 
         appDatabase.withTransaction {
             val current = inventoryDao.get(pharmacyId, medicineId)
@@ -143,7 +150,7 @@ class InventoryRepository @Inject constructor(
                         id = UUID.randomUUID().toString(),
                         pharmacyId = pharmacyId,
                         medicineId = medicineId,
-                        batchNumber = batchNumber.ifBlank { "B-${now % 10000}" },
+                        batchNumber = effectiveBatchNumber,
                         expiryDate = expiryMillis,
                         quantityMilli = quantityMilli,
                         purchasePriceMinor = updated.purchasePriceMinor,
@@ -165,7 +172,9 @@ class InventoryRepository @Inject constructor(
                         put("quantity_delta", Money.formatQty(quantityMilli))
                         put("purchase_price", Money.format(updated.purchasePriceMinor))
                         put("retail_price", Money.format(updated.retailPriceMinor))
-                        put("batch_number", batchNumber)
+                        put("min_threshold", Money.formatQty(updated.minThresholdMilli))
+                        put("batch_number", effectiveBatchNumber)
+                        put("expiry_date", expiryDateUtc)
                     }.toString(),
                     createdAt = now,
                     occurredAt = now,
@@ -292,6 +301,9 @@ class InventoryRepository @Inject constructor(
                         put("medicine_id", medicineId)
                         put("counted_qty", Money.formatQty(countedMilli))
                         put("quantity_delta", Money.formatQty(deltaMilli))
+                        put("min_threshold", Money.formatQty(threshold))
+                        retailPrice?.let { put("retail_price", Money.format(it)) }
+                        current?.purchasePriceMinor?.let { put("purchase_price", Money.format(it)) }
                         put("reason", "ревизия")
                     }.toString(),
                     createdAt = now,
@@ -356,6 +368,39 @@ class InventoryRepository @Inject constructor(
         )
         catalogDao.upsertMedicines(listOf(entity))
 
+        // catalog.db and app.db are separate Room databases. Put the catalog
+        // change into the durable outbox explicitly before enqueueing the
+        // dependent stock receipt; the queue order is part of the server
+        // contract, so a new medicine always exists before its movement arrives.
+        appDatabase.withTransaction {
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    clientUuid = UUID.randomUUID().toString(),
+                    type = "medicine_upsert",
+                    payloadJson = buildJsonObject {
+                        put("medicine_id", entity.id)
+                        put("external_key", entity.externalKey ?: "custom-${entity.id}")
+                        put("name_tg", entity.nameTg)
+                        put("name_ru", entity.nameRu ?: entity.nameTg)
+                        put("active_ingredient_tg", entity.activeIngredientTg ?: "")
+                        put("active_ingredient_ru", entity.activeIngredientRu ?: "")
+                        put("dosage", entity.dosage ?: "")
+                        put("dosage_form_tg", entity.dosageFormTg ?: "")
+                        put("dosage_form_ru", entity.dosageFormRu ?: "")
+                        put("barcode", entity.barcode ?: "")
+                        entity.analogGroupId?.let { put("analog_group_id", it) }
+                        put("category_key", entity.categoryKey ?: "other")
+                        put("is_otc", entity.isOtc)
+                        put("dose_mg", entity.doseMg.toString())
+                        put("unit", entity.unit)
+                    }.toString(),
+                    createdAt = entity.updatedAt,
+                    occurredAt = entity.updatedAt,
+                    status = SyncStatus.PENDING,
+                )
+            )
+        }
+
         if (initialQtyMilli > 0 || retailPriceMinor > 0) {
             receiveStock(
                 pharmacyId = pharmacyId,
@@ -367,6 +412,10 @@ class InventoryRepository @Inject constructor(
                 batchNumber = "NEW-1",
                 expiryDaysFromNow = 365,
             )
+        } else {
+            // A catalog-only medicine is still a server change and must not
+            // wait for a later stock operation to wake the worker.
+            syncScheduler.syncNow()
         }
         return entity
     }

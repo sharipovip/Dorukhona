@@ -68,6 +68,9 @@ interface CatalogDao {
     @Query("SELECT * FROM medicines WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): MedicineEntity?
 
+    @Query("SELECT * FROM medicines WHERE external_key LIKE 'custom-%'")
+    suspend fun customMedicines(): List<MedicineEntity>
+
     @Query("SELECT * FROM medicines WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<MedicineEntity>
 
@@ -110,8 +113,12 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTerms(items: List<TranslationTermEntity>)
 
-    @Query("DELETE FROM medicines WHERE id IN (:ids)")
-    suspend fun deleteMedicines(ids: List<String>)
+    @Query("DELETE FROM medicines WHERE id IN (:ids) AND (external_key IS NULL OR external_key NOT LIKE 'custom-%')")
+    suspend fun deletePublishedMedicines(ids: List<String>)
+
+    /** Full catalog refresh must not erase organization-owned offline medicines. */
+    @Query("DELETE FROM medicines WHERE external_key IS NULL OR external_key NOT LIKE 'custom-%'")
+    suspend fun clearPublishedMedicines()
 
     @Query("SELECT COUNT(*) FROM medicines")
     suspend fun count(): Int
@@ -122,6 +129,4 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMeta(entry: CatalogMetaEntity)
 
-    @Query("DELETE FROM medicines")
-    suspend fun clearMedicines()
 }

@@ -21,7 +21,7 @@ data class PushRequest(
 @Serializable
 data class SyncOperationDto(
     @SerialName("client_uuid") val clientUuid: String,
-    val type: String,                       // sale | shift_open | shift_close | stock_receipt | write_off | stocktake | sale_return
+    val type: String,                       // sale | shift_open | shift_close | stock_receipt | write_off | stocktake | sale_return | medicine_upsert
     @SerialName("occurred_at") val occurredAt: String,
     /** содержимое чека/движения «как есть» — сервер валидирует и применяет */
     val payload: JsonObject,

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,7 +36,16 @@ import com.darmon.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.Json
+import java.net.HttpURLConnection
+import java.net.URL
 
 private const val DESKTOP_FILE_NAME = "Dorukhona-Setup.exe"
 
@@ -43,6 +53,50 @@ private const val DESKTOP_FILE_NAME = "Dorukhona-Setup.exe"
 // type avoids Android DownloadManager treating the EXE as an unsupported
 // document while it is being saved for transfer to Windows.
 private const val DESKTOP_MIME_TYPE = "application/octet-stream"
+
+/**
+ * Android Releases may be newer than the desktop release. GitHub's generic
+ * /releases/latest/download URL would therefore often resolve to an APK-only
+ * release. Ask the Releases API for the newest stable release that actually
+ * contains the stable Windows asset, then give DownloadManager its direct URL.
+ */
+private fun resolveLatestDesktopAsset(apiUrl: String): String {
+    val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10_000
+        readTimeout = 15_000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "Dorukhona-Android")
+    }
+    try {
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        check(responseCode in 200..299) { "GitHub Releases API returned HTTP $responseCode" }
+
+        for (release in Json.parseToJsonElement(body).jsonArray) {
+            val releaseObject = release.jsonObject
+            if (releaseObject["draft"]?.jsonPrimitive?.booleanOrNull == true ||
+                releaseObject["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+            ) {
+                continue
+            }
+            val asset = releaseObject["assets"]?.jsonArray?.firstOrNull { item ->
+                item.jsonObject["name"]?.jsonPrimitive?.content == DESKTOP_FILE_NAME
+            } ?: continue
+            val downloadUrl = asset.jsonObject["browser_download_url"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?: continue
+            if (downloadUrl.startsWith("https://github.com/sharipovip/Dorukhona/releases/download/")) {
+                return downloadUrl
+            }
+        }
+        error("No stable Windows release asset found")
+    } finally {
+        connection.disconnect()
+    }
+}
 
 private enum class DesktopDownloadStatus {
     IDLE,
@@ -156,12 +210,30 @@ fun DesktopDownloadCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val downloadUrl = stringResource(R.string.desktop_download_url)
+    val releasesApiUrl = stringResource(R.string.desktop_releases_api_url)
     val manager = remember(context) {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     }
+    val scope = rememberCoroutineScope()
     var downloadId by rememberSaveable { mutableStateOf<Long?>(null) }
     var state by remember { mutableStateOf(DesktopDownloadState()) }
+
+    val startDownload: () -> Unit = {
+        downloadId = null
+        state = DesktopDownloadState(status = DesktopDownloadStatus.RUNNING)
+        scope.launch {
+            runCatching {
+                val resolvedUrl = withContext(Dispatchers.IO) {
+                    resolveLatestDesktopAsset(releasesApiUrl)
+                }
+                enqueueDesktopDownload(context, manager, resolvedUrl)
+            }.onSuccess { id ->
+                downloadId = id
+            }.onFailure {
+                state = DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
+            }
+        }
+    }
 
     LaunchedEffect(downloadId) {
         val id = downloadId ?: return@LaunchedEffect
@@ -256,14 +328,7 @@ fun DesktopDownloadCard(
                         color = MaterialTheme.colorScheme.error,
                     )
                     Button(
-                        onClick = {
-                            runCatching {
-                                downloadId = enqueueDesktopDownload(context, manager, downloadUrl)
-                                state = DesktopDownloadState(status = DesktopDownloadStatus.RUNNING)
-                            }.onFailure {
-                                state = DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
-                            }
-                        },
+                        onClick = startDownload,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.desktop_download_retry))
@@ -272,14 +337,7 @@ fun DesktopDownloadCard(
 
                 DesktopDownloadStatus.IDLE -> {
                     Button(
-                        onClick = {
-                            runCatching {
-                                downloadId = enqueueDesktopDownload(context, manager, downloadUrl)
-                                state = DesktopDownloadState(status = DesktopDownloadStatus.RUNNING)
-                            }.onFailure {
-                                state = DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
-                            }
-                        },
+                        onClick = startDownload,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.desktop_download_action))

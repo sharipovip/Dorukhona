@@ -82,7 +82,7 @@ class CatalogUpdater @Inject constructor(
             .isSuccess
     }
 
-    /** Применить полный снапшот (JSONL.gz). Перезаписывает каталог целиком. */
+    /** Применить полный снапшот (JSONL.gz), сохраняя пользовательские препараты. */
     suspend fun applySnapshot(
         input: InputStream,
         version: String,
@@ -93,7 +93,10 @@ class CatalogUpdater @Inject constructor(
 
         var applied = 0
         catalogDatabase.withTransaction {
-            catalogDao.clearMedicines()
+            // Global catalog refreshes must not erase organization-owned
+            // medicines created offline. They are marked by external_key=custom-…
+            // and have their own sync outbox operation.
+            catalogDao.clearPublishedMedicines()
             val buffer = ArrayList<MedicineEntity>(500)
             readLines(bytes) { line ->
                 // В снапшоте каждая строка — сам препарат (без обёртки op/data).
@@ -145,11 +148,11 @@ class CatalogUpdater @Inject constructor(
                     catalogDao.upsertMedicines(upserts.toList()); changed += upserts.size; upserts.clear()
                 }
                 if (deletes.size >= 50) {
-                    catalogDao.deleteMedicines(deletes.toList()); changed += deletes.size; deletes.clear()
+                    catalogDao.deletePublishedMedicines(deletes.toList()); changed += deletes.size; deletes.clear()
                 }
             }
             if (upserts.isNotEmpty()) { catalogDao.upsertMedicines(upserts); changed += upserts.size }
-            if (deletes.isNotEmpty()) { catalogDao.deleteMedicines(deletes); changed += deletes.size }
+            if (deletes.isNotEmpty()) { catalogDao.deletePublishedMedicines(deletes); changed += deletes.size }
 
             writeMeta(version, expectedSha256)
         }
