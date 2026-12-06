@@ -33,6 +33,7 @@ fun SyncStatusHost(
         cloudConfigured = state.cloudConfigured,
         lastSyncAt = state.lastSyncAt,
         hasError = state.hasError,
+        errorMessage = state.lastError,
         onSyncNow = viewModel::syncNow,
         modifier = modifier,
     )
@@ -79,6 +80,7 @@ fun SyncStatusTopBarAction(
             cloudConfigured = state.cloudConfigured,
             lastSyncAt = state.lastSyncAt,
             hasError = state.hasError,
+            errorMessage = state.lastError,
             onSyncNow = viewModel::syncNow,
             onDismiss = { showDetails = false },
         )

@@ -8,6 +8,7 @@ import com.darmon.app.data.sync.SyncSettings
 import com.darmon.app.di.BaseUrl
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -25,9 +26,20 @@ import com.darmon.app.R
 import com.darmon.app.core.AppStrings
 
 /**
+ * A typed, safe-to-log description of an HTTP failure from the Worker.
+ * Response bodies are deliberately not retained: they may contain backend
+ * details that must not reach the phone UI or logs.
+ */
+class SyncGatewayException(
+    val statusCode: Int,
+    val operation: String,
+    cause: Throwable,
+) : IllegalStateException("Gateway $operation failed (HTTP $statusCode)", cause)
+
+/**
  * Client for the Worker gateway. The normal production path is the gateway;
- * the separate SupabaseCloudApi is retained only as an authenticated direct
- * fallback when API_BASE_URL has not been configured.
+ * the separate SupabaseCloudApi is retained as an authenticated direct
+ * fallback when the gateway is unavailable.
  */
 @Singleton
 class SyncApi @Inject constructor(
@@ -44,9 +56,22 @@ class SyncApi @Inject constructor(
         check(isConfigured) { AppStrings.get(R.string.error_api_not_configured) }
     }
 
+    private suspend fun <T> callGateway(operation: String, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (error: ResponseException) {
+            throw SyncGatewayException(
+                statusCode = error.response.status.value,
+                operation = operation,
+                cause = error,
+            )
+        }
+
     suspend fun manifest(): CatalogManifest {
         requireConfigured()
-        return client.get("$base/v1/catalog/manifest").body()
+        return callGateway("catalog manifest") {
+            client.get("$base/v1/catalog/manifest").body()
+        }
     }
 
     suspend fun push(request: PushRequest): PushResponse {
@@ -54,11 +79,13 @@ class SyncApi @Inject constructor(
         val token = settings.accessTokenValue()
             ?.takeIf { it.isNotBlank() }
             ?: error(AppStrings.get(R.string.sync_error_no_session))
-        return client.post("$base/v1/sync/push") {
-            header("Authorization", "Bearer $token")
-            contentType(ContentType.Application.Json)
-            setBody(request)
-        }.body()
+        return callGateway("push") {
+            client.post("$base/v1/sync/push") {
+                header("Authorization", "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }.body()
+        }
     }
 
     /**
@@ -70,11 +97,13 @@ class SyncApi @Inject constructor(
         val token = settings.accessTokenValue()
             ?.takeIf { it.isNotBlank() }
             ?: error(AppStrings.get(R.string.sync_error_no_session))
-        return client.get("$base/v1/sync/pull") {
-            header("Authorization", "Bearer $token")
-            parameter("pharmacy_id", pharmacyId)
-            if (!cursor.isNullOrBlank()) parameter("cursor", cursor)
-        }.body()
+        return callGateway("pull") {
+            client.get("$base/v1/sync/pull") {
+                header("Authorization", "Bearer $token")
+                parameter("pharmacy_id", pharmacyId)
+                if (!cursor.isNullOrBlank()) parameter("cursor", cursor)
+            }.body()
+        }
     }
 
     /**

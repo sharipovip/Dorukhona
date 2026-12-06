@@ -26,6 +26,7 @@ data class SyncUiState(
     val isOnline: Boolean = false,
     val cloudConfigured: Boolean = false,
     val lastSyncAt: Long = 0L,
+    val lastError: String? = null,
     val hasError: Boolean = false,
 )
 
@@ -59,6 +60,7 @@ class SyncViewModel @Inject constructor(
             isOnline = connection.second,
             cloudConfigured = cloudConfigured,
             lastSyncAt = syncResult.first,
+            lastError = syncResult.second,
             hasError = !syncResult.second.isNullOrBlank() || queue.second > 0,
         )
     }.stateIn(

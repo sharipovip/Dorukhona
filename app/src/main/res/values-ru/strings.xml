@@ -504,6 +504,10 @@
     <string name="sync_error_not_confirmed">Синхронизация не подтверждена</string>
     <string name="sync_error_gateway_push">Не удалось отправить данные на сервер</string>
     <string name="sync_error_direct_push">Не удалось отправить данные в облако</string>
+    <string name="sync_error_direct_pull">Не удалось получить данные из облака</string>
+    <string name="sync_error_gateway_unavailable">Шлюз синхронизации недоступен; данные сохранены на устройстве</string>
+    <string name="sync_error_gateway_not_found">Адрес шлюза синхронизации не найден</string>
+    <string name="sync_error_session_rejected">Сессия сервера отклонена — войдите снова</string>
     <string name="sync_op_rejected">Операция отклонена</string>
     <string name="sync_op_unconfirmed">Операция не подтверждена</string>
     <string name="sync_op_waiting">Ожидание синхронизации</string>

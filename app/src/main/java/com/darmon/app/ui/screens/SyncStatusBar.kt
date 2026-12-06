@@ -124,6 +124,7 @@ fun SyncStatusBar(
     cloudConfigured: Boolean,
     lastSyncAt: Long,
     hasError: Boolean,
+    errorMessage: String? = null,
     onSyncNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -212,6 +213,7 @@ fun SyncStatusDetailsSheet(
     cloudConfigured: Boolean,
     lastSyncAt: Long,
     hasError: Boolean,
+    errorMessage: String? = null,
     onSyncNow: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -307,7 +309,8 @@ fun SyncStatusDetailsSheet(
             )
             if (hasError) {
                 Text(
-                    text = stringResource(R.string.settings_sync_error_hint),
+                    text = errorMessage?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.settings_sync_error_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     fontWeight = FontWeight.Medium,

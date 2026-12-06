@@ -305,6 +305,7 @@ fun SettingsScreen(
                     cloudConfigured = syncState.cloudConfigured,
                     lastSyncAt = syncState.lastSyncAt,
                     hasError = syncState.hasError,
+                    errorMessage = syncState.lastError,
                     onSyncNow = syncViewModel::syncNow,
                     modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
                 )
@@ -364,7 +365,8 @@ fun SettingsScreen(
                 }
                 if (syncState.hasError) {
                     Text(
-                        text = stringResource(R.string.settings_sync_error_hint),
+                        text = syncState.lastError?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.settings_sync_error_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Medium,

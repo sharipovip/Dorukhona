@@ -5,8 +5,10 @@ import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
 import com.darmon.app.data.local.entity.SyncStatus
+import com.darmon.app.data.remote.SupabaseApiException
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.SyncApi
+import com.darmon.app.data.remote.SyncGatewayException
 import com.darmon.app.data.remote.dto.PushRequest
 import com.darmon.app.data.remote.dto.SyncOperationDto
 import com.darmon.app.di.AppVersion
@@ -42,8 +44,9 @@ data class SyncReport(
 
 /**
  * Оркестратор синхронизации:
- *  1) Если задан API_BASE_URL — идёт через защищённый шлюз Cloudflare Worker (100k+ пользователей).
- *  2) Если API_BASE_URL пока не задан, но настроен SUPABASE_URL — синхронизируется напрямую с Supabase (RLS).
+ *  1) Если задан API_BASE_URL — сначала идёт через защищённый шлюз Cloudflare Worker (100k+ пользователей).
+ *  2) При недоступности шлюза или отсутствии API_BASE_URL используется прямой
+ *     Supabase fallback с public key и JWT текущего пользователя (RLS).
  *  3) Если нет интернета — касса и склад продолжают летать из локального SQLite, а чеки ждут в sync_queue.
  */
 @Singleton
@@ -85,23 +88,80 @@ class SyncEngine @Inject constructor(
                     Timber.w(it, "Каталог не обновлён — продолжаем с текущим")
                 }
 
+            // API_BASE_URL is preferred, but it must not turn a temporary Worker
+            // outage into a permanent sync outage. The direct path still uses
+            // only the public Supabase key plus this user's JWT; no service key
+            // is ever placed in the APK.
+            val directToken = settings.accessTokenValue()?.takeIf { it.isNotBlank() }
+            val canUseDirectFallback = supabaseApi.isConfigured && directToken != null
+            var pushFailed = false
+
             runCatching { pushViaGateway() }
                 .onSuccess { (pushed, dups, rejected) ->
                     report = report.copy(pushed = pushed, duplicates = dups, rejected = rejected)
                 }
-                .onFailure {
-                    Timber.w(it, "Отправка через шлюз не удалась")
-                    report = report.copy(
-                        networkError = true,
-                        fatalError = AppStrings.get(R.string.sync_error_gateway_push),
-                    )
+                .onFailure { gatewayError ->
+                    Timber.w(gatewayError, "Отправка через шлюз не удалась; проверяем прямой Supabase fallback")
+                    if (canUseDirectFallback) {
+                        runCatching {
+                            // Gateway may have marked a batch in_flight before
+                            // the connection failed. Re-open it before retrying
+                            // through the idempotent Supabase RPC.
+                            syncQueueDao.resetStuck()
+                            pushDirectToSupabase(directToken)
+                        }
+                            .onSuccess { (pushed, dups, rejected) ->
+                                report = report.copy(
+                                    pushed = pushed,
+                                    duplicates = dups,
+                                    rejected = rejected,
+                                )
+                                Timber.i("Push подтверждён прямым Supabase fallback после ошибки шлюза")
+                            }
+                            .onFailure { directError ->
+                                pushFailed = true
+                                Timber.w(directError, "Прямой fallback push также не удался")
+                                report = report.copy(
+                                    networkError = true,
+                                    fatalError = syncFailureMessage(directError, push = true),
+                                )
+                            }
+                    } else {
+                        pushFailed = true
+                        report = report.copy(
+                            networkError = true,
+                            fatalError = syncFailureMessage(gatewayError, push = true, gateway = true),
+                        )
+                    }
                 }
 
             runCatching { pullViaGateway(pharmacyId) }
                 .onSuccess { count -> report = report.copy(pulledInventory = count) }
-                .onFailure {
-                    Timber.w(it, "Приём дельт через шлюз не удался")
-                    report = report.copy(networkError = true)
+                .onFailure { gatewayError ->
+                    Timber.w(gatewayError, "Приём дельт через шлюз не удался; проверяем прямой Supabase fallback")
+                    if (canUseDirectFallback) {
+                        runCatching { pullDirectFromSupabase(directToken, pharmacyId) }
+                            .onSuccess { count ->
+                                report = report.copy(
+                                    pulledInventory = count,
+                                    networkError = pushFailed,
+                                    fatalError = if (pushFailed) report.fatalError else null,
+                                )
+                                Timber.i("Pull подтверждён прямым Supabase fallback после ошибки шлюза")
+                            }
+                            .onFailure { directError ->
+                                Timber.w(directError, "Прямой fallback pull также не удался")
+                                report = report.copy(
+                                    networkError = true,
+                                    fatalError = report.fatalError ?: syncFailureMessage(directError, push = false),
+                                )
+                            }
+                    } else {
+                        report = report.copy(
+                            networkError = true,
+                            fatalError = report.fatalError ?: syncFailureMessage(gatewayError, push = false, gateway = true),
+                        )
+                    }
                 }
         } else {
             // Прямая синхронизация с Supabase требует действующий токен. Без него
@@ -114,19 +174,22 @@ class SyncEngine @Inject constructor(
                     .onSuccess { (pushed, duplicates, rejected) ->
                         report = report.copy(pushed = pushed, duplicates = duplicates, rejected = rejected)
                     }
-                    .onFailure {
-                        Timber.w(it, "Прямая отправка в Supabase отложена")
+                    .onFailure { error ->
+                        Timber.w(error, "Прямая отправка в Supabase отложена")
                         report = report.copy(
                             networkError = true,
-                            fatalError = AppStrings.get(R.string.sync_error_direct_push),
+                            fatalError = syncFailureMessage(error, push = true),
                         )
                     }
 
                 runCatching { pullDirectFromSupabase(token, pharmacyId) }
                     .onSuccess { count -> report = report.copy(pulledInventory = count) }
-                    .onFailure {
-                        Timber.w(it, "Прямое получение остатков из Supabase отложено")
-                        report = report.copy(networkError = true)
+                    .onFailure { error ->
+                        Timber.w(error, "Прямое получение остатков из Supabase отложено")
+                        report = report.copy(
+                            networkError = true,
+                            fatalError = report.fatalError ?: syncFailureMessage(error, push = false),
+                        )
                     }
             }
         }
@@ -176,6 +239,28 @@ class SyncEngine @Inject constructor(
             )
         }
         return report
+    }
+
+    private fun syncFailureMessage(error: Throwable, push: Boolean, gateway: Boolean = false): String {
+        if (error.message == AppStrings.get(R.string.sync_error_no_session)) {
+            return AppStrings.get(R.string.sync_error_no_session)
+        }
+
+        val status = when (error) {
+            is SyncGatewayException -> error.statusCode
+            is SupabaseApiException -> error.statusCode
+            else -> null
+        }
+        return when {
+            status == 401 || status == 403 -> AppStrings.get(R.string.sync_error_session_rejected)
+            gateway && status == 404 ->
+                AppStrings.get(R.string.sync_error_gateway_not_found)
+            gateway || error is SyncGatewayException ->
+                AppStrings.get(R.string.sync_error_gateway_unavailable)
+            else -> AppStrings.get(
+                if (push) R.string.sync_error_direct_push else R.string.sync_error_direct_pull,
+            )
+        }
     }
 
     private suspend fun refreshAccessTokenIfNeeded() {
