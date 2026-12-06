@@ -123,9 +123,9 @@ private fun enqueueDesktopDownload(
 
 /**
  * Direct Windows installer download with a visible system notification and an
- * in-app percentage. It intentionally does not open a browser or a private
- * GitHub HTML/release page: the public Supabase Storage object is downloaded
- * into the app's Downloads folder.
+ * in-app percentage. It intentionally does not open a browser or a GitHub
+ * HTML page: the public GitHub Release asset is downloaded directly into the
+ * app's Downloads folder.
  */
 @Composable
 fun DesktopDownloadCard(

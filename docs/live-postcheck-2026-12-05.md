@@ -89,9 +89,19 @@ Executed with a transaction and rolled back where applicable:
 - Real mobile JWT login/refresh and 401 retry.
 - Deployed Cloudflare Worker routes and service secret.
 - GitHub Actions, GitHub Secrets, Cloudflare Secrets, APK/EXE release builds.
-  A push-triggered desktop run was attempted, but stopped before compilation because
-  the repository does not currently expose the required public Supabase key to Actions;
-  the service-role upload step therefore remains unverified.
+  Earlier desktop runs stopped at the legacy Supabase upload step; the workflow now
+  uses GitHub Release assets instead, and the next successful run must verify them.
 - Destructive or successful business-operation fixtures against production
   data. No production rows were deleted or intentionally changed by the tests
   recorded above.
+
+## Follow-up — GitHub Release installer
+
+- The Android installer URL now points to the public stable GitHub Release asset
+  `releases/latest/download/Dorukhona-Setup.exe`.
+- The desktop workflow no longer uploads the installer to Supabase Storage; it
+  publishes the versioned and stable assets through `softprops/action-gh-release`.
+- A read-only live check found no objects in `storage.objects` for the legacy
+  `desktop-downloads` bucket. The bucket is now unused; Supabase protects storage
+  tables from direct SQL deletion, so its empty container can be removed manually
+  from the Supabase Storage dashboard if desired.

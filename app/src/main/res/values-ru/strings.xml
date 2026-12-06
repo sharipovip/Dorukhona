@@ -25,7 +25,7 @@
     <string name="legal_open_terms">Открыть пользовательское соглашение</string>
     <string name="legal_privacy_url">https://sharipovdonish.github.io/Dorukhona-/privacy-policy-ru.html</string>
     <string name="legal_terms_url">https://sharipovdonish.github.io/Dorukhona-/terms-of-use-ru.html</string>
-    <string name="desktop_download_url">https://nfvduzoouqbgnzqqaupz.supabase.co/storage/v1/object/public/desktop-downloads/Dorukhona-Setup.exe</string>
+    <string name="desktop_download_url">https://github.com/sharipovdonish/Dorukhona-/releases/latest/download/Dorukhona-Setup.exe</string>
     <string name="desktop_download_description">Установщик Windows 10/11 для директора аптеки</string>
     <string name="desktop_download_action">Скачать EXE</string>
     <string name="desktop_download_progress">%1$d%% · %2$s из %3$s</string>

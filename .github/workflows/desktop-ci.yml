@@ -9,8 +9,8 @@ name: Desktop (Windows EXE)
 #
 #  Что получается на выходе:
 #    * Dorukhona-Setup-<версия>.exe — установщик (ярлык на рабочем столе и в «Пуск»)
-#    * Dorukhona-Setup.exe — стабильное имя в публичном Supabase Storage для
-#      прямой загрузки из Android; GitHub Release остаётся копией для истории.
+#    * Dorukhona-Setup.exe — стабильное имя GitHub Release asset для прямой
+#      загрузки из Android; Supabase Storage для установщика не используется.
 #
 #  Требования к машине: Windows 10/11, 64-бит. Windows 7/8.1 не поддерживаются
 #  современным Compose Desktop и JDK 17 — это ограничение платформы, а не
@@ -155,55 +155,6 @@ jobs:
           # directly without opening the GitHub Releases HTML page.
           Copy-Item -LiteralPath $exe -Destination "build/installer/Dorukhona-Setup.exe" -Force
           Get-Item $exe, "build/installer/Dorukhona-Setup.exe" | Select-Object FullName, Length
-
-      - name: Опубликовать EXE в публичное Supabase Storage
-        shell: pwsh
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          $url = "$env:SUPABASE_URL".Trim().TrimEnd('/')
-          if ($url.EndsWith('/rest/v1')) { $url = $url.Substring(0, $url.Length - 8).TrimEnd('/') }
-          $key = "$env:SUPABASE_SERVICE_ROLE_KEY".Trim()
-          if ([string]::IsNullOrWhiteSpace($url) -or [string]::IsNullOrWhiteSpace($key)) {
-            throw "Для публикации EXE нужны Secrets SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY."
-          }
-          $objectUrl = "$url/storage/v1/object/desktop-downloads/Dorukhona-Setup.exe"
-          $headers = @{
-            apikey = $key
-            Authorization = "Bearer $key"
-            "x-upsert" = "true"
-          }
-          try {
-            # Supabase Storage uses POST for a raw upload. x-upsert=true makes
-            # the stable object replaceable on every release; PUT is reserved
-            # for the update route and returns 400 when the object is absent.
-            Invoke-RestMethod `
-              -Uri $objectUrl `
-              -Method Post `
-              -Headers $headers `
-              -ContentType "application/vnd.microsoft.portable-executable" `
-              -InFile "desktop/build/installer/Dorukhona-Setup.exe" | Out-Null
-          } catch {
-            $details = $_.ErrorDetails.Message
-            $response = $_.Exception.Response
-            if ([string]::IsNullOrWhiteSpace($details) -and $null -ne $response) {
-              $stream = $response.GetResponseStream()
-              if ($null -ne $stream) {
-                $reader = [System.IO.StreamReader]::new($stream)
-                try {
-                  $details = $reader.ReadToEnd()
-                } finally {
-                  $reader.Dispose()
-                }
-              }
-            }
-            if ([string]::IsNullOrWhiteSpace($details)) {
-              $details = $_.Exception.Message
-            }
-            throw "Не удалось опубликовать EXE в Supabase Storage: $details"
-          }
-          Write-Host "Публичный EXE обновлён в Supabase Storage"
 
       - name: Вычислить SHA-256
         shell: pwsh
