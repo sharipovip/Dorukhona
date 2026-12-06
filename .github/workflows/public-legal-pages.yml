@@ -40,7 +40,12 @@ jobs:
             exit 1
           fi
 
+      # enablement lets the first successful run create/configure the Pages
+      # site instead of failing with "Get Pages site failed" when Settings →
+      # Pages has not been initialized yet.
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/jekyll-build-pages@v1
         with:
           source: ./docs
