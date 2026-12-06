@@ -2,6 +2,11 @@ name: Public legal pages
 
 # Публикует документы, которые используются ссылками из Android.
 # До внесения реального контакта оператора публикация специально блокируется.
+#
+# Перед первым запуском владелец репозитория должен один раз выбрать
+# Settings → Pages → Build and deployment → Source: GitHub Actions.
+# GITHUB_TOKEN не может сам создать Pages site: попытка сделать это из workflow
+# заканчивается "Resource not accessible by integration".
 
 on:
   push:
@@ -40,12 +45,10 @@ jobs:
             exit 1
           fi
 
-      # enablement lets the first successful run create/configure the Pages
-      # site instead of failing with "Get Pages site failed" when Settings →
-      # Pages has not been initialized yet.
+      # Pages must already be enabled in repository settings. Do not pass
+      # enablement: true here: creating the Pages site is an administrator
+      # operation that GITHUB_TOKEN is deliberately not allowed to perform.
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/jekyll-build-pages@v1
         with:
           source: ./docs
