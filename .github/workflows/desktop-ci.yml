@@ -72,7 +72,64 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Подготовить WiX 3.x для jpackage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          function Find-WixTool([string]$name) {
+            $command = Get-Command $name -ErrorAction SilentlyContinue
+            if ($command) { return $command.Source }
+
+            $roots = @(
+              $env:WIX,
+              "${env:WIX}\bin",
+              "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin",
+              "${env:ProgramFiles(x86)}\WiX Toolset v3.11\bin",
+              "${env:ChocolateyToolsLocation}\wixtoolset\tools",
+              "${env:ChocolateyToolsLocation}\wixtoolset\tools\bin"
+            ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+
+            $roots += @(Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset v*" -Directory -ErrorAction SilentlyContinue |
+              ForEach-Object { Join-Path $_.FullName "bin" })
+
+            foreach ($root in ($roots | Select-Object -Unique)) {
+              $candidate = Join-Path $root $name
+              if (Test-Path $candidate) { return (Resolve-Path $candidate).Path }
+            }
+            return $null
+          }
+
+          $candle = Find-WixTool "candle.exe"
+          $light = Find-WixTool "light.exe"
+          if (-not $candle -or -not $light) {
+            Write-Host "WiX 3.x не найден — устанавливаем wixtoolset без запроса старой версии."
+            choco install wixtoolset -y --no-progress --force
+            if ($LASTEXITCODE -ne 0) {
+              throw "Chocolatey не смог установить WiX Toolset."
+            }
+            # Chocolatey обновляет PATH только для новых процессов; повторно
+            # ищем инструменты по стандартным каталогам в этом же шаге.
+            $candle = Find-WixTool "candle.exe"
+            $light = Find-WixTool "light.exe"
+          }
+
+          if (-not $candle -or -not $light) {
+            throw "Для jpackage нужны WiX 3.x candle.exe и light.exe, но они не найдены."
+          }
+
+          $wixDirs = @(
+            (Split-Path $candle -Parent),
+            (Split-Path $light -Parent)
+          ) | Select-Object -Unique
+          foreach ($dir in $wixDirs) {
+            $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:Path = "$dir;$env:Path"
+          }
+          Write-Host "WiX подготовлен: candle=$candle; light=$light"
+
       # Production EXE должен знать один Supabase-проект и, если задан,
+
       # Cloudflare gateway. Если Supabase secrets не заданы, сборка останавливается,
       # а не выпускает установщик с экраном ручного подключения к произвольному проекту.
       - name: Встроить обязательные настройки production-сервера

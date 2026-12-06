@@ -12,7 +12,7 @@ import com.darmon.app.core.customers.CustomerJournal
 import com.darmon.app.core.payments.QrPaymentConfig
 import com.darmon.app.core.payments.QrPaymentSettings
 import com.darmon.app.core.favorites.FavoritesStore
-import com.darmon.app.data.local.LoyaltyPendingRegistration
+import com.darmon.app.data.local.PendingLoyaltyRegistration
 import com.darmon.app.data.local.LoyaltyPendingRegistrationStore
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.entity.MedicineEntity
