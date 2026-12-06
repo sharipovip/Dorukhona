@@ -54,8 +54,20 @@ The live migration history contains these newly applied migrations:
 - Refresh-token rotation remains enabled by the provider configuration.
 - Redirect allow-list contains only the application confirmation/reset URI
   schemes currently configured in Supabase.
-- The site URL is still the existing localhost value and must be set to the
-  real production web URL before web-based Auth flows are released.
+- The site URL is now `https://dorukhona.tj`, matching `supabase/config.toml`.
+  The application confirmation/reset URI schemes remain on the redirect allow-list.
+
+## Follow-up — 2026-12-06
+
+- Applied additive migration `desktop_download_bucket` to the live project.
+- Verified the public `desktop-downloads` bucket: 500 MiB limit, EXE/octet-stream
+  MIME types, public read enabled. The CI-only upload step publishes the stable
+  `Dorukhona-Setup.exe` object; no service key is embedded in a client.
+- Auth remains configured for mandatory e-mail confirmation. A recovery request
+  reached Supabase Auth but the provider returned `unexpected_failure` while
+  sending the recovery e-mail; this is an SMTP/provider configuration issue,
+  not a client credential-validation response. The Android client now hides the
+  raw transport JSON and shows a localized retry message.
 
 ## Read-only/rollback-safe runtime checks
 
@@ -77,6 +89,9 @@ Executed with a transaction and rolled back where applicable:
 - Real mobile JWT login/refresh and 401 retry.
 - Deployed Cloudflare Worker routes and service secret.
 - GitHub Actions, GitHub Secrets, Cloudflare Secrets, APK/EXE release builds.
+  A push-triggered desktop run was attempted, but stopped before compilation because
+  the repository does not currently expose the required public Supabase key to Actions;
+  the service-role upload step therefore remains unverified.
 - Destructive or successful business-operation fixtures against production
   data. No production rows were deleted or intentionally changed by the tests
   recorded above.

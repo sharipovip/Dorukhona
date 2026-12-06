@@ -37,8 +37,11 @@ Runtime/build configuration:
 
 - `SUPABASE_URL`
 - `SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` — used only by the CI upload step to replace the
+  public `desktop-downloads/Dorukhona-Setup.exe` object; it is never written to
+  `config.properties`, the EXE, or the Android APK.
 
-Desktop must never receive `SUPABASE_SERVICE_ROLE_KEY`.
+The desktop application itself must never receive `SUPABASE_SERVICE_ROLE_KEY`.
 
 ## Supabase/Auth provider
 

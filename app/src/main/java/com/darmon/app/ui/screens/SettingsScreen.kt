@@ -57,6 +57,7 @@ import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
 import com.darmon.app.data.repository.SessionInfo
+import com.darmon.app.ui.components.DesktopDownloadCard
 import com.darmon.app.ui.sync.SyncIssuesDialog
 import com.darmon.app.ui.sync.SyncViewModel
 import com.darmon.app.ui.theme.AccentRed
@@ -77,7 +78,6 @@ fun SettingsScreen(
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
     val privacyUrl = stringResource(R.string.legal_privacy_url)
     val termsUrl = stringResource(R.string.legal_terms_url)
-    val desktopDownloadUrl = stringResource(R.string.desktop_download_url)
 
     fun openExternalUrl(url: String) {
         runCatching {
@@ -418,24 +418,9 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
-                    onClick = { openExternalUrl(desktopDownloadUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(stringResource(R.string.desktop_download_title))
-                }
-                Text(
-                    text = stringResource(R.string.desktop_download_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.desktop_download_details),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+
+            DesktopDownloadCard()
 
             SettingsCard(title = stringResource(R.string.legal_documents_title)) {
                 OutlinedButton(

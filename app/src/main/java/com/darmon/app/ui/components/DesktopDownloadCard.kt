@@ -1,0 +1,271 @@
+package com.darmon.app.ui.components
+
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.darmon.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+
+private const val DESKTOP_FILE_NAME = "Dorukhona-Setup.exe"
+private const val DESKTOP_MIME_TYPE = "application/vnd.microsoft.portable-executable"
+
+private enum class DesktopDownloadStatus {
+    IDLE,
+    RUNNING,
+    COMPLETE,
+    FAILED,
+}
+
+private data class DesktopDownloadState(
+    val status: DesktopDownloadStatus = DesktopDownloadStatus.IDLE,
+    val progress: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val uri: Uri? = null,
+)
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "%.1f KB".format(java.util.Locale.US, kb)
+    val mb = kb / 1024.0
+    return "%.1f MB".format(java.util.Locale.US, mb)
+}
+
+private fun queryDownload(manager: DownloadManager, id: Long): DesktopDownloadState {
+    val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+    cursor.use {
+        if (!it.moveToFirst()) {
+            return DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
+        }
+
+        val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+        val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+        val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+        val progress = if (total > 0L) {
+            ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
+
+        return when (status) {
+            DownloadManager.STATUS_SUCCESSFUL -> DesktopDownloadState(
+                status = DesktopDownloadStatus.COMPLETE,
+                progress = 100,
+                downloadedBytes = downloaded,
+                totalBytes = total,
+                uri = manager.getUriForDownloadedFile(id),
+            )
+            DownloadManager.STATUS_FAILED -> DesktopDownloadState(
+                status = DesktopDownloadStatus.FAILED,
+                progress = progress,
+                downloadedBytes = downloaded,
+                totalBytes = total,
+            )
+            else -> DesktopDownloadState(
+                status = DesktopDownloadStatus.RUNNING,
+                progress = progress,
+                downloadedBytes = downloaded,
+                totalBytes = total,
+            )
+        }
+    }
+}
+
+private fun enqueueDesktopDownload(
+    context: Context,
+    manager: DownloadManager,
+    url: String,
+): Long {
+    val request = DownloadManager.Request(Uri.parse(url))
+        .setTitle(DESKTOP_FILE_NAME)
+        .setDescription(context.getString(R.string.desktop_download_description))
+        .setMimeType(DESKTOP_MIME_TYPE)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setAllowedOverMetered(true)
+        .setAllowedOverRoaming(false)
+        // App-specific external storage needs no storage permission and is still
+        // visible to the user through the system download notification.
+        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, DESKTOP_FILE_NAME)
+    return manager.enqueue(request)
+}
+
+/**
+ * Direct Windows installer download with a visible system notification and an
+ * in-app percentage. It intentionally does not open a browser or a private
+ * GitHub HTML/release page: the public Supabase Storage object is downloaded
+ * into the app's Downloads folder.
+ */
+@Composable
+fun DesktopDownloadCard(
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val downloadUrl = stringResource(R.string.desktop_download_url)
+    val manager = remember(context) {
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
+    var downloadId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var state by remember { mutableStateOf(DesktopDownloadState()) }
+
+    LaunchedEffect(downloadId) {
+        val id = downloadId ?: return@LaunchedEffect
+        while (isActive) {
+            state = withContext(Dispatchers.IO) { queryDownload(manager, id) }
+            if (state.status == DesktopDownloadStatus.COMPLETE ||
+                state.status == DesktopDownloadStatus.FAILED
+            ) {
+                break
+            }
+            delay(500L)
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.desktop_download_title),
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.desktop_download_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.desktop_download_details),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            when (state.status) {
+                DesktopDownloadStatus.RUNNING -> {
+                    LinearProgressIndicator(
+                        progress = { state.progress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.desktop_download_progress,
+                            state.progress,
+                            formatBytes(state.downloadedBytes),
+                            if (state.totalBytes > 0L) formatBytes(state.totalBytes) else "?",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                DesktopDownloadStatus.COMPLETE -> {
+                    Text(
+                        text = stringResource(R.string.desktop_download_done),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            state.uri?.let { uri ->
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, DESKTOP_MIME_TYPE)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        },
+                        enabled = state.uri != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.desktop_download_open))
+                    }
+                }
+
+                DesktopDownloadStatus.FAILED -> {
+                    Text(
+                        text = stringResource(R.string.desktop_download_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(
+                        onClick = {
+                            runCatching {
+                                downloadId = enqueueDesktopDownload(context, manager, downloadUrl)
+                                state = DesktopDownloadState(status = DesktopDownloadStatus.RUNNING)
+                            }.onFailure {
+                                state = DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.desktop_download_retry))
+                    }
+                }
+
+                DesktopDownloadStatus.IDLE -> {
+                    Button(
+                        onClick = {
+                            runCatching {
+                                downloadId = enqueueDesktopDownload(context, manager, downloadUrl)
+                                state = DesktopDownloadState(status = DesktopDownloadStatus.RUNNING)
+                            }.onFailure {
+                                state = DesktopDownloadState(status = DesktopDownloadStatus.FAILED)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.desktop_download_action))
+                    }
+                }
+            }
+
+            if (state.status == DesktopDownloadStatus.IDLE) {
+                Spacer(Modifier.height(1.dp))
+            }
+        }
+    }
+}

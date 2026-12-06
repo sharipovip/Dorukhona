@@ -75,6 +75,7 @@ import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.data.repository.AuthRepository
 import com.darmon.app.data.repository.EmailConfirmationRequiredException
+import com.darmon.app.ui.components.DesktopDownloadCard
 import com.darmon.app.ui.theme.BrandGreen
 import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenVibrant
@@ -186,7 +187,6 @@ fun LoginScreen(
 
     val privacyUrl = stringResource(R.string.legal_privacy_url)
     val termsUrl = stringResource(R.string.legal_terms_url)
-    val desktopDownloadUrl = stringResource(R.string.desktop_download_url)
     val emailRequiredText = stringResource(R.string.auth_email_required)
     val emailInvalidText = stringResource(R.string.auth_email_invalid)
     val legalRequiredText = stringResource(R.string.auth_legal_required)
@@ -652,36 +652,7 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(8.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
-                TextButton(
-                    onClick = { openExternalUrl(desktopDownloadUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.desktop_download_title),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(R.string.desktop_download_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = stringResource(R.string.desktop_download_details),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
+            DesktopDownloadCard()
 
             Spacer(Modifier.height(18.dp))
             Text(

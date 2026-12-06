@@ -12,6 +12,7 @@ import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.entity.PharmacyEntity
 import com.darmon.app.data.local.entity.StaffEntity
+import com.darmon.app.data.remote.SupabaseApiException
 import com.darmon.app.data.remote.SupabaseAuthResponse
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.SyncApi
@@ -78,6 +79,39 @@ class AuthRepository @Inject constructor(
 
     private fun localizedContext(): Context =
         com.darmon.app.core.AppLocale.contextFor(appContext, com.darmon.app.core.AppLocale.current(appContext))
+
+    private fun findSupabaseError(error: Throwable): SupabaseApiException? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<SupabaseApiException>()
+            .firstOrNull()
+
+    /**
+     * Supabase/Ktor exceptions contain a URL and a JSON body. Such text is
+     * useful in logs but unusable on a phone: it exposes transport details and
+     * leaves the user with codes like `unexpected_failure`. Convert only known
+     * Auth outcomes to localized, actionable messages.
+     */
+    private fun friendlyAuthFailure(error: Throwable, fallback: Int): IllegalStateException {
+        val apiError = findSupabaseError(error)
+        val code = apiError?.errorCode.orEmpty().lowercase()
+        val operation = apiError?.operation.orEmpty()
+        val messageRes = when {
+            code == "invalid_credentials" || code == "invalid_grant" ->
+                R.string.error_invalid_credentials
+            code == "email_not_confirmed" || code == "email_not_verified" ->
+                R.string.auth_email_not_confirmed
+            code == "user_already_exists" || code == "email_exists" ->
+                R.string.auth_email_already_registered
+            operation == "password recovery" &&
+                (code == "over_email_send_rate_limit" || code == "email_rate_limit_exceeded") ->
+                R.string.auth_recovery_rate_limited
+            operation == "password recovery" &&
+                (code == "unexpected_failure" || (apiError?.statusCode ?: 0) >= 500) ->
+                R.string.auth_recovery_email_failed
+            else -> fallback
+        }
+        return IllegalStateException(localizedContext().getString(messageRes), error)
+    }
 
     val sessionFlow: Flow<SessionInfo> = combine(
         syncSettings.staffId,
@@ -197,6 +231,7 @@ class AuthRepository @Inject constructor(
                     )
                     staffDao.upsert(entity)
                     activateSession(entity, chosenPharmacyId, auth)
+                    clearPendingRegistration(cleanEmail)
                     syncScheduler.syncNow()
                     return@runCatching entity
                 } else {
@@ -218,7 +253,10 @@ class AuthRepository @Inject constructor(
         // Офлайн-проверка по локальной базе SQLite. Если кэш пуст, не скрываем
         // полезную ошибку Supabase общим сообщением «аккаунт не найден».
         val cached = staffDao.byEmail(cleanEmail)
-            ?: throw onlineFailure ?: IllegalStateException(localizedContext().getString(R.string.auth_no_local_account))
+            ?: throw onlineFailure?.let {
+                friendlyAuthFailure(it, R.string.auth_no_local_account)
+            }
+            ?: IllegalStateException(localizedContext().getString(R.string.auth_no_local_account))
         check(cached.isActive) { localizedContext().getString(R.string.auth_account_blocked) }
         val expectedHash = hashPassword(cleanEmail, password)
         check(cached.passwordHash == null || cached.passwordHash == expectedHash) {
@@ -297,16 +335,34 @@ class AuthRepository @Inject constructor(
                 legalConsentAt = legalConsentAt,
             )
         }.getOrElse { error ->
+            val apiError = findSupabaseError(error)
+            val code = apiError?.errorCode.orEmpty().lowercase()
+            if (code == "user_already_exists" || code == "email_exists") {
+                // This also repairs an onboarding attempt made by an older APK:
+                // Supabase may already contain the Auth user while that APK did
+                // not persist the pharmacy form before showing an error.
+                savePendingRegistration(pendingRegistration)
+                runCatching {
+                    supabaseApi.resendSignupConfirmation(
+                        email = cleanEmail,
+                        emailRedirectTo = "com.darmon.app://auth/confirm",
+                    )
+                }.onFailure { resendError ->
+                    Timber.w(resendError, "Не удалось повторно отправить письмо подтверждения")
+                }
+                throw EmailConfirmationRequiredException(
+                    texts.getString(R.string.auth_signup_existing),
+                )
+            }
             Timber.w(error, "Регистрация в Supabase не удалась")
-            throw IllegalStateException(
-                localizedContext().getString(R.string.auth_signup_failed),
-                error,
-            )
+            throw friendlyAuthFailure(error, R.string.auth_signup_failed)
         }
 
-        userId = signUp.user?.id
-            ?: error(localizedContext().getString(R.string.auth_error_no_user_id))
-        sessionAuth = signUp
+        // При обязательном подтверждении e-mail Supabase может вернуть
+        // успешный signup без session/access token и без объекта user. Это
+        // нормальный pending-flow: user id понадобится только после входа
+        // подтверждённого пользователя, поэтому не показываем ложное
+        // «Корбар муайян нашуд» до проверки access token.
         val accessToken = signUp.accessToken
         if (accessToken.isNullOrBlank()) {
             savePendingRegistration(pendingRegistration)
@@ -315,6 +371,10 @@ class AuthRepository @Inject constructor(
                 localizedContext().getString(R.string.auth_signup_pending),
             )
         }
+
+        userId = signUp.user?.id
+            ?: error(localizedContext().getString(R.string.auth_error_no_user_id))
+        sessionAuth = signUp
 
         // Если bootstrap прервётся, pending-запись позволит завершить его
         // после обычного входа тем же e-mail и паролем.
@@ -491,7 +551,11 @@ class AuthRepository @Inject constructor(
             texts.getString(R.string.auth_email_invalid)
         }
         if (supabaseApi.isConfigured) {
-            supabaseApi.sendPasswordRecovery(cleanEmail)
+            runCatching { supabaseApi.sendPasswordRecovery(cleanEmail) }
+                .getOrElse { error ->
+                    Timber.w(error, "Не удалось отправить письмо восстановления")
+                    throw friendlyAuthFailure(error, R.string.auth_recovery_email_failed)
+                }
         } else {
             error(texts.getString(R.string.auth_reset_unavailable))
         }
@@ -499,7 +563,11 @@ class AuthRepository @Inject constructor(
 
     suspend fun updatePasswordFromRecovery(recoveryToken: String, newPassword: String): Result<Unit> = runCatching {
         require(newPassword.length >= 8) { localizedContext().getString(R.string.auth_password_too_short) }
-        supabaseApi.updatePassword(recoveryToken, newPassword)
+        runCatching { supabaseApi.updatePassword(recoveryToken, newPassword) }
+            .getOrElse { error ->
+                Timber.w(error, "Не удалось сохранить новый пароль")
+                throw friendlyAuthFailure(error, R.string.auth_recovery_update_failed)
+            }
     }
 
     /** Создание аккаунта сотрудника директором внутри своей аптеки. */

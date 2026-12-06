@@ -251,9 +251,6 @@ create table if not exists public.medicines (
   image_url         text,                 -- R2 URL / ключ объекта
   unit              text not null default 'шт',
   is_prescription   boolean not null default false,
-  category_key      text not null default 'other',
-  is_otc            boolean not null default true,
-  dose_mg           numeric(14,4) not null default 0,
   is_marked         boolean not null default false,   -- подлежит маркировке
   is_active         boolean not null default true,
   version           bigint not null default 1,
@@ -1494,20 +1491,6 @@ alter table public.medicines
   add column if not exists last_seen_in_registry_at timestamptz,
   -- стабильный ключ слияния из источников (registry_number + manufacturer + dosage)
   add column if not exists external_key      text;
-
--- Derived fields used by the Android no-prescription storefront and by the
--- offline catalog publisher. Keep them in the single-file bootstrap too.
-alter table public.medicines
-  add column if not exists category_key      text not null default 'other',
-  add column if not exists is_otc            boolean not null default false,
-  add column if not exists dose_mg           numeric(14,4) not null default 0;
-update public.medicines
-   set is_otc = not is_prescription
- where is_otc is distinct from (not is_prescription);
-alter table public.medicines alter column is_otc set default true;
-create index if not exists idx_med_catalog_category
-  on public.medicines(category_key, is_otc)
-  where deleted_at is null and is_active;
 
 -- именно CONSTRAINT (а не частичный индекс): его понимают и ON CONFLICT в SQL,
 -- и PostgREST-параметр on_conflict=external_key при публикации из пайплайна
@@ -3448,11 +3431,11 @@ grant execute on function public.fetch_pharmacy_electricity_settings_v1(uuid,uui
 -- Client-card POS integration (no item-level history and no customer id in sales).
 -- The QR is a random opaque token; no passport/date-of-birth/gender is collected.
 
--- Remove the unused draft registration signature with unnecessary personal fields.
-revoke all on function public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean) from public,anon,authenticated;
-drop function if exists public.register_loyalty_customer(uuid,uuid,text,text,text,integer,text,text,text,boolean);
-alter table public.loyalty_customers drop column if exists birth_year;
-alter table public.loyalty_customers drop column if exists gender;
+-- Compatibility-first rollout: keep the legacy registration overload and legacy
+-- columns during the client migration window. Dropping them here would destroy
+-- live customer data and would make an older APK fail immediately. A later,
+-- separately reviewed cleanup migration may remove them after all clients are
+-- upgraded and a data-retention decision is approved.
 
 create or replace function public.register_loyalty_customer(
   p_id uuid, p_home_pharmacy_id uuid, p_first_name text, p_last_name text,
@@ -3664,9 +3647,714 @@ grant execute on function public.get_loyalty_monthly_summary_v1(uuid,uuid,uuid,i
 
 -- <<< END 0016_loyalty_pos_summary.sql
 
+
+--
+-- >>> BEGIN 0017_security_hardening.sql
+-- Source: supabase/migrations/0017_security_hardening.sql
+--
 -- =============================================================================
--- -- 0019_secure_director_bootstrap_legal_consent.sql
+-- Dorukhona 0017: security hardening and partition-safe grants
+--
+-- This migration is intentionally additive and does not delete business data.
+-- It closes direct anonymous access to maintenance functions and applies RLS to
+-- every current/future fact partition. The parent-table policies remain the
+-- source of the business rules; child policies prevent direct partition access
+-- from bypassing them.
 -- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 1. Secure one fact partition.
+--    This is an internal helper called by ensure_monthly_partitions().
+-- -----------------------------------------------------------------------------
+create or replace function public.fn_secure_fact_partition(p_partition regclass)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  v_schema text;
+  v_name text;
+  v_parent text;
+begin
+  select n.nspname, c.relname
+    into v_schema, v_name
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where c.oid = p_partition;
+
+  if v_schema <> 'public' or v_name is null then
+    raise exception 'unsupported partition';
+  end if;
+
+  select parent.relname
+    into v_parent
+  from pg_inherits i
+  join pg_class child on child.oid = i.inhrelid
+  join pg_class parent on parent.oid = i.inhparent
+  join pg_namespace child_ns on child_ns.oid = child.relnamespace
+  where i.inhrelid = p_partition
+    and child_ns.nspname = 'public';
+
+  if v_parent is null or v_parent not in ('sales', 'sale_items', 'stock_movements') then
+    raise exception 'unsupported fact partition: %', v_name;
+  end if;
+
+  execute format('alter table public.%I enable row level security', v_name);
+  execute format('alter table public.%I force row level security', v_name);
+
+  -- No anonymous access to fact partitions. Authenticated access remains
+  -- narrowly granted and is always filtered by the policies below.
+  execute format('revoke all on table public.%I from anon', v_name);
+  execute format('revoke all on table public.%I from authenticated', v_name);
+  execute format('grant select on table public.%I to authenticated', v_name);
+
+  if v_parent = 'sales' then
+    execute format('grant insert, update on table public.%I to authenticated', v_name);
+
+    execute format('drop policy if exists sales_partition_select on public.%I', v_name);
+    execute format(
+      'create policy sales_partition_select on public.%I for select to authenticated using (public.can_read_pharmacy(pharmacy_id))',
+      v_name
+    );
+
+    execute format('drop policy if exists sales_partition_insert on public.%I', v_name);
+    execute format(
+      'create policy sales_partition_insert on public.%I for insert to authenticated with check (public.can_read_pharmacy(pharmacy_id) and cashier_id = public.my_staff_id())',
+      v_name
+    );
+
+    execute format('drop policy if exists sales_partition_update on public.%I', v_name);
+    execute format(
+      'create policy sales_partition_update on public.%I for update to authenticated using (public.can_write_stock(pharmacy_id)) with check (public.can_write_stock(pharmacy_id))',
+      v_name
+    );
+  elsif v_parent = 'sale_items' then
+    execute format('grant insert on table public.%I to authenticated', v_name);
+
+    execute format('drop policy if exists sale_items_partition_select on public.%I', v_name);
+    execute format(
+      'create policy sale_items_partition_select on public.%I for select to authenticated using (public.can_read_pharmacy(pharmacy_id))',
+      v_name
+    );
+
+    execute format('drop policy if exists sale_items_partition_insert on public.%I', v_name);
+    execute format(
+      'create policy sale_items_partition_insert on public.%I for insert to authenticated with check (public.can_read_pharmacy(pharmacy_id) and exists (select 1 from public.sales s where s.id = sale_id and s.occurred_at = public.%I.occurred_at and s.pharmacy_id = public.%I.pharmacy_id and s.cashier_id = public.my_staff_id()))',
+      v_name, v_name, v_name
+    );
+  else
+    -- stock_movements is append-only for clients. Only SELECT is granted;
+    -- inserts are performed by the atomic server RPC/Worker with service_role.
+    execute format('drop policy if exists stock_movements_partition_select on public.%I', v_name);
+    execute format(
+      'create policy stock_movements_partition_select on public.%I for select to authenticated using (public.can_read_pharmacy(pharmacy_id))',
+      v_name
+    );
+  end if;
+
+  execute format('grant all on table public.%I to service_role', v_name);
+end $$;
+
+-- Apply to every existing child, including *_default.
+do $$
+declare
+  v_partition regclass;
+begin
+  for v_partition in
+    select i.inhrelid::regclass
+    from pg_inherits i
+    join pg_class parent on parent.oid = i.inhparent
+    join pg_namespace parent_ns on parent_ns.oid = parent.relnamespace
+    where parent_ns.nspname = 'public'
+      and parent.relname in ('sales', 'sale_items', 'stock_movements')
+    order by i.inhrelid::regclass::text
+  loop
+    perform public.fn_secure_fact_partition(v_partition);
+  end loop;
+end $$;
+
+-- -----------------------------------------------------------------------------
+-- 2. Ensure future partitions receive the same protection.
+-- -----------------------------------------------------------------------------
+create or replace function public.ensure_monthly_partitions(p_behind int default 1, p_ahead int default 3)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_tables text[] := array['sales','sale_items','stock_movements'];
+  v_tbl text;
+  v_month date;
+  v_start date;
+  v_end date;
+  v_child text;
+  v_partition regclass;
+begin
+  if p_behind is null or p_ahead is null or p_behind not between 0 and 24 or p_ahead not between 1 and 24 then
+    raise exception 'partition horizon is out of range' using errcode = '22023';
+  end if;
+
+  v_start := (date_trunc('month', now() at time zone 'utc') - make_interval(months => p_behind))::date;
+  v_end := (date_trunc('month', now() at time zone 'utc') + make_interval(months => p_ahead + 1))::date;
+
+  foreach v_tbl in array v_tables loop
+    v_month := v_start;
+    while v_month < v_end loop
+      v_child := v_tbl || '_' || to_char(v_month, 'YYYY_MM');
+      execute format(
+        'create table if not exists public.%I partition of public.%I for values from (%L) to (%L)',
+        v_child, v_tbl, v_month, (v_month + interval '1 month')::date
+      );
+      v_partition := to_regclass(format('public.%I', v_child));
+      perform public.fn_secure_fact_partition(v_partition);
+      v_month := (v_month + interval '1 month')::date;
+    end loop;
+
+    v_child := v_tbl || '_default';
+    if to_regclass(format('public.%I', v_child)) is null then
+      execute format('create table public.%I partition of public.%I default', v_child, v_tbl);
+    end if;
+    v_partition := to_regclass(format('public.%I', v_child));
+    perform public.fn_secure_fact_partition(v_partition);
+  end loop;
+end $$;
+
+-- Internal/cron-only function. service_role is retained for controlled server
+-- maintenance; public clients must not be able to create partitions.
+revoke all on function public.ensure_monthly_partitions(integer, integer) from public, anon, authenticated;
+grant execute on function public.ensure_monthly_partitions(integer, integer) to service_role;
+revoke all on function public.fn_secure_fact_partition(regclass) from public, anon, authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- 3. Narrow SECURITY DEFINER execution privileges.
+-- -----------------------------------------------------------------------------
+-- RLS predicates need these two helpers for authenticated queries, but anon
+-- must not call them as a public API.
+revoke all on function public.can_read_pharmacy(uuid) from public, anon;
+revoke all on function public.can_write_stock(uuid) from public, anon;
+grant execute on function public.can_read_pharmacy(uuid), public.can_write_stock(uuid) to authenticated;
+
+-- Bootstrap is a user-facing authenticated operation with its own auth.uid()
+-- check. It must never be callable by anon.
+revoke all on function public.bootstrap_organization(uuid,text,uuid,text,text,text) from public, anon;
+grant execute on function public.bootstrap_organization(uuid,text,uuid,text,text,text) to authenticated;
+
+-- Trigger and maintenance helpers are not RPC endpoints.
+revoke all on function public.fn_after_stock_movement() from public, anon, authenticated;
+revoke all on function public.fn_audit_changes() from public, anon, authenticated;
+revoke all on function public.fn_track_price_change() from public, anon, authenticated;
+revoke all on function public.fn_recalc_inventory(uuid,uuid) from public, anon, authenticated;
+revoke all on function public.fn_recalc_pairs(jsonb) from public, anon, authenticated;
+revoke all on function public.fn_prune_snapshots(integer) from public, anon, authenticated;
+revoke all on function public.fn_storage_usage(uuid) from public, anon, authenticated;
+revoke all on function public.fn_me() from public, anon;
+grant execute on function public.fn_me() to authenticated;
+
+-- Catalog manifest is intentionally public, but explicitly rather than through
+-- the default PUBLIC function privilege.
+revoke all on function public.fn_catalog_manifest() from public;
+grant execute on function public.fn_catalog_manifest() to anon, authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- 4. Prevent direct anonymous table access to fact data and internal tables.
+-- -----------------------------------------------------------------------------
+revoke all on public.processed_operations from anon, authenticated;
+revoke all on public.sync_conflicts from anon, authenticated;
+revoke all on public.audit_log from anon, authenticated;
+
+comment on function public.fn_secure_fact_partition(regclass) is
+  'Internal helper: enables RLS and installs policies on a sales/sale_items/stock_movements child partition.';
+comment on function public.ensure_monthly_partitions(integer, integer) is
+  'Cron/service maintenance only. Validates horizon and secures every created child partition.';
+
+-- <<< END 0017_security_hardening.sql
+
+
+--
+-- >>> BEGIN 0018_atomic_sync.sql
+-- Source: supabase/migrations/0018_atomic_sync.sql
+--
+-- =============================================================================
+-- Dorukhona 0018: authenticated atomic sync contract
+--
+-- All client sale/return/stock operations go through one SECURITY DEFINER
+-- transaction. The caller is identified by auth.uid(); org/pharmacy/role are
+-- derived from staff_profiles, never trusted from the request body.
+--
+-- The operation is inserted into processed_operations before side effects. If
+-- a concurrent retry wins the unique key, it returns the stored result. If the
+-- transaction fails, the marker rolls back together with all side effects.
+-- =============================================================================
+
+create or replace function public.apply_sync_operation_v1(p_operation jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_staff public.staff_profiles;
+  v_operation_id uuid;
+  v_type text;
+  v_payload jsonb;
+  v_sale jsonb;
+  v_item jsonb;
+  v_items jsonb;
+  v_pharmacy_id uuid;
+  v_client_uuid uuid;
+  v_occurred_at timestamptz;
+  v_sale_id uuid;
+  v_return_id uuid;
+  v_target_id uuid;
+  v_target_user_id uuid;
+  v_medicine_id uuid;
+  v_batch_id uuid;
+  v_qty numeric;
+  v_price numeric;
+  v_purchase_price numeric;
+  v_discount numeric;
+  v_total numeric;
+  v_subtotal numeric;
+  v_total_discount numeric;
+  v_payment_method public.payment_method;
+  v_result jsonb;
+  v_duplicate_result jsonb;
+  v_inserted boolean;
+  v_row_count integer;
+begin
+  if v_user_id is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if p_operation is null or jsonb_typeof(p_operation) <> 'object' then
+    raise exception 'invalid_sync_operation' using errcode = '22023';
+  end if;
+
+  v_type := nullif(btrim(p_operation ->> 'type'), '');
+  v_payload := coalesce(p_operation -> 'payload', '{}'::jsonb);
+  v_client_uuid := nullif(p_operation ->> 'client_uuid', '')::uuid;
+  if v_client_uuid is null or v_type is null or jsonb_typeof(v_payload) <> 'object' then
+    raise exception 'invalid_sync_operation_fields' using errcode = '22023';
+  end if;
+
+  select s.* into v_staff
+  from public.staff_profiles s
+  where s.user_id = v_user_id
+    and s.is_active
+    and s.deleted_at is null
+  order by s.created_at
+  limit 1;
+  if v_staff.id is null then
+    raise exception 'staff_profile_not_found' using errcode = '42501';
+  end if;
+
+  -- Reserve the idempotency key before any business side effect.
+  insert into public.processed_operations(
+    client_uuid, op_type, pharmacy_id, device_uuid, staff_id, result
+  ) values (
+    v_client_uuid, v_type, null,
+    nullif(left(coalesce(p_operation ->> 'device_id', v_payload ->> 'device_id'), 128), ''),
+    v_staff.id,
+    jsonb_build_object('status', 'processing', 'client_uuid', v_client_uuid)
+  ) on conflict (client_uuid) do nothing;
+
+  if not found then
+    select result into v_duplicate_result
+    from public.processed_operations
+    where client_uuid = v_client_uuid;
+    return jsonb_build_object(
+      'status', 'duplicate',
+      'client_uuid', v_client_uuid,
+      'result', coalesce(v_duplicate_result, '{}'::jsonb)
+    );
+  end if;
+
+  if v_type = 'sale' then
+    v_sale := v_payload -> 'sale';
+    v_items := v_payload -> 'items';
+    if v_sale is null or jsonb_typeof(v_sale) <> 'object'
+       or v_items is null or jsonb_typeof(v_items) <> 'array'
+       or jsonb_array_length(v_items) = 0 then
+      raise exception 'sale_requires_head_and_items' using errcode = '22023';
+    end if;
+
+    v_pharmacy_id := nullif(v_sale ->> 'pharmacy_id', '')::uuid;
+    if v_pharmacy_id is null then
+      raise exception 'sale_pharmacy_required' using errcode = '22023';
+    end if;
+    if not exists (
+      select 1 from public.pharmacies p
+      where p.id = v_pharmacy_id and p.org_id = v_staff.org_id
+        and p.is_active and p.deleted_at is null
+    ) or (v_staff.role::text <> 'director' and v_staff.pharmacy_id is distinct from v_pharmacy_id) then
+      raise exception 'sale_pharmacy_access_denied' using errcode = '42501';
+    end if;
+    if nullif(v_sale ->> 'cashier_id', '') is not null
+       and (v_sale ->> 'cashier_id')::uuid <> v_staff.id then
+      raise exception 'sale_cashier_mismatch' using errcode = '42501';
+    end if;
+
+    v_occurred_at := coalesce(
+      nullif(v_sale ->> 'occurred_at', '')::timestamptz,
+      nullif(p_operation ->> 'occurred_at', '')::timestamptz
+    );
+    if v_occurred_at is null then
+      raise exception 'sale_occurred_at_required' using errcode = '22023';
+    end if;
+    if nullif(v_sale ->> 'total_amount', '') is null then
+      raise exception 'sale_total_required' using errcode = '22023';
+    end if;
+
+    v_total := (v_sale ->> 'total_amount')::numeric;
+    v_total_discount := coalesce(nullif(v_sale ->> 'discount_amount', '')::numeric, 0);
+    v_subtotal := coalesce(nullif(v_sale ->> 'subtotal', '')::numeric, v_total + v_total_discount);
+    if v_total < 0 or v_total_discount < 0 or v_subtotal < 0 then
+      raise exception 'sale_amounts_invalid' using errcode = '22023';
+    end if;
+    v_payment_method := coalesce(nullif(lower(v_sale ->> 'payment_method'), '')::public.payment_method, 'cash');
+    v_sale_id := coalesce(nullif(v_sale ->> 'id', '')::uuid, gen_random_uuid());
+
+    insert into public.sales(
+      id, client_uuid, pharmacy_id, cashier_id, shift_id, receipt_no,
+      subtotal, total_discount, total_amount, payment_method,
+      note, device_uuid, occurred_at
+    ) values (
+      v_sale_id, v_client_uuid, v_pharmacy_id, v_staff.id,
+      nullif(v_sale ->> 'shift_id', '')::uuid,
+      nullif(left(v_sale ->> 'receipt_no', 160), ''),
+      v_subtotal, v_total_discount, v_total, v_payment_method,
+      nullif(left(v_sale ->> 'note', 1000), ''),
+      nullif(left(coalesce(v_sale ->> 'device_id', p_operation ->> 'device_id'), 128), ''),
+      v_occurred_at
+    );
+
+    for v_item in select value from jsonb_array_elements(v_items) loop
+      v_medicine_id := nullif(v_item ->> 'medicine_id', '')::uuid;
+      v_qty := nullif(v_item ->> 'quantity', '')::numeric;
+      v_price := coalesce(nullif(v_item ->> 'price_at_sale', '')::numeric, 0);
+      v_purchase_price := coalesce(nullif(v_item ->> 'purchase_price', '')::numeric, 0);
+      v_discount := coalesce(nullif(v_item ->> 'discount', '')::numeric, 0);
+      if v_medicine_id is null or v_qty is null or v_qty <= 0
+         or v_price < 0 or v_purchase_price < 0 or v_discount < 0 then
+        raise exception 'sale_item_invalid' using errcode = '22023';
+      end if;
+      v_batch_id := nullif(v_item ->> 'batch_id', '')::uuid;
+
+      insert into public.sale_items(
+        id, sale_id, pharmacy_id, occurred_at, medicine_id, batch_id,
+        medicine_name, quantity, price_at_sale, purchase_price, discount
+      ) values (
+        coalesce(nullif(v_item ->> 'id', '')::uuid, gen_random_uuid()),
+        v_sale_id, v_pharmacy_id, v_occurred_at, v_medicine_id, v_batch_id,
+        left(coalesce(nullif(v_item ->> 'medicine_name', ''), v_medicine_id::text), 220),
+        v_qty, v_price, v_purchase_price, v_discount
+      );
+
+      insert into public.stock_movements(
+        client_uuid, pharmacy_id, medicine_id, batch_id, movement_type,
+        qty_delta, unit_cost, retail_price, ref_type, ref_id,
+        reason, created_by, device_uuid, occurred_at
+      ) values (
+        v_client_uuid, v_pharmacy_id, v_medicine_id, v_batch_id, 'sale',
+        -v_qty, v_purchase_price, v_price, 'sale', v_sale_id,
+        'продажа', v_staff.id,
+        nullif(left(coalesce(v_sale ->> 'device_id', p_operation ->> 'device_id'), 128), ''),
+        v_occurred_at
+      );
+    end loop;
+
+    v_result := jsonb_build_object(
+      'status', 'applied', 'client_uuid', v_client_uuid,
+      'server_id', v_sale_id, 'pharmacy_id', v_pharmacy_id
+    );
+
+  elsif v_type in ('stock_receipt', 'write_off', 'stocktake') then
+    if v_staff.role::text not in ('director', 'manager', 'pharmacist') then
+      raise exception 'stock_operation_role_denied' using errcode = '42501';
+    end if;
+    v_pharmacy_id := nullif(coalesce(v_payload ->> 'pharmacy_id', v_payload -> 'sale' ->> 'pharmacy_id'), '')::uuid;
+    v_medicine_id := nullif(v_payload ->> 'medicine_id', '')::uuid;
+    v_qty := nullif(v_payload ->> 'quantity_delta', '')::numeric;
+    if v_pharmacy_id is null or v_medicine_id is null or v_qty is null then
+      raise exception 'stock_operation_fields_required' using errcode = '22023';
+    end if;
+    if not exists (
+      select 1 from public.pharmacies p
+      where p.id = v_pharmacy_id and p.org_id = v_staff.org_id
+        and p.is_active and p.deleted_at is null
+    ) or (v_staff.role::text <> 'director' and v_staff.pharmacy_id is distinct from v_pharmacy_id) then
+      raise exception 'stock_pharmacy_access_denied' using errcode = '42501';
+    end if;
+    if v_type = 'stock_receipt' then
+      if v_qty <= 0 then raise exception 'receipt_quantity_must_be_positive' using errcode = '22023'; end if;
+    elsif v_type = 'write_off' then
+      if v_qty > 0 then v_qty := -v_qty; end if;
+      if v_qty = 0 then raise exception 'write_off_quantity_must_be_nonzero' using errcode = '22023'; end if;
+    elsif v_qty = 0 then
+      -- A stocktake with no delta is a valid idempotent no-op. It still gets
+      -- recorded in processed_operations, but must not create a zero movement.
+      v_result := jsonb_build_object(
+        'status', 'applied', 'client_uuid', v_client_uuid,
+        'pharmacy_id', v_pharmacy_id, 'no_op', true
+      );
+    end if;
+    if v_result is null then
+      v_occurred_at := coalesce(
+        nullif(v_payload ->> 'occurred_at', '')::timestamptz,
+        nullif(p_operation ->> 'occurred_at', '')::timestamptz,
+        clock_timestamp()
+      );
+
+      insert into public.stock_movements(
+        client_uuid, pharmacy_id, medicine_id, movement_type, qty_delta,
+        unit_cost, retail_price, ref_type, reason, created_by, device_uuid, occurred_at
+      ) values (
+        v_client_uuid, v_pharmacy_id, v_medicine_id,
+        case when v_type = 'stock_receipt' then 'receipt' else v_type end::public.movement_type,
+        v_qty,
+        nullif(v_payload ->> 'purchase_price', '')::numeric,
+        nullif(v_payload ->> 'retail_price', '')::numeric,
+        'sync', left(coalesce(v_payload ->> 'reason', v_type), 300), v_staff.id,
+        nullif(left(p_operation ->> 'device_id', 128), ''), v_occurred_at
+      );
+      v_result := jsonb_build_object(
+        'status', 'applied', 'client_uuid', v_client_uuid,
+        'pharmacy_id', v_pharmacy_id
+      );
+    end if;
+
+  elsif v_type = 'sale_return' then
+    if v_staff.role::text not in ('director', 'manager', 'pharmacist', 'cashier') then
+      raise exception 'return_role_denied' using errcode = '42501';
+    end if;
+    v_pharmacy_id := nullif(v_payload ->> 'pharmacy_id', '')::uuid;
+    v_return_id := nullif(v_payload ->> 'return_id', '')::uuid;
+    v_items := v_payload -> 'items';
+    if v_pharmacy_id is null or v_return_id is null or v_items is null
+       or jsonb_typeof(v_items) <> 'array' or jsonb_array_length(v_items) = 0 then
+      raise exception 'return_fields_required' using errcode = '22023';
+    end if;
+    if not exists (
+      select 1 from public.pharmacies p
+      where p.id = v_pharmacy_id and p.org_id = v_staff.org_id
+        and p.is_active and p.deleted_at is null
+    ) or (v_staff.role::text <> 'director' and v_staff.pharmacy_id is distinct from v_pharmacy_id) then
+      raise exception 'return_pharmacy_access_denied' using errcode = '42501';
+    end if;
+    if nullif(v_payload ->> 'sale_id', '') is not null and not exists (
+      select 1 from public.sales s
+      where s.id = (v_payload ->> 'sale_id')::uuid and s.pharmacy_id = v_pharmacy_id
+    ) then
+      raise exception 'return_sale_not_found' using errcode = '23503';
+    end if;
+    v_occurred_at := coalesce(
+      nullif(v_payload ->> 'occurred_at', '')::timestamptz,
+      nullif(p_operation ->> 'occurred_at', '')::timestamptz,
+      clock_timestamp()
+    );
+    v_payment_method := coalesce(nullif(lower(v_payload ->> 'payment_method'), '')::public.payment_method, 'cash');
+    insert into public.sale_returns(
+      id, client_uuid, sale_id, pharmacy_id, cashier_id, shift_id,
+      total_amount, payment_method, reason, device_uuid, occurred_at
+    ) values (
+      v_return_id, v_client_uuid, nullif(v_payload ->> 'sale_id', '')::uuid,
+      v_pharmacy_id, v_staff.id, nullif(v_payload ->> 'shift_id', '')::uuid,
+      coalesce(nullif(v_payload ->> 'total_amount', '')::numeric, 0), v_payment_method,
+      left(nullif(v_payload ->> 'reason', ''), 300),
+      nullif(left(p_operation ->> 'device_id', 128), ''), v_occurred_at
+    );
+
+    for v_item in select value from jsonb_array_elements(v_items) loop
+      v_medicine_id := nullif(v_item ->> 'medicine_id', '')::uuid;
+      v_qty := nullif(v_item ->> 'quantity', '')::numeric;
+      if v_medicine_id is null or v_qty is null or v_qty <= 0 then
+        raise exception 'return_item_invalid' using errcode = '22023';
+      end if;
+      v_batch_id := nullif(v_item ->> 'batch_id', '')::uuid;
+      insert into public.sale_return_items(
+        id, return_id, pharmacy_id, medicine_id, batch_id, quantity, price_at_sale
+      ) values (
+        coalesce(nullif(v_item ->> 'id', '')::uuid, gen_random_uuid()),
+        v_return_id, v_pharmacy_id, v_medicine_id, v_batch_id, v_qty,
+        coalesce(nullif(v_item ->> 'price_at_sale', '')::numeric, 0)
+      );
+      insert into public.stock_movements(
+        client_uuid, pharmacy_id, medicine_id, batch_id, movement_type,
+        qty_delta, retail_price, ref_type, ref_id, reason, created_by,
+        device_uuid, occurred_at
+      ) values (
+        v_client_uuid, v_pharmacy_id, v_medicine_id, v_batch_id, 'return',
+        v_qty, nullif(v_item ->> 'price_at_sale', '')::numeric,
+        'return', v_return_id, 'возврат покупателя', v_staff.id,
+        nullif(left(p_operation ->> 'device_id', 128), ''), v_occurred_at
+      );
+    end loop;
+    v_result := jsonb_build_object(
+      'status', 'applied', 'client_uuid', v_client_uuid,
+      'server_id', v_return_id, 'pharmacy_id', v_pharmacy_id
+    );
+
+  elsif v_type = 'staff_upsert' then
+    if v_staff.role::text <> 'director' then
+      raise exception 'staff_write_role_denied' using errcode = '42501';
+    end if;
+    v_target_user_id := nullif(v_payload ->> 'user_id', '')::uuid;
+    v_pharmacy_id := nullif(v_payload ->> 'pharmacy_id', '')::uuid;
+    if v_target_user_id is null or v_pharmacy_id is null
+       or nullif(btrim(v_payload ->> 'full_name'), '') is null then
+      raise exception 'staff_fields_required' using errcode = '22023';
+    end if;
+    if not exists (select 1 from auth.users u where u.id = v_target_user_id) then
+      raise exception 'auth_user_not_found' using errcode = '23503';
+    end if;
+    if not exists (
+      select 1 from public.pharmacies p
+      where p.id = v_pharmacy_id and p.org_id = v_staff.org_id and p.is_active and p.deleted_at is null
+    ) then
+      raise exception 'staff_pharmacy_access_denied' using errcode = '42501';
+    end if;
+    if lower(coalesce(v_payload ->> 'role', 'cashier')) = 'director' then
+      raise exception 'staff_director_role_requires_owner_flow' using errcode = '42501';
+    end if;
+    v_target_id := coalesce(nullif(v_payload ->> 'id', '')::uuid, gen_random_uuid());
+    insert into public.staff_profiles(
+      id, user_id, org_id, pharmacy_id, full_name, role, phone, is_active, created_by
+    ) values (
+      v_target_id, v_target_user_id, v_staff.org_id, v_pharmacy_id,
+      left(btrim(v_payload ->> 'full_name'), 160),
+      lower(coalesce(v_payload ->> 'role', 'cashier'))::public.staff_role,
+      nullif(left(v_payload ->> 'phone', 32), ''), true, v_staff.id
+    ) on conflict (user_id) where deleted_at is null do update set
+      org_id = excluded.org_id,
+      pharmacy_id = excluded.pharmacy_id,
+      full_name = excluded.full_name,
+      role = excluded.role,
+      phone = excluded.phone,
+      is_active = true,
+      deleted_at = null,
+      updated_at = now();
+    select s.id into v_target_id from public.staff_profiles s
+    where s.user_id = v_target_user_id and s.deleted_at is null;
+    v_result := jsonb_build_object(
+      'status', 'applied', 'client_uuid', v_client_uuid,
+      'server_id', v_target_id, 'pharmacy_id', v_pharmacy_id
+    );
+
+  else
+    raise exception 'unsupported_sync_operation_type' using errcode = '22023';
+  end if;
+
+  update public.processed_operations
+  set pharmacy_id = v_pharmacy_id,
+      result = v_result,
+      processed_at = clock_timestamp()
+  where client_uuid = v_client_uuid;
+
+  return v_result;
+end $$;
+
+revoke all on function public.apply_sync_operation_v1(jsonb) from public, anon;
+grant execute on function public.apply_sync_operation_v1(jsonb) to authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- Stable cursor-based inventory pull.
+-- -----------------------------------------------------------------------------
+create or replace function public.pull_inventory_delta_v1(
+  p_pharmacy_id uuid,
+  p_after_updated_at timestamptz default null,
+  p_after_id uuid default null,
+  p_limit integer default 500
+) returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_staff public.staff_profiles;
+  v_high_water timestamptz := clock_timestamp();
+  v_rows jsonb := '[]'::jsonb;
+  v_count integer := 0;
+  v_has_more boolean := false;
+  v_last_updated_at timestamptz;
+  v_last_id uuid;
+begin
+  if v_user_id is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
+  if p_pharmacy_id is null or p_limit is null or p_limit not between 1 and 500 then
+    raise exception 'invalid_pull_arguments' using errcode = '22023';
+  end if;
+  select s.* into v_staff from public.staff_profiles s
+  where s.user_id = v_user_id and s.is_active and s.deleted_at is null
+  order by s.created_at limit 1;
+  if v_staff.id is null then raise exception 'staff_profile_not_found' using errcode = '42501'; end if;
+  if not exists (
+    select 1 from public.pharmacies p
+    where p.id = p_pharmacy_id and p.org_id = v_staff.org_id
+      and p.is_active and p.deleted_at is null
+  ) or (v_staff.role::text <> 'director' and v_staff.pharmacy_id is distinct from p_pharmacy_id) then
+    raise exception 'pull_pharmacy_access_denied' using errcode = '42501';
+  end if;
+
+  select count(*)::integer into v_count
+  from public.inventory i
+  where i.pharmacy_id = p_pharmacy_id
+    and i.server_updated_at <= v_high_water
+    and (
+      p_after_updated_at is null
+      or (i.server_updated_at, i.id) > (p_after_updated_at, coalesce(p_after_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    );
+  v_has_more := v_count > p_limit;
+
+  select coalesce(jsonb_agg(to_jsonb(page) order by page.server_updated_at, page.id), '[]'::jsonb)
+    into v_rows
+  from (
+    select i.id, i.medicine_id, i.quantity, i.retail_price, i.purchase_price,
+           i.min_threshold, i.server_updated_at
+    from public.inventory i
+    where i.pharmacy_id = p_pharmacy_id
+      and i.server_updated_at <= v_high_water
+      and (
+        p_after_updated_at is null
+        or (i.server_updated_at, i.id) > (p_after_updated_at, coalesce(p_after_id, '00000000-0000-0000-0000-000000000000'::uuid))
+      )
+    order by i.server_updated_at, i.id
+    limit p_limit
+  ) page;
+
+  if jsonb_array_length(v_rows) > 0 then
+    select (value ->> 'server_updated_at')::timestamptz, (value ->> 'id')::uuid
+      into v_last_updated_at, v_last_id
+    from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+    order by ord desc limit 1;
+  end if;
+
+  return jsonb_build_object(
+    'server_time', v_high_water,
+    'inventory', v_rows,
+    'has_more', v_has_more,
+    'next_cursor', case when v_has_more and v_last_id is not null
+      then v_last_updated_at::text || '|' || v_last_id::text else null end
+  );
+end $$;
+
+revoke all on function public.pull_inventory_delta_v1(uuid,timestamptz,uuid,integer) from public, anon;
+grant execute on function public.pull_inventory_delta_v1(uuid,timestamptz,uuid,integer) to authenticated, service_role;
+
+comment on function public.apply_sync_operation_v1(jsonb) is
+  'Authenticated atomic sale/return/stock/staff sync. Idempotency marker and all side effects share one transaction.';
+comment on function public.pull_inventory_delta_v1(uuid,timestamptz,uuid,integer) is
+  'Tenant-checked inventory delta with a stable (server_updated_at,id) cursor and a server high-water mark.';
+
+-- <<< END 0018_atomic_sync.sql
+
+
+--
+-- >>> BEGIN 0019_secure_director_bootstrap_legal_consent.sql
+-- Source: supabase/migrations/0019_secure_director_bootstrap_legal_consent.sql
+--
 -- =============================================================================
 -- Дорухона / Dorukhona · 0019: secure director bootstrap + legal audit
 --
@@ -3887,3 +4575,88 @@ begin
     raise exception 'bootstrap_organization_v2 was not created';
   end if;
 end $$;
+
+-- <<< END 0019_secure_director_bootstrap_legal_consent.sql
+
+
+--
+-- >>> BEGIN 0020_catalog_derived_fields.sql
+-- Source: supabase/migrations/0020_catalog_derived_fields.sql
+--
+-- =============================================================================
+-- Дорухона / Dorukhona — Миграция 0020
+-- Derived catalog fields used by Android category/OTC screens and publisher.
+-- =============================================================================
+
+alter table public.medicines
+  add column if not exists category_key text not null default 'other',
+  add column if not exists is_otc boolean not null default false,
+  add column if not exists dose_mg numeric(14,4) not null default 0;
+
+-- Existing rows predate the derived fields.  Preserve their established
+-- prescription flag rather than treating every legacy row as OTC.
+update public.medicines
+   set is_otc = not is_prescription
+ where is_otc is distinct from (not is_prescription);
+
+alter table public.medicines
+  alter column is_otc set default true;
+
+create index if not exists idx_med_catalog_category
+  on public.medicines(category_key, is_otc)
+  where deleted_at is null and is_active;
+
+comment on column public.medicines.category_key is
+  'Stable symptom/category key generated by tools/catalog/categories.py.';
+comment on column public.medicines.is_otc is
+  'Derived OTC flag used for the no-prescription storefront; not a medical recommendation.';
+comment on column public.medicines.dose_mg is
+  'Largest parsed dose in mg for deterministic catalog sorting; zero means not parsed.';
+
+-- <<< END 0020_catalog_derived_fields.sql
+
+
+--
+-- >>> BEGIN 0021_desktop_download_bucket.sql
+-- Source: supabase/migrations/0021_desktop_download_bucket.sql
+--
+-- =============================================================================
+-- Dorukhona / 0021: public desktop installer download
+--
+-- The repository is private, so a GitHub Release asset cannot be downloaded by
+-- an unauthenticated Android DownloadManager. Keep the EXE in a dedicated
+-- public bucket instead. Only the CI service secret can upload/replace it;
+-- clients receive a read-only public URL and never receive service_role.
+-- =============================================================================
+
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.schemata where schema_name = 'storage'
+  ) then
+    raise notice 'storage schema is not available (local PostgreSQL); desktop bucket creation skipped';
+    return;
+  end if;
+
+  insert into storage.buckets (
+    id,
+    name,
+    public,
+    file_size_limit,
+    allowed_mime_types
+  )
+  values (
+    'desktop-downloads',
+    'desktop-downloads',
+    true,
+    524288000,
+    array['application/vnd.microsoft.portable-executable', 'application/octet-stream']
+  )
+  on conflict (id) do update
+    set name = excluded.name,
+        public = true,
+        file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+end $$;
+
+-- <<< END 0021_desktop_download_bucket.sql

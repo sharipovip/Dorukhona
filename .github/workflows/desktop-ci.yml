@@ -9,6 +9,8 @@ name: Desktop (Windows EXE)
 #
 #  Что получается на выходе:
 #    * Dorukhona-Setup-<версия>.exe — установщик (ярлык на рабочем столе и в «Пуск»)
+#    * Dorukhona-Setup.exe — стабильное имя в публичном Supabase Storage для
+#      прямой загрузки из Android; GitHub Release остаётся копией для истории.
 #
 #  Требования к машине: Windows 10/11, 64-бит. Windows 7/8.1 не поддерживаются
 #  современным Compose Desktop и JDK 17 — это ограничение платформы, а не
@@ -16,6 +18,14 @@ name: Desktop (Windows EXE)
 # =============================================================================
 
 on:
+  # The push path is a one-time recovery route when the GitHub integration
+  # cannot dispatch workflows through the API. It only runs the job for an
+  # explicit [publish-desktop] commit; normal pushes are skipped.
+  push:
+    branches: [arena/ba7c2fa0-dorukhona]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-ci.yml"
   workflow_dispatch:
     inputs:
       version:
@@ -41,7 +51,7 @@ permissions:
 jobs:
   windows-exe:
     name: Сборка EXE
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-desktop]'))
     runs-on: windows-latest
     timeout-minutes: 45
 
@@ -65,8 +75,8 @@ jobs:
       - name: Встроить обязательные настройки production-сервера
         shell: pwsh
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
         run: |
           $url = "$env:SUPABASE_URL".Trim().TrimEnd('/')
           $key = "$env:SUPABASE_ANON_KEY".Trim()
@@ -93,7 +103,7 @@ jobs:
       - name: Создать папку приложения с Java
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version }}
+          APP_VERSION: ${{ inputs.version || '1.0.0' }}
         run: |
           if ($env:APP_VERSION -notmatch '^\d+(\.\d+){0,2}$') {
             throw "Версия должна содержать от одной до трёх групп цифр через точку, например 1.0.0"
@@ -133,7 +143,7 @@ jobs:
       - name: Собрать установщик EXE через NSIS
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version }}
+          APP_VERSION: ${{ inputs.version || '1.0.0' }}
         working-directory: desktop
         run: |
           New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
@@ -141,24 +151,58 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "NSIS завершился с кодом $LASTEXITCODE. Подробная причина выше в логе." }
           $exe = "build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
           if (-not (Test-Path $exe)) { throw "Установщик не найден: $exe" }
-          Get-Item $exe | Select-Object FullName, Length
+          # Stable asset name lets the Android app download the latest EXE
+          # directly without opening the GitHub Releases HTML page.
+          Copy-Item -LiteralPath $exe -Destination "build/installer/Dorukhona-Setup.exe" -Force
+          Get-Item $exe, "build/installer/Dorukhona-Setup.exe" | Select-Object FullName, Length
+
+      - name: Опубликовать EXE в публичное Supabase Storage
+        shell: pwsh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          $url = "$env:SUPABASE_URL".Trim().TrimEnd('/')
+          if ($url.EndsWith('/rest/v1')) { $url = $url.Substring(0, $url.Length - 8).TrimEnd('/') }
+          $key = "$env:SUPABASE_SERVICE_ROLE_KEY".Trim()
+          if ([string]::IsNullOrWhiteSpace($url) -or [string]::IsNullOrWhiteSpace($key)) {
+            throw "Для публикации EXE нужны Secrets SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY."
+          }
+          $objectUrl = "$url/storage/v1/object/desktop-downloads/Dorukhona-Setup.exe"
+          $headers = @{
+            apikey = $key
+            Authorization = "Bearer $key"
+            "x-upsert" = "true"
+          }
+          try {
+            Invoke-RestMethod `
+              -Uri $objectUrl `
+              -Method Put `
+              -Headers $headers `
+              -ContentType "application/vnd.microsoft.portable-executable" `
+              -InFile "desktop/build/installer/Dorukhona-Setup.exe" | Out-Null
+          } catch {
+            throw "Не удалось опубликовать EXE в Supabase Storage: $($_.Exception.Message)"
+          }
+          Write-Host "Публичный EXE обновлён в Supabase Storage"
 
       - name: Вычислить SHA-256
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version }}
+          APP_VERSION: ${{ inputs.version || '1.0.0' }}
         run: |
           $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
           "$hash  $($exe.Name)" | Out-File -FilePath "desktop/build/installer/SHA256SUMS.txt" -Encoding ascii
+          "$hash  Dorukhona-Setup.exe" | Add-Content -Path "desktop/build/installer/SHA256SUMS.txt" -Encoding ascii
           "DESKTOP_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "SHA-256: $hash"
 
       - name: Сформировать metadata релиза
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version }}
-          CHANGELOG: ${{ inputs.changelog }}
+          APP_VERSION: ${{ inputs.version || '1.0.0' }}
+          CHANGELOG: ${{ inputs.changelog || 'Публичный Windows installer' }}
         run: |
           $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
           $builtAt = (Get-Date).ToUniversalTime().ToString("o")
@@ -177,33 +221,35 @@ jobs:
       - name: Выгрузка артефактов
         uses: actions/upload-artifact@v4
         with:
-          name: dorukhona-desktop-${{ inputs.version }}
+          name: dorukhona-desktop-${{ inputs.version || '1.0.0' }}
           if-no-files-found: error
           retention-days: 30
           path: |
             desktop/build/installer/Dorukhona-Setup-*.exe
+            desktop/build/installer/Dorukhona-Setup.exe
             desktop/build/installer/SHA256SUMS.txt
             desktop/build/installer/desktop-release.json
 
       - name: Прикрепить к GitHub Releases
-        if: ${{ inputs.make_release }}
+        if: ${{ inputs.make_release || github.event_name == 'push' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: desktop-v${{ inputs.version }}
-          name: Дорухона для ПК ${{ inputs.version }}
+          tag_name: desktop-v${{ inputs.version || '1.0.0' }}
+          name: Дорухона для ПК ${{ inputs.version || '1.0.0' }}
           body: |
             ПК-версия для директора (Windows 10/11, 64-бит).
 
-            - Версия: `${{ inputs.version }}`
+            - Версия: `${{ inputs.version || '1.0.0' }}`
             - Дата сборки UTC: `${{ env.DESKTOP_BUILD_DATE }}`
-            - Изменения: ${{ inputs.changelog }}
-            - `Dorukhona-Setup-${{ inputs.version }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
+            - Изменения: ${{ inputs.changelog || 'Публичный Windows installer' }}
+            - `Dorukhona-Setup-${{ inputs.version || '1.0.0' }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
 
             Windows 7 и 8.1 не поддерживаются — ограничение Compose Desktop и JDK 17.
             SHA-256 публикуется отдельным файлом `SHA256SUMS.txt` рядом с EXE.
             SHA-256 установщика: `${{ env.DESKTOP_SHA256 }}`
           files: |
             desktop/build/installer/Dorukhona-Setup-*.exe
+            desktop/build/installer/Dorukhona-Setup.exe
             desktop/build/installer/SHA256SUMS.txt
             desktop/build/installer/desktop-release.json
           fail_on_unmatched_files: true

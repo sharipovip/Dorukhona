@@ -15,6 +15,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -34,6 +35,58 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.darmon.app.R
 import com.darmon.app.core.AppStrings
+
+/**
+ * Ошибка Auth/REST с уже разобранным кодом Supabase.
+ * Сырые URL и тела ответа намеренно не попадают в message: этот объект может
+ * дойти до UI, а пользователю нужны понятные локализованные подсказки.
+ */
+class SupabaseApiException(
+    val statusCode: Int,
+    val errorCode: String?,
+    val serverMessage: String?,
+    val operation: String,
+) : IllegalStateException(
+    "Supabase $operation failed (${errorCode ?: statusCode})",
+)
+
+private val AuthJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
+private suspend fun HttpResponse.requireSuccess(operation: String): String {
+    val raw = bodyAsText()
+    if (status.value !in 200..299) {
+        val json = runCatching { AuthJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+        fun field(name: String): String? = json?.get(name)
+            ?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+            ?.takeIf { it.isNotBlank() }
+        throw SupabaseApiException(
+            statusCode = status.value,
+            errorCode = field("error_code") ?: field("code") ?: field("error"),
+            serverMessage = field("msg") ?: field("message") ?: field("error_description"),
+            operation = operation,
+        )
+    }
+    return raw
+}
+
+internal fun normalizeAuthResponse(raw: String): SupabaseAuthResponse {
+    val root = AuthJson.parseToJsonElement(raw).jsonObject
+    val response = AuthJson.decodeFromJsonElement<SupabaseAuthResponse>(root)
+    // GoTrue normally wraps the user in { user: {...} }. Some deployments,
+    // proxies, and older Auth responses return the user object at the root.
+    // Normalize both shapes so registration never loses the real server ID.
+    if (response.user != null) return response
+    val directId = root["id"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+    if (directId.isNullOrBlank()) return response
+    val directEmail = root["email"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+    return response.copy(user = SupabaseUserDto(id = directId, email = directEmail))
+}
+
+private suspend fun HttpResponse.authResponse(operation: String): SupabaseAuthResponse =
+    normalizeAuthResponse(requireSuccess(operation))
 
 @Serializable
 data class SupabaseAuthResponse(
@@ -109,23 +162,25 @@ class SupabaseCloudApi @Inject constructor(
     suspend fun signInWithPassword(email: String, password: String): SupabaseAuthResponse {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         return client.post("$url/auth/v1/token?grant_type=password") {
+            expectSuccess = false
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {
                 put("email", email)
                 put("password", password)
             })
-        }.body()
+        }.authResponse("sign in")
     }
 
     suspend fun refreshSession(refreshToken: String): SupabaseAuthResponse {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         require(refreshToken.isNotBlank())
         return client.post("$url/auth/v1/token?grant_type=refresh_token") {
+            expectSuccess = false
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("refresh_token", refreshToken) })
-        }.body()
+        }.authResponse("refresh session")
     }
 
     suspend fun signUp(
@@ -139,6 +194,7 @@ class SupabaseCloudApi @Inject constructor(
     ): SupabaseAuthResponse {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         return client.post("$url/auth/v1/signup") {
+            expectSuccess = false
             emailRedirectTo?.let { parameter("redirect_to", it) }
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
@@ -152,12 +208,29 @@ class SupabaseCloudApi @Inject constructor(
                     legalConsentAt?.let { put("legal_consent_at", it) }
                 })
             })
-        }.body()
+        }.authResponse("sign up")
+    }
+
+    /** Resend confirmation for a signup that was created before the app finished onboarding. */
+    suspend fun resendSignupConfirmation(email: String, emailRedirectTo: String) {
+        check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
+        client.post("$url/auth/v1/resend") {
+            expectSuccess = false
+            parameter("type", "signup")
+            parameter("redirect_to", emailRedirectTo)
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("email", email)
+                put("gotrue_meta_security", buildJsonObject { })
+            })
+        }.requireSuccess("signup confirmation")
     }
 
     suspend fun sendPasswordRecovery(email: String) {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         client.post("$url/auth/v1/recover") {
+            expectSuccess = false
             parameter("redirect_to", "com.darmon.app://auth/reset")
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
@@ -165,17 +238,18 @@ class SupabaseCloudApi @Inject constructor(
                 put("email", email)
                 put("gotrue_meta_security", buildJsonObject { })
             })
-        }
+        }.requireSuccess("password recovery")
     }
 
     suspend fun updatePassword(recoveryAccessToken: String, newPassword: String) {
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         client.put("$url/auth/v1/user") {
+            expectSuccess = false
             header("apikey", anonKey)
             header(HttpHeaders.Authorization, "Bearer $recoveryAccessToken")
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("password", newPassword) })
-        }
+        }.requireSuccess("update password")
     }
 
     suspend fun fetchMyStaffProfile(accessToken: String, userId: String): SupabaseStaffProfileDto? {

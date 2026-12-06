@@ -25,7 +25,14 @@
     <string name="legal_open_terms">Открыть пользовательское соглашение</string>
     <string name="legal_privacy_url">https://sharipovdonish.github.io/Dorukhona-/privacy-policy-ru.html</string>
     <string name="legal_terms_url">https://sharipovdonish.github.io/Dorukhona-/terms-of-use-ru.html</string>
-    <string name="desktop_download_url">https://github.com/sharipovdonish/Dorukhona-/releases/latest</string>
+    <string name="desktop_download_url">https://nfvduzoouqbgnzqqaupz.supabase.co/storage/v1/object/public/desktop-downloads/Dorukhona-Setup.exe</string>
+    <string name="desktop_download_description">Установщик Windows 10/11 для директора аптеки</string>
+    <string name="desktop_download_action">Скачать EXE</string>
+    <string name="desktop_download_progress">%1$d%% · %2$s из %3$s</string>
+    <string name="desktop_download_done">Файл сохранён в папке загрузок приложения.</string>
+    <string name="desktop_download_open">Открыть файл</string>
+    <string name="desktop_download_failed">Не удалось скачать файл. Проверьте интернет и наличие релиза.</string>
+    <string name="desktop_download_retry">Повторить загрузку</string>
     <string name="tab_sign_in">Вход</string>
     <string name="tab_register_org">Новая аптека</string>
     <string name="field_email">Электронная почта</string>
@@ -332,6 +339,7 @@
     <string name="auth_email_invalid">Некорректный адрес электронной почты</string>
     <string name="auth_signup_failed">Не удалось создать аккаунт. Проверьте интернет, адрес почты и пароль. Если ошибка повторится, проверьте настройки Supabase.</string>
     <string name="auth_signup_pending">Аккаунт создан. Откройте письмо и подтвердите адрес. Затем вернитесь в приложение и войдите с той же почтой и паролем — регистрация аптеки завершится автоматически.</string>
+    <string name="auth_signup_existing">Эта почта уже есть в Supabase. Если предыдущая регистрация не завершилась, подтвердите почту и войдите с тем же паролем — данные аптеки будут восстановлены.</string>
     <string name="auth_profile_missing">Аккаунт в Supabase есть, но профиль сотрудника не найден. Если это новая регистрация аптеки, войдите с той же почтой и паролем. Для старого аккаунта обратитесь к директору или администратору.</string>
     <string name="auth_account_blocked">Аккаунт заблокирован директором</string>
     <string name="auth_password_wrong">Неверный пароль</string>
@@ -341,6 +349,11 @@
     <string name="auth_register_complete_error">Не удалось завершить регистрацию. Проверьте интернет и войдите снова.</string>
     <string name="auth_email_unlinked">К этому аккаунту не привязана почта. Обратитесь к директору.</string>
     <string name="auth_email_required">Укажите e-mail, привязанный к аккаунту</string>
+    <string name="auth_email_not_confirmed">Подтвердите адрес электронной почты и войдите снова.</string>
+    <string name="auth_email_already_registered">Эта почта уже зарегистрирована. Войдите в аккаунт или используйте восстановление пароля.</string>
+    <string name="auth_recovery_email_failed">Письмо для восстановления не отправлено: почтовый сервис временно недоступен. Повторите позже.</string>
+    <string name="auth_recovery_rate_limited">Слишком много запросов. Подождите несколько минут и повторите.</string>
+    <string name="auth_recovery_update_failed">Новый пароль не сохранён. Откройте ссылку из письма заново и повторите.</string>
     <string name="auth_reset_unavailable">Восстановление по почте недоступно. Обратитесь к директору.</string>
     <string name="auth_not_signed_in">Не авторизован</string>
     <string name="auth_director_only">Это действие доступно только директору</string>

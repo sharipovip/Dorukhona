@@ -31,7 +31,8 @@ Production EXE подключается только к одному серве�
 обязательно получает из GitHub Secrets:
 
 * `SUPABASE_URL` — например `https://nfvduzoouqbgnzqqaupz.supabase.co`;
-* `SUPABASE_ANON_KEY` — публичный anon/publishable-ключ из Supabase.
+* `SUPABASE_ANON_KEY` — публичный anon/publishable-ключ из Supabase;
+* `SUPABASE_SERVICE_ROLE_KEY` — только для CI-шага публикации `Dorukhona-Setup.exe` в публичный bucket; в приложение этот ключ не попадает.
 
 Workflow встраивает эти значения в `config.properties` внутри EXE. Если хотя бы
 один секрет отсутствует или URL не использует `https://`, сборка останавливается.

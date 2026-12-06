@@ -27,7 +27,14 @@
     <string name="legal_open_terms">Созишномаи истифодабарандаро кушодан</string>
     <string name="legal_privacy_url">https://sharipovdonish.github.io/Dorukhona-/privacy-policy-tg.html</string>
     <string name="legal_terms_url">https://sharipovdonish.github.io/Dorukhona-/terms-of-use-tg.html</string>
-    <string name="desktop_download_url">https://github.com/sharipovdonish/Dorukhona-/releases/latest</string>
+    <string name="desktop_download_url">https://nfvduzoouqbgnzqqaupz.supabase.co/storage/v1/object/public/desktop-downloads/Dorukhona-Setup.exe</string>
+    <string name="desktop_download_description">Насби Windows 10/11 барои директори дорухона</string>
+    <string name="desktop_download_action">Боргирии EXE</string>
+    <string name="desktop_download_progress">%1$d%% · %2$s аз %3$s</string>
+    <string name="desktop_download_done">Файл дар папкаи боргириҳои барнома нигоҳ дошта шуд.</string>
+    <string name="desktop_download_open">Кушодани файл</string>
+    <string name="desktop_download_failed">Боргирӣ иҷро нашуд. Интернет ва дастрасии релизро санҷед.</string>
+    <string name="desktop_download_retry">Аз нав кӯшиш кардан</string>
     <string name="tab_sign_in">Воридшавӣ</string>
     <string name="tab_register_org">Дорухонаи нав</string>
     <string name="field_email">Почтаи электронӣ</string>
@@ -341,6 +348,7 @@
     <string name="auth_email_invalid">Суроғаи почтаи электронӣ нодуруст аст</string>
     <string name="auth_signup_failed">Ҳисоб сохта нашуд. Интернет, почта ва рамзро санҷед. Агар хатогӣ такрор шавад, танзимоти Supabase-ро санҷед.</string>
     <string name="auth_signup_pending">Ҳисоб сохта шуд. Ба почтаи худ дароед ва суроғаи почтаро тасдиқ кунед. Баъд ба барнома баргашта, бо ҳамон почта ва рамз ворид шавед — сабти дорухона худкор анҷом меёбад.</string>
+    <string name="auth_signup_existing">Ин почта аллакай дар Supabase ҳаст. Агар сабти қаблӣ нопурра монда бошад, почтаро тасдиқ карда, бо ҳамон рамз ворид шавед — маълумоти дорухона барқарор карда мешавад.</string>
     <string name="auth_profile_missing">Ҳисоб дар Supabase ҳаст, аммо профили корманд ёфт нашуд. Агар ин сабти нави дорухона бошад, бо ҳамон почта ва рамз ворид шавед. Барои ҳисоби кӯҳна, бо директор ё маъмур тамос гиред.</string>
     <string name="auth_account_blocked">Ҳисоб аз ҷониби директор баста шудааст</string>
     <string name="auth_password_wrong">Рамз нодуруст аст</string>
@@ -350,6 +358,11 @@
     <string name="auth_register_complete_error">Бақайдгирӣ анҷом наёфт. Интернетро санҷида, дубора ворид шавед.</string>
     <string name="auth_email_unlinked">Ба ин ҳисоб почта пайваст нест. Ба директор муроҷиат кунед.</string>
     <string name="auth_email_required">Почтаи ба ҳисоб пайвастшударо ворид кунед</string>
+    <string name="auth_email_not_confirmed">Почтаро тасдиқ кунед ва баъд дубора ворид шавед.</string>
+    <string name="auth_email_already_registered">Ин почта аллакай сабт шудааст. Ба он ворид шавед ё барқароркунии рамзро истифода баред.</string>
+    <string name="auth_recovery_email_failed">Мактуби барқарорсозӣ фиристода нашуд: хизмати почта муваққатан дастнорас аст. Баъдтар такрор кунед.</string>
+    <string name="auth_recovery_rate_limited">Дархостҳо зиёд шуданд. Чанд дақиқа интизор шуда, баъд такрор кунед.</string>
+    <string name="auth_recovery_update_failed">Рамзи нав сабт нашуд. Истиноди почтаро аз нав кушоед ва кӯшиш кунед.</string>
     <string name="auth_reset_unavailable">Барқарор кардани рамз тавассути почта дастрас нест. Ба директор муроҷиат кунед.</string>
     <string name="auth_not_signed_in">Ба ҳисоб ворид нашудаед</string>
     <string name="auth_director_only">Ин амал танҳо барои директор дастрас аст</string>
