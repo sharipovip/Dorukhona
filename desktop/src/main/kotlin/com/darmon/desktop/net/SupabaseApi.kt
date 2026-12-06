@@ -1,6 +1,7 @@
 package com.darmon.desktop.net
 
 import com.darmon.desktop.model.AuthResponse
+import com.darmon.desktop.model.DirectorDashboardPayload
 import com.darmon.desktop.model.OrgRow
 import com.darmon.desktop.model.PharmacyRow
 import com.darmon.desktop.model.SaleRow
@@ -54,7 +55,11 @@ class SupabaseApi(private val config: ServerConfig) {
     }
 
     private val base = config.baseUrl
+    private val gateway = config.gatewayBaseUrl
     private val anon = config.anonKey
+
+    val isGatewayConfigured: Boolean
+        get() = config.isGatewayConfigured
 
     // ---------------------------------------------------------------- авторизация
 
@@ -75,6 +80,30 @@ class SupabaseApi(private val config: ServerConfig) {
             )
         }
         return json.decodeFromString(body)
+    }
+
+    /**
+     * Reads the director dashboard through Cloudflare when configured.
+     * The Worker authenticates the same bearer token, bundles sales/stock/staff
+     * and keeps a short tenant-scoped edge cache, so refreshes do not fan out
+     * from every PC directly to Supabase.
+     */
+    suspend fun directorDashboard(
+        token: String,
+        pharmacyId: String,
+        sinceIso: String,
+    ): DirectorDashboardPayload {
+        check(isGatewayConfigured) { "Cloudflare gateway is not configured" }
+        val response = client.get("$gateway/v1/director/dashboard") {
+            header("apikey", anon)
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("pharmacy_id", pharmacyId)
+            parameter("since", sinceIso)
+        }
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(readError(response))
+        }
+        return json.decodeFromString(response.bodyAsText())
     }
 
     // ---------------------------------------------------------------- чтение данных

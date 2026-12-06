@@ -14,6 +14,10 @@
 
 const MANIFEST_CACHE_SECONDS = 300;
 const DELTA_FILE_CACHE_SECONDS = 86400;
+// Dashboard data is private and tenant-scoped. A short edge cache absorbs
+// repeated refreshes from several director PCs without serving stale numbers
+// for long or sharing data between organizations.
+const DASHBOARD_CACHE_SECONDS = 15;
 const PULL_LIMIT = 500;
 const MAX_PUSH_OPS = 100;
 const MAX_PUSH_BYTES = 2 * 1024 * 1024;
@@ -43,6 +47,11 @@ export default {
       }
       if (path.startsWith("/v1/catalog/file/") && request.method === "GET") {
         return handleCatalogFile(path.substring("/v1/catalog/file/".length), env);
+      }
+
+      if (path === "/v1/director/dashboard" && request.method === "GET") {
+        const auth = await authenticate(request, env);
+        return handleDirectorDashboard(url, env, auth, ctx);
       }
 
       if (
@@ -156,6 +165,13 @@ async function supaTable(env, table, { method = "GET", query = "", body, prefer,
   return parsed;
 }
 
+async function supaTableAsUser(env, accessToken, table, { query = "" } = {}) {
+  const res = await supaFetchAsUser(env, accessToken, `/rest/v1/${table}${query ? `?${query}` : ""}`);
+  const { text, body: parsed } = await responseBody(res);
+  if (!res.ok) throw new HttpError(502, "supabase_unavailable", safeBackendMessage(parsed || text, "backend_error"));
+  return parsed;
+}
+
 async function supaRpcAsUser(env, accessToken, fn, body = {}) {
   const res = await supaFetchAsUser(env, accessToken, `/rest/v1/rpc/${fn}`, {
     method: "POST",
@@ -164,8 +180,18 @@ async function supaRpcAsUser(env, accessToken, fn, body = {}) {
   });
   const { text, body: parsed } = await responseBody(res);
   if (!res.ok) {
-    const status = res.status === 401 || res.status === 403 ? res.status : 422;
-    throw new HttpError(status, safeBackendMessage(parsed || text, "operation_rejected"));
+    // A temporary Supabase outage must not be converted into a per-operation
+    // rejection. The client would otherwise move every sale to permanent
+    // conflict and stop retrying it. Preserve auth failures, but surface 408,
+    // 429 and 5xx as retryable gateway failures for the whole batch.
+    const transient = res.status === 408 || res.status === 429 || res.status >= 500;
+    const status = res.status === 401 || res.status === 403
+      ? res.status
+      : transient ? (res.status >= 500 ? 502 : res.status) : 422;
+    const code = transient
+      ? (res.status === 429 ? "rate_limited" : "supabase_unavailable")
+      : safeBackendMessage(parsed || text, "operation_rejected");
+    throw new HttpError(status, code);
   }
   return parsed;
 }
@@ -276,6 +302,87 @@ async function handleCatalogFile(name, env) {
   });
 }
 
+// ------------------------------------------------------- director dashboard
+function dashboardCacheKey(orgId, pharmacyId, since) {
+  return new Request(
+    `https://dashboard.cache.internal/v1/director/dashboard?org_id=${encodeURIComponent(orgId)}&pharmacy_id=${encodeURIComponent(pharmacyId)}&since=${encodeURIComponent(since)}`,
+    { method: "GET" },
+  );
+}
+
+async function handleDirectorDashboard(url, env, auth, ctx) {
+  const pharmacyId = url.searchParams.get("pharmacy_id");
+  if (!pharmacyId || !UUID_RE.test(pharmacyId)) {
+    throw new HttpError(400, "pharmacy_id_required");
+  }
+  if (auth.staff.role !== "director") {
+    throw new HttpError(403, "director_required");
+  }
+  if (auth.staff.org_id == null) {
+    throw new HttpError(403, "organization_required");
+  }
+
+  const requestedSince = url.searchParams.get("since") || "";
+  const parsedSince = Date.parse(requestedSince);
+  const since = Number.isNaN(parsedSince)
+    ? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    : new Date(parsedSince).toISOString();
+  const cache = caches.default;
+  const key = dashboardCacheKey(auth.staff.org_id, pharmacyId, since);
+  const hit = await cache.match(key);
+  if (hit) {
+    const cached = new Response(hit.body, hit);
+    cached.headers.set("x-cache", "HIT");
+    return cached;
+  }
+
+  // One gateway request replaces the PC's three independent Supabase reads.
+  // Every query remains authenticated with the user's JWT, so RLS still
+  // protects the tenant even though the Worker is the HTTP aggregator.
+  const [sales, stock, staff] = await Promise.all([
+    supaTableAsUser(env, auth.accessToken, "sales", {
+      query: [
+        "select=id,occurred_at,total_amount,payment_method,receipt_no,cashier_id",
+        `pharmacy_id=eq.${encodeURIComponent(pharmacyId)}`,
+        `occurred_at=gte.${encodeURIComponent(since)}`,
+        "order=occurred_at.desc",
+        "limit=1000",
+      ].join("&"),
+    }),
+    supaTableAsUser(env, auth.accessToken, "inventory", {
+      query: [
+        "select=medicine_id,quantity,retail_price,min_threshold,medicines(name_tg,name_ru)",
+        `pharmacy_id=eq.${encodeURIComponent(pharmacyId)}`,
+        "order=quantity.asc",
+        "limit=2000",
+      ].join("&"),
+    }),
+    supaTableAsUser(env, auth.accessToken, "staff_profiles", {
+      query: [
+        "select=id,user_id,org_id,pharmacy_id,full_name,role,is_active",
+        `org_id=eq.${encodeURIComponent(auth.staff.org_id)}`,
+        "deleted_at=is.null",
+        "order=full_name.asc",
+        "limit=500",
+      ].join("&"),
+    }),
+  ]);
+
+  const payload = {
+    sales: Array.isArray(sales) ? sales : [],
+    stock: Array.isArray(stock) ? stock : [],
+    staff: Array.isArray(staff) ? staff : [],
+    server_time: new Date().toISOString(),
+    source: "cloudflare",
+  };
+  const response = json(payload, 200, {
+    "Cache-Control": `private, max-age=${DASHBOARD_CACHE_SECONDS}`,
+    "x-cache": "MISS",
+  });
+  ctx.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
 // ------------------------------------------------------------- synchronization
 function parseCursor(raw) {
   if (!raw) return { updatedAt: null, id: null };
@@ -327,12 +434,19 @@ async function handlePush(request, env, auth) {
       });
       if (result?.status === "duplicate") {
         duplicates.push({ client_uuid: clientUuid, note: "already_applied" });
-      } else {
+      } else if (result?.status === "applied") {
         applied.push({ client_uuid: clientUuid, server_id: result?.server_id || clientUuid });
+      } else {
+        // A 200 response without an explicit server acknowledgement is not a
+        // success. Retry the batch; the RPC's client_uuid makes already-applied
+        // operations safe to replay.
+        throw new HttpError(502, "unconfirmed_operation");
       }
     } catch (err) {
-      if (err instanceof HttpError && (err.status === 401 || err.status === 403)) throw err;
-      rejected.push({ client_uuid: clientUuid, reason: err instanceof HttpError ? err.code : "operation_rejected" });
+      if (!(err instanceof HttpError)) throw new HttpError(502, "supabase_unavailable");
+      if (err.status === 401 || err.status === 403 || err.status === 408 ||
+        err.status === 429 || err.status >= 500) throw err;
+      rejected.push({ client_uuid: clientUuid, reason: err.code });
     }
   }
 

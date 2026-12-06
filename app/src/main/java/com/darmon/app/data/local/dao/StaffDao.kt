@@ -49,6 +49,9 @@ interface StaffDao {
     suspend fun deleteShiftsOf(staffId: String)
 
     // ---------------------------------------------------------------- смены
+    @Query("SELECT * FROM shifts WHERE id = :shiftId LIMIT 1")
+    suspend fun shiftById(shiftId: String): ShiftEntity?
+
     @Query("SELECT * FROM shifts WHERE pharmacy_id = :pharmacyId AND cashier_id = :cashierId AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1")
     suspend fun openShift(pharmacyId: String, cashierId: String): ShiftEntity?
 

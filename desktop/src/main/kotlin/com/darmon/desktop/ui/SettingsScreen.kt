@@ -97,6 +97,32 @@ fun SettingsScreen(state: AppState) {
             InfoRow("Филиал", session.pharmacies.firstOrNull { it.id == state.pharmacyId }?.name ?: "—")
         }
 
+        SectionCard(title = "Намоиш ва пайвастшавӣ") {
+            Text(
+                "Интерфейсро барои кори рӯзона ё шабона интихоб кунед. Интихоб дар ин компьютер нигоҳ дошта мешавад.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { if (state.themeMode != ThemeMode.LIGHT) state.toggleTheme() },
+                    enabled = state.themeMode != ThemeMode.LIGHT,
+                ) { Text("Режими рӯз") }
+                OutlinedButton(
+                    onClick = { if (state.themeMode != ThemeMode.DARK) state.toggleTheme() },
+                    enabled = state.themeMode != ThemeMode.DARK,
+                ) { Text("Режими шаб") }
+            }
+            InfoRow(
+                "Источник данных",
+                if (state.dataSource == com.darmon.desktop.DataSource.CLOUDFLARE) {
+                    "Cloudflare gateway · кэш 15 сек"
+                } else {
+                    "Supabase direct · резервный канал"
+                },
+            )
+        }
+
         SectionCard(title = "Нест кардани аккаунт") {
             Text(
                 "Нест кардани аккаунт ташкилотро пурра нест мекунад: анбор, чекҳо, баргардониҳо, кормандон " +

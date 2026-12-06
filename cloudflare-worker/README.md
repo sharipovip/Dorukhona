@@ -29,6 +29,7 @@ Worker сначала проверяет токен через Supabase Auth и 
 | `GET /v1/catalog/file/<name>` | нет | только файл из текущего манифеста |
 | `POST /v1/sync/push` | JWT | атомарные продажи, движения, возвраты, staff operations |
 | `GET /v1/sync/pull?pharmacy_id=<uuid>&cursor=<token>` | JWT | tenant-изолированная дельта остатков |
+| `GET /v1/director/dashboard?pharmacy_id=<uuid>&since=<iso>` | JWT директора | один агрегированный ответ для ПК, edge cache 15 сек |
 | `GET /v1/reference/pharmacies` | JWT | филиалы только организации текущего сотрудника |
 | `POST /v1/admin/staff` | JWT директора | создание Auth-пользователя и staff profile одной защищённой операции |
 
@@ -61,8 +62,8 @@ Worker не пишет продажу, позиции и движения отд
    сделать в Cloudflare → Workers & Pages → `dorukhona-gateway` → Variables and
    secrets.
 4. Проверить публичный health endpoint после deploy.
-5. В APK прописать только URL Worker через `API_BASE_URL`; service-role key в APK
-   запрещён.
+5. В APK и production EXE прописать только URL Worker через `API_BASE_URL`;
+   service-role key в клиенты запрещён.
 
 ## Деплой (каждый push)
 

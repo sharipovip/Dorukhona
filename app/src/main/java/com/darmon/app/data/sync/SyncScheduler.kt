@@ -49,7 +49,12 @@ class SyncScheduler @Inject constructor(@ApplicationContext context: Context) {
 
         workManager.enqueueUniqueWork(
             SyncWorker.UNIQUE_IMMEDIATE,
-            ExistingWorkPolicy.REPLACE,
+            // A new sale must not cancel a push that is already sending. Append
+            // a follow-up worker instead: KEEP could leave a sale waiting for the
+            // 15-minute periodic run if the current batch finished just before
+            // the sale was inserted. REPLACE cancelled the sender and left rows
+            // in_flight.
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
             request,
         )
     }

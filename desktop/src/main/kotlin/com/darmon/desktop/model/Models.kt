@@ -96,3 +96,13 @@ data class StockRow(
 
 @Serializable
 data class RpcResult(val ok: Boolean = false)
+
+/** One Cloudflare response replaces the three dashboard REST calls. */
+@Serializable
+data class DirectorDashboardPayload(
+    val sales: List<SaleRow> = emptyList(),
+    val stock: List<StockRow> = emptyList(),
+    val staff: List<StaffRow> = emptyList(),
+    @SerialName("server_time") val serverTime: String? = null,
+    val source: String? = null,
+)

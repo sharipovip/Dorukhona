@@ -26,6 +26,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,6 +98,7 @@ class SalesRepository @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val syncQueueDao: SyncQueueDao,
     private val loyaltyAccrualDao: LoyaltyAccrualDao,
+    private val shiftSyncRepository: ShiftSyncRepository,
     private val syncScheduler: SyncScheduler,
     private val json: Json,
 ) {
@@ -196,6 +198,10 @@ class SalesRepository @Inject constructor(
         val language = AppLocale.current(context)
 
         appDatabase.withTransaction {
+            // A shift created by an older APK may exist locally without an
+            // outbox row. Repair that prerequisite before enqueuing the sale;
+            // the server sale has a foreign key to shifts.
+            shiftId?.let { shiftSyncRepository.enqueueOpenIfMissing(it) }
             salesDao.insertSale(sale)
             salesDao.insertItems(items)
             loyaltyCustomerIdForAggregate?.let { customerId ->
@@ -212,7 +218,23 @@ class SalesRepository @Inject constructor(
             }
 
             lines.forEach { line ->
-                inventoryDao.applySale(pharmacyId, line.medicineId, line.qtyMilli, now)
+                val changed = inventoryDao.applySale(
+                    pharmacyId = pharmacyId,
+                    medicineId = line.medicineId,
+                    qtyMilli = line.qtyMilli,
+                    now = now,
+                    allowNegativeStock = allowNegativeStock,
+                )
+                if (!allowNegativeStock && changed == 0) {
+                    val availableNow = inventoryDao.get(pharmacyId, line.medicineId)?.availableMilli ?: 0L
+                    error(
+                        AppStrings.get(
+                            R.string.pos_error_not_enough_stock,
+                            line.nameTg,
+                            Money.formatQty(availableNow),
+                        ),
+                    )
+                }
                 val before = stocksBefore[line.medicineId]
                 if (before != null) {
                     val remaining = before.availableMilli - line.qtyMilli
@@ -286,7 +308,11 @@ class SalesRepository @Inject constructor(
             notifyLowStock(newLowStockNames)
         }
 
-        syncScheduler.syncNow()
+        // The sale is already committed locally. A WorkManager scheduling
+        // failure must not make the cashier retry the payment and create a
+        // second local sale; the periodic worker can pick up the durable outbox.
+        runCatching { syncScheduler.syncNow() }
+            .onFailure { Timber.w(it, "Не удалось запланировать синхронизацию продажи") }
 
         return CheckoutResult(saleId, clientUuid, receiptNo, total, needsReview)
     }

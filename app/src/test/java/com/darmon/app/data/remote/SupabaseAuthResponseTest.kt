@@ -92,4 +92,12 @@ class SupabaseAuthResponseTest {
         assertEquals("signup", payload["type"]?.toString()?.trim('"'))
         assertEquals("director@example.com", payload["email"]?.toString()?.trim('"'))
     }
+
+    @Test
+    fun passwordRecoveryPayload_usesStableGoTrueJsonContract() {
+        val payload = buildPasswordRecoveryPayload("director@example.com")
+
+        assertEquals("director@example.com", payload["email"]?.toString()?.trim('"'))
+        assertNull(payload["gotrue_meta_security"])
+    }
 }

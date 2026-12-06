@@ -25,11 +25,11 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "Дорухона — кабинети директор",
-        state = rememberWindowState(width = 1200.dp, height = 800.dp),
+        state = rememberWindowState(width = 1360.dp, height = 860.dp),
     ) {
-        AppTheme {
-            val scope = rememberCoroutineScope()
-            val state = remember { AppState(scope) }
+        val scope = rememberCoroutineScope()
+        val state = remember { AppState(scope) }
+        AppTheme(state.themeMode) {
             Surface(color = MaterialTheme.colorScheme.background) {
                 RootScreen(state)
             }

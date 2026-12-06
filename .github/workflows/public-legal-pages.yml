@@ -1,12 +1,14 @@
 name: Public legal pages
 
 # Публикует документы, которые используются ссылками из Android.
-# До внесения реального контакта оператора публикация специально блокируется.
+# До внесения реального контакта публикация специально блокируется.
 #
 # Перед первым запуском владелец репозитория должен один раз выбрать
 # Settings → Pages → Build and deployment → Source: GitHub Actions.
 # GITHUB_TOKEN не может сам создать Pages site: попытка сделать это из workflow
 # заканчивается "Resource not accessible by integration".
+# Если Pages ещё не включён (например, репозиторий private), workflow не падает:
+# он валидирует документы и явно сообщает, что публикация будет пропущена.
 
 on:
   push:
@@ -26,7 +28,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  validate:
+    name: Validate legal documents
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +48,14 @@ jobs:
             exit 1
           fi
 
+  build:
+    name: Build GitHub Pages site
+    needs: validate
+    if: ${{ needs.validate.result == 'success' && github.event.repository.has_pages == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
       # Pages must already be enabled in repository settings. Do not pass
       # enablement: true here: creating the Pages site is an administrator
       # operation that GITHUB_TOKEN is deliberately not allowed to perform.
@@ -57,8 +68,21 @@ jobs:
         with:
           path: ./_site
 
+  pages-not-enabled:
+    name: Pages not enabled (publication skipped)
+    needs: validate
+    if: ${{ needs.validate.result == 'success' && github.event.repository.has_pages != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Объяснить пропуск публикации
+        run: |
+          echo "Юридические документы прошли проверку контакта."
+          echo "GitHub Pages ещё не включён для этого репозитория, поэтому публикация пропущена."
+          echo "Включите Settings → Pages → Source: GitHub Actions и повторите workflow."
+
   deploy:
     needs: build
+    if: ${{ needs.build.result == 'success' && github.event.repository.has_pages == true }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -1,11 +1,13 @@
 name: Cloudflare Worker (deploy)
 
-# Выкатывает шлюз dorukhona-gateway при изменении кода воркера,
-# либо вручную: Actions → «Cloudflare Worker (deploy)» → Run workflow.
+# Проверяет Worker на каждом изменении. Деплой выполняется только если в
+# Settings → Secrets and variables → Actions уже заданы все три секрета.
+# Отсутствие секретов не должно ломать PR: в таком случае deploy пропускается
+# с понятным warning, а проверка синтаксиса всё равно остаётся обязательной.
 #
-# Всё берётся из УЖЕ ЗАДАННЫХ GitHub-секретов — ничего руками в терминале:
-#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID — токен/id из дашборда Cloudflare;
-#   SUPABASE_SERVICE_ROLE_KEY — ключ Supabase (он же секрет воркера, обновляется на каждом деплое).
+# Секреты никогда не печатаются и не передаются в Android/desktop:
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID — доступ к Cloudflare;
+#   SUPABASE_SERVICE_ROLE_KEY — только server-side secret Worker.
 on:
   push:
     paths:
@@ -17,8 +19,51 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    name: Validate Worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Проверить синтаксис Worker
+        working-directory: cloudflare-worker
+        run: node --check src/index.js
+
+  check_secrets:
+    name: Check deploy configuration
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Проверить наличие секретов без раскрытия значений
+        id: check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::warning title=Деплой Worker пропущен::$name не задан в GitHub Secrets"
+              missing=1
+            fi
+          done
+          if [ "$missing" -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
     name: Deploy Worker
+    needs: [validate, check_secrets]
+    if: ${{ needs.validate.result == 'success' && needs.check_secrets.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -30,12 +75,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - name: Проверить, что секреты на месте
-        run: |
-          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::CLOUDFLARE_API_TOKEN не задан"; exit 1; }
-          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::CLOUDFLARE_ACCOUNT_ID не задан"; exit 1; }
-          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || { echo "::error::SUPABASE_SERVICE_ROLE_KEY не задан"; exit 1; }
 
       - name: Секрет воркера (идемпотентно)
         working-directory: cloudflare-worker
@@ -50,3 +89,15 @@ jobs:
           echo "Worker задеплоен. Проверь в дашборде: Workers & Pages → dorukhona-gateway."
           echo "URL вида https://dorukhona-gateway.<твой-поддомен>.workers.dev/health должен ответить {\"status\":\"ok\"}."
           echo "Этот URL впиши секретом API_BASE_URL в Settings → Secrets → Actions — тогда APK будет ходить через шлюз."
+
+  deploy-not-configured:
+    name: Deploy skipped (secrets not configured)
+    needs: [validate, check_secrets]
+    if: ${{ needs.validate.result == 'success' && needs.check_secrets.outputs.ready == 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Объяснить пропуск деплоя
+        run: |
+          echo "Worker syntax validation passed."
+          echo "Deployment was skipped because Cloudflare/Supabase GitHub Secrets are not configured."
+          echo "Add the secrets in repository settings to enable the real deploy; no code change is required."

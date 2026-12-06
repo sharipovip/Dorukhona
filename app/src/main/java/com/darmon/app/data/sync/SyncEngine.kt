@@ -16,6 +16,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.time.Instant
 import javax.inject.Inject
@@ -74,7 +76,14 @@ class SyncEngine @Inject constructor(
     @AppVersion private val appVersion: String,
 ) {
 
-    suspend fun syncNow(): SyncReport {
+    /** Periodic and immediate WorkManager jobs may overlap; serialize the outbox. */
+    private val syncMutex = Mutex()
+
+    suspend fun syncNow(): SyncReport = syncMutex.withLock {
+        syncNowLocked()
+    }
+
+    private suspend fun syncNowLocked(): SyncReport {
         runCatching { catalogUpdater.seedCatalogIfEmpty() }
 
         val pharmacyId = settings.pharmacyIdValue()

@@ -10,8 +10,12 @@ import com.darmon.desktop.model.StockRow
 import com.darmon.desktop.model.dbl
 import com.darmon.desktop.net.ConfigStore
 import com.darmon.desktop.net.SupabaseApi
+import com.darmon.desktop.ui.ThemeMode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.util.prefs.Preferences
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -19,6 +23,11 @@ import java.time.format.DateTimeFormatter
 
 /** Что показано в окне. */
 enum class Stage { LOGIN, READY }
+
+enum class DataSource {
+    CLOUDFLARE,
+    SUPABASE_DIRECT,
+}
 
 enum class Tab(val title: String) {
     DASHBOARD("Хулоса"),
@@ -39,13 +48,23 @@ data class Session(
 /**
  * Состояние ПК-приложения.
  *
- * Отдельного «движка синхронизации» здесь нет намеренно: ПК-версия работает
- * только при наличии интернета и берёт данные прямо с сервера. Это проще и
- * честнее — директор всегда видит актуальные цифры, а не кэш.
+ * Отдельного offline-движка здесь нет намеренно: ПК-версия работает онлайн.
+ * В production dashboard идёт одним запросом через Cloudflare gateway и
+ * короткий tenant-scoped edge cache; прямой Supabase канал остаётся резервом.
  */
 class AppState(private val scope: CoroutineScope) {
 
+    private val preferences = runCatching {
+        Preferences.userNodeForPackage(AppState::class.java)
+    }.getOrNull()
+
     var config by mutableStateOf(ConfigStore.load())
+
+    var themeMode by mutableStateOf(
+        runCatching {
+            ThemeMode.valueOf(preferences?.get("theme_mode", ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name)
+        }.getOrDefault(ThemeMode.LIGHT),
+    )
 
     var api: SupabaseApi? by mutableStateOf(null)
 
@@ -72,6 +91,10 @@ class AppState(private val scope: CoroutineScope) {
 
     var lastRefresh by mutableStateOf<java.time.LocalDateTime?>(null)
 
+    var dataSource by mutableStateOf(DataSource.SUPABASE_DIRECT)
+
+    var gatewayNote by mutableStateOf<String?>(null)
+
     init {
         if (config.isConfigured) api = SupabaseApi(config)
     }
@@ -79,6 +102,11 @@ class AppState(private val scope: CoroutineScope) {
     fun clearMessages() {
         error = null
         message = null
+    }
+
+    fun toggleTheme() {
+        themeMode = if (themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+        runCatching { preferences?.put("theme_mode", themeMode.name) }
     }
 
     // ---------------------------------------------------------------- вход
@@ -134,7 +162,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun selectPharmacy(id: String) {
-        if (id == pharmacyId) return
+        if (id == pharmacyId || busy) return
         pharmacyId = id
         refresh()
     }
@@ -146,13 +174,41 @@ class AppState(private val scope: CoroutineScope) {
         val client = api ?: return
         val pharmacy = pharmacyId ?: return
         busy = true
+        gatewayNote = null
         scope.launch {
             try {
                 // Месяц назад — достаточно для обзора; при нужде период расширим.
                 val since = OffsetDateTime.now().minusDays(30).toString()
-                sales = client.sales(current.token, pharmacy, since)
-                stock = client.stock(current.token, pharmacy)
-                staff = client.staff(current.token, current.staff.orgId.orEmpty())
+                val gatewayPayload = if (client.isGatewayConfigured) {
+                    runCatching {
+                        client.directorDashboard(current.token, pharmacy, since)
+                    }.onFailure {
+                        // A gateway outage must not make the whole PC cabinet unusable.
+                        gatewayNote = "Cloudflare временно недоступен — прямой резервный канал"
+                    }.getOrNull()
+                } else {
+                    null
+                }
+
+                if (gatewayPayload != null) {
+                    sales = gatewayPayload.sales
+                    stock = gatewayPayload.stock
+                    staff = gatewayPayload.staff
+                    dataSource = DataSource.CLOUDFLARE
+                } else {
+                    // Development and outage fallback: three reads happen in parallel,
+                    // keeping the old direct-Supabase behavior without extra latency.
+                    val loaded = coroutineScope {
+                        val salesDeferred = async { client.sales(current.token, pharmacy, since) }
+                        val stockDeferred = async { client.stock(current.token, pharmacy) }
+                        val staffDeferred = async { client.staff(current.token, current.staff.orgId.orEmpty()) }
+                        Triple(salesDeferred.await(), stockDeferred.await(), staffDeferred.await())
+                    }
+                    sales = loaded.first
+                    stock = loaded.second
+                    staff = loaded.third
+                    dataSource = DataSource.SUPABASE_DIRECT
+                }
                 lastRefresh = java.time.LocalDateTime.now()
                 error = null
             } catch (t: Throwable) {

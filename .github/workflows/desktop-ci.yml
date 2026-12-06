@@ -32,9 +32,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Версия сборки (цифры через точку), например 1.0.0"
+        description: "Версия сборки (цифры через точку), например 1.1.0"
         type: string
-        default: "1.0.0"
+        default: "1.1.0"
       changelog:
         description: "Краткое описание изменений для release notes"
         type: string
@@ -72,17 +72,19 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      # Production EXE должен знать только один сервер. Если секреты не заданы,
-      # сборка останавливается, а не выпускает установщик с экраном ручного
-      # подключения к произвольному Supabase-проекту.
+      # Production EXE должен знать один Supabase-проект и, если задан,
+      # Cloudflare gateway. Если Supabase secrets не заданы, сборка останавливается,
+      # а не выпускает установщик с экраном ручного подключения к произвольному проекту.
       - name: Встроить обязательные настройки production-сервера
         shell: pwsh
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
         run: |
           $url = "$env:SUPABASE_URL".Trim().TrimEnd('/')
           $key = "$env:SUPABASE_ANON_KEY".Trim()
+          $gateway = "$env:API_BASE_URL".Trim().TrimEnd('/')
           if ([string]::IsNullOrWhiteSpace($url) -or [string]::IsNullOrWhiteSpace($key)) {
             throw "Для Desktop production-сборки обязательны Secrets SUPABASE_URL и SUPABASE_ANON_KEY."
           }
@@ -94,22 +96,32 @@ jobs:
           if ($uri.Scheme -ne "https") {
             throw "SUPABASE_URL должен начинаться с https://."
           }
+          if (-not [string]::IsNullOrWhiteSpace($gateway)) {
+            try {
+              $gatewayUri = [System.Uri]$gateway
+            } catch {
+              throw "API_BASE_URL имеет неправильный формат."
+            }
+            if ($gatewayUri.Scheme -ne "https") {
+              throw "API_BASE_URL должен начинаться с https://."
+            }
+          }
           New-Item -ItemType Directory -Force -Path "desktop/src/main/resources" | Out-Null
-          $content = "supabase.url=$url`nsupabase.anon_key=$key`n"
+          $content = "supabase.url=$url`nsupabase.anon_key=$key`napi.base_url=$gateway`n"
           [System.IO.File]::WriteAllText(
             (Join-Path (Get-Location) "desktop/src/main/resources/config.properties"),
             $content,
             [System.Text.Encoding]::ASCII
           )
-          Write-Host "config.properties записан (длина адреса: $($url.Length), ключа: $($key.Length))"
+          Write-Host "config.properties записан (Supabase: $($url.Length) символов, Cloudflare: $($gateway.Length) символов)"
 
       - name: Создать папку приложения с Java
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version || '1.0.0' }}
+          APP_VERSION: ${{ inputs.version || '1.1.0' }}
         run: |
           if ($env:APP_VERSION -notmatch '^\d+(\.\d+){0,2}$') {
-            throw "Версия должна содержать от одной до трёх групп цифр через точку, например 1.0.0"
+            throw "Версия должна содержать от одной до трёх групп цифр через точку, например 1.1.0"
           }
           gradle -p desktop createDistributable "-PappVersion=$env:APP_VERSION" --no-daemon --stacktrace
           $gradleExit = $LASTEXITCODE
@@ -146,7 +158,7 @@ jobs:
       - name: Собрать установщик EXE через NSIS
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version || '1.0.0' }}
+          APP_VERSION: ${{ inputs.version || '1.1.0' }}
         working-directory: desktop
         run: |
           New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
@@ -162,7 +174,7 @@ jobs:
       - name: Вычислить SHA-256
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version || '1.0.0' }}
+          APP_VERSION: ${{ inputs.version || '1.1.0' }}
         run: |
           $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
@@ -174,7 +186,7 @@ jobs:
       - name: Сформировать metadata релиза
         shell: pwsh
         env:
-          APP_VERSION: ${{ inputs.version || '1.0.0' }}
+          APP_VERSION: ${{ inputs.version || '1.1.0' }}
           CHANGELOG: ${{ inputs.changelog || 'Публичный Windows installer' }}
         run: |
           $exe = Get-ChildItem "desktop/build/installer/Dorukhona-Setup-$env:APP_VERSION.exe"
@@ -194,7 +206,7 @@ jobs:
       - name: Выгрузка артефактов
         uses: actions/upload-artifact@v4
         with:
-          name: dorukhona-desktop-${{ inputs.version || '1.0.0' }}
+          name: dorukhona-desktop-${{ inputs.version || '1.1.0' }}
           if-no-files-found: error
           retention-days: 30
           path: |
@@ -207,15 +219,15 @@ jobs:
         if: ${{ inputs.make_release || github.event_name == 'push' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: desktop-v${{ inputs.version || '1.0.0' }}
-          name: Дорухона для ПК ${{ inputs.version || '1.0.0' }}
+          tag_name: desktop-v${{ inputs.version || '1.1.0' }}
+          name: Дорухона для ПК ${{ inputs.version || '1.1.0' }}
           body: |
             ПК-версия для директора (Windows 10/11, 64-бит).
 
-            - Версия: `${{ inputs.version || '1.0.0' }}`
+            - Версия: `${{ inputs.version || '1.1.0' }}`
             - Дата сборки UTC: `${{ env.DESKTOP_BUILD_DATE }}`
             - Изменения: ${{ inputs.changelog || 'Публичный Windows installer' }}
-            - `Dorukhona-Setup-${{ inputs.version || '1.0.0' }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
+            - `Dorukhona-Setup-${{ inputs.version || '1.1.0' }}.exe` — установщик: ярлык на рабочем столе и в меню «Пуск».
 
             Windows 7 и 8.1 не поддерживаются — ограничение Compose Desktop и JDK 17.
             SHA-256 публикуется отдельным файлом `SHA256SUMS.txt` рядом с EXE.

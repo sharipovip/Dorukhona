@@ -31,7 +31,10 @@ Production EXE подключается только к одному серве�
 обязательно получает из GitHub Secrets:
 
 * `SUPABASE_URL` — например `https://nfvduzoouqbgnzqqaupz.supabase.co`;
-* `SUPABASE_ANON_KEY` — публичный anon/publishable-ключ из Supabase.
+* `SUPABASE_ANON_KEY` — публичный anon/publishable-ключ из Supabase;
+* `API_BASE_URL` — URL `dorukhona-gateway` в Cloudflare Workers (необязательно для
+  разработки, но рекомендуется в production: один запрос ПК получает dashboard,
+  а Worker держит короткий tenant-scoped cache).
 
 Установщик публикуется как asset GitHub Release с именем
 `Dorukhona-Setup.exe`; отдельный Supabase bucket для EXE не используется.
@@ -63,7 +66,7 @@ mkdir build\installer
 ```
 
 Нужен NSIS 3. Сначала Gradle создаёт папку приложения с Java, затем NSIS
-упаковывает её в `build/installer/Dorukhona-Setup-1.0.0.exe`. Compose может
+упаковывает её в `build/installer/Dorukhona-Setup-1.1.0.exe`. Compose может
 скачивать WiX и на этапе `createDistributable`; это поведение Gradle-плагина.
 Приложение устанавливается в `%LOCALAPPDATA%\Programs\Dorukhona`.
 Установщик не подписан цифровым сертификатом; Windows может показать предупреждение.
@@ -76,7 +79,7 @@ desktop/
   settings.gradle.kts     отдельный проект — Android его не видит
   icons/dorukhona.ico     одна и та же иконка, что у APK
   src/main/kotlin/com/darmon/desktop/
-    Main.kt               вход в приложение, окно 1200×800
+    Main.kt               вход в приложение, адаптивное окно 1360×860
     AppState.kt           состояние: вход, филиал, данные, удаление
     net/Config.kt         откуда берём адрес сервера
     net/SupabaseApi.kt    REST + Auth Supabase
@@ -87,7 +90,10 @@ desktop/
 ## Что умеет (версия 1)
 
 * Вход тем же логином, что и в APK; выбор филиала, если их несколько.
-* Обзор: выручка за сегодня и 30 дней, средний чек, дефицит, стоимость склада.
+* Обзор: выручка за сегодня и 30 дней, средний чек, дефицит, стоимость склада,
+  динамика продаж за 14 дней и диаграмма способов оплаты.
+* Режимы день/ночь с сохранением выбора, плавные переходы между разделами и
+  индикатор источника данных Cloudflare/Supabase.
 * Продажи: чеки за 30 дней с поиском по номеру и дате, суммы по способам оплаты.
 * Склад: остатки с поиском, фильтр «только дефицит», стоимость по позициям.
 * Сотрудники: список, роли, удаление сотрудника **вместе с его данными**

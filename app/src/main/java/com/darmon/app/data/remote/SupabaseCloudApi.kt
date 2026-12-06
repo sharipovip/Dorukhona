@@ -124,6 +124,10 @@ internal fun buildSignupResendPayload(email: String): JsonObject = buildJsonObje
     put("email", email)
 }
 
+internal fun buildPasswordRecoveryPayload(email: String): JsonObject = buildJsonObject {
+    put("email", email)
+}
+
 @Serializable
 data class SupabaseAuthResponse(
     @SerialName("access_token") val accessToken: String? = null,
@@ -286,10 +290,10 @@ class SupabaseCloudApi @Inject constructor(
             parameter("redirect_to", "com.darmon.app://auth/reset")
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
-            setBody(buildJsonObject {
-                put("email", email)
-                put("gotrue_meta_security", buildJsonObject { })
-            })
+            // Keep the recovery payload to GoTrue's stable public contract.
+            // An empty gotrue_meta_security object is only needed for CAPTCHA
+            // flows and makes some Auth deployments reject the request.
+            setBody(buildPasswordRecoveryPayload(email))
         }.requireSuccess("password recovery")
     }
 

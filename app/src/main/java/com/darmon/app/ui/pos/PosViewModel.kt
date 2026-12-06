@@ -12,6 +12,8 @@ import com.darmon.app.core.customers.CustomerJournal
 import com.darmon.app.core.payments.QrPaymentConfig
 import com.darmon.app.core.payments.QrPaymentSettings
 import com.darmon.app.core.favorites.FavoritesStore
+import com.darmon.app.data.local.LoyaltyPendingRegistration
+import com.darmon.app.data.local.LoyaltyPendingRegistrationStore
 import com.darmon.app.data.local.dao.StaffDao
 import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.data.local.entity.ShiftEntity
@@ -21,6 +23,7 @@ import com.darmon.app.data.repository.CartLine
 import com.darmon.app.data.repository.CatalogRepository
 import com.darmon.app.data.repository.PosItem
 import com.darmon.app.data.repository.SalesRepository
+import com.darmon.app.data.repository.ShiftSyncRepository
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.LoyaltyRegistration
 import com.darmon.app.data.sync.SyncSettings
@@ -150,6 +153,8 @@ class PosViewModel @Inject constructor(
     private val catalogRepository: CatalogRepository,
     private val salesRepository: SalesRepository,
     private val staffDao: StaffDao,
+    private val shiftSyncRepository: ShiftSyncRepository,
+    private val loyaltyPendingStore: LoyaltyPendingRegistrationStore,
     private val favoritesStore: FavoritesStore,
     private val customerJournal: CustomerJournal,
     private val qrPaymentSettings: QrPaymentSettings,
@@ -172,9 +177,7 @@ class PosViewModel @Inject constructor(
     /** Opaque token only held in memory; never put into a sale, receipt, or log. */
     private var loyaltyQrCode: String? = null
     private var currentOrgId: String? = null
-    private data class PendingCardRegistration(val id: String, val qr: String, val first: String, val last: String, val phone: String, val scope: String)
     private data class PendingCardReissue(val customerId: String, val requestId: String, val version: Long, val qr: String)
-    private var pendingCardRegistration: PendingCardRegistration? = null
     private var pendingCardReissue: PendingCardReissue? = null
 
     fun saveQrConfig(config: QrPaymentConfig) {
@@ -408,18 +411,10 @@ class PosViewModel @Inject constructor(
             val current = _state.value.activeShift
             val now = System.currentTimeMillis()
             if (current == null) {
-                val opened = ShiftEntity(
-                    id = UUID.randomUUID().toString(),
-                    clientUuid = UUID.randomUUID().toString(),
-                    pharmacyId = pharm,
-                    cashierId = cashierId,
-                    openedAt = now,
-                    openingCashMinor = 0,
-                )
-                staffDao.upsertShift(opened)
+                val opened = shiftSyncRepository.open(pharm, cashierId, now)
                 _state.update { it.copy(activeShift = opened) }
             } else {
-                staffDao.closeShift(current.id, now, 0)
+                shiftSyncRepository.close(current, now, 0)
                 _state.update { it.copy(activeShift = null) }
             }
         }
@@ -596,25 +591,55 @@ class PosViewModel @Inject constructor(
         if (_state.value.staffRole != "director") {
             showMessage("Карту может зарегистрировать только директор", isError = true); return
         }
+        if (!consent) {
+            showMessage("Нужно подтвердить согласие клиента", isError = true); return
+        }
         viewModelScope.launch {
             _state.update { it.copy(loyaltyBusy = true) }
             runCatching {
                 val token = syncSettings.accessTokenValue()?.takeIf { it.isNotBlank() } ?: error("Нужен вход в сеть")
-                val configured = supabaseApi.fetchLoyaltyPolicy(token, org, pharmacy)
-                    ?: error("Сначала директор должен сохранить правило скидки для этой аптеки")
-                check(configured.discountMode == "fixed" && configured.fixedBasisPoints in 0..1500)
-                val selectedScope = configured.defaultScope
-                val pending = pendingCardRegistration?.takeIf {
-                    it.first == firstName.trim() && it.last == lastName.trim() && it.phone == phone.trim() && it.scope == selectedScope
-                } ?: PendingCardRegistration(UUID.randomUUID().toString(), LoyaltyCardCode.create(), firstName.trim(), lastName.trim(), phone.trim(), selectedScope)
-                pendingCardRegistration = pending
+                // Card registration is independent from the discount policy. A
+                // pharmacy may issue a card before its director configures a
+                // rate; the server validates the scope and stores the card.
+                val selectedScope = runCatching {
+                    supabaseApi.fetchLoyaltyPolicy(token, org, pharmacy)?.defaultScope
+                }.getOrNull()?.takeIf { it in setOf("branch", "network") } ?: "branch"
+                val first = firstName.trim()
+                val last = lastName.trim()
+                val normalizedPhone = phone.trim()
+                require(first.length in 1..100 && last.length in 1..100) { "Проверьте имя и фамилию клиента" }
+                require(normalizedPhone.matches(Regex("^\\+?[0-9]{7,15}$"))) { "Проверьте номер телефона клиента" }
+                val persistedAny = loyaltyPendingStore.loadAny()
+                val persisted = persistedAny?.takeIf {
+                    it.orgId == org && it.staffId == cashierId && it.pharmacyId == pharmacy
+                }
+                val pending = persisted?.takeIf {
+                    it.firstName == first && it.lastName == last && it.phone == normalizedPhone
+                } ?: persistedAny?.let {
+                    error("Сначала завершите незавершённую регистрацию предыдущего клиента")
+                } ?: PendingLoyaltyRegistration(
+                    orgId = org,
+                    staffId = cashierId,
+                    pharmacyId = pharmacy,
+                    customerId = UUID.randomUUID().toString(),
+                    qrCode = LoyaltyCardCode.create(),
+                    firstName = first,
+                    lastName = last,
+                    phone = normalizedPhone,
+                    scope = selectedScope,
+                )
+                // Save before the HTTP request. If the response is lost or the
+                // process is killed, the next attempt reuses the same UUID and
+                // QR, so the server returns duplicate instead of creating a card.
+                loyaltyPendingStore.save(pending)
                 val result = supabaseApi.registerLoyaltyCustomer(token, LoyaltyRegistration(
-                    customerId = pending.id, pharmacyId = pharmacy, firstName = pending.first,
-                    lastName = pending.last, phone = pending.phone, scope = pending.scope, qrCode = pending.qr, consent = consent,
+                    customerId = pending.customerId, pharmacyId = pharmacy, firstName = pending.firstName,
+                    lastName = pending.lastName, phone = pending.phone, scope = pending.scope,
+                    qrCode = pending.qrCode, consent = true,
                 ))
                 check(result in setOf("created", "duplicate"))
-                pendingCardRegistration = null
-                pending.qr
+                loyaltyPendingStore.clear(pending.customerId)
+                pending.qrCode
             }.onSuccess { qr ->
                 _state.update { it.copy(loyaltyBusy = false, loyaltyQrForDisplay = qr) }
             }.onFailure { error ->

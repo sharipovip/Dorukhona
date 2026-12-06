@@ -102,9 +102,16 @@ interface InventoryDao {
             version = version + 1,
             updated_at = :now
         WHERE pharmacy_id = :pharmacyId AND medicine_id = :medicineId
+          AND (:allowNegativeStock OR quantity_milli - reserved_milli >= :qtyMilli)
         """
     )
-    suspend fun applySale(pharmacyId: String, medicineId: String, qtyMilli: Long, now: Long)
+    suspend fun applySale(
+        pharmacyId: String,
+        medicineId: String,
+        qtyMilli: Long,
+        now: Long,
+        allowNegativeStock: Boolean,
+    ): Int
 
     /**
      * Возврат товара на склад (сторно). Остаток растёт, версия меняется,

@@ -38,7 +38,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 private const val DESKTOP_FILE_NAME = "Dorukhona-Setup.exe"
-private const val DESKTOP_MIME_TYPE = "application/vnd.microsoft.portable-executable"
+
+// GitHub Release serves this asset as a generic binary. Using the same MIME
+// type avoids Android DownloadManager treating the EXE as an unsupported
+// document while it is being saved for transfer to Windows.
+private const val DESKTOP_MIME_TYPE = "application/octet-stream"
 
 private enum class DesktopDownloadStatus {
     IDLE,
@@ -80,13 +84,25 @@ private fun queryDownload(manager: DownloadManager, id: Long): DesktopDownloadSt
         }
 
         return when (status) {
-            DownloadManager.STATUS_SUCCESSFUL -> DesktopDownloadState(
-                status = DesktopDownloadStatus.COMPLETE,
-                progress = 100,
-                downloadedBytes = downloaded,
-                totalBytes = total,
-                uri = manager.getUriForDownloadedFile(id),
-            )
+            DownloadManager.STATUS_SUCCESSFUL -> {
+                val uri = manager.getUriForDownloadedFile(id)
+                if (downloaded <= 0L || uri == null) {
+                    DesktopDownloadState(
+                        status = DesktopDownloadStatus.FAILED,
+                        progress = progress,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                    )
+                } else {
+                    DesktopDownloadState(
+                        status = DesktopDownloadStatus.COMPLETE,
+                        progress = 100,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                        uri = uri,
+                    )
+                }
+            }
             DownloadManager.STATUS_FAILED -> DesktopDownloadState(
                 status = DesktopDownloadStatus.FAILED,
                 progress = progress,
@@ -108,10 +124,18 @@ private fun enqueueDesktopDownload(
     manager: DownloadManager,
     url: String,
 ): Long {
+    require(url.startsWith("https://")) { "Desktop installer URL must use HTTPS" }
+    // A failed DownloadManager request can leave a zero-byte placeholder. Remove
+    // only our own previous installer before retrying, never other user files.
+    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        ?.resolve(DESKTOP_FILE_NAME)
+        ?.takeIf { it.exists() }
+        ?.delete()
     val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(DESKTOP_FILE_NAME)
         .setDescription(context.getString(R.string.desktop_download_description))
         .setMimeType(DESKTOP_MIME_TYPE)
+        .setVisibleInDownloadsUi(true)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(false)
