@@ -302,7 +302,7 @@ class InventoryRepository @Inject constructor(
                         put("counted_qty", Money.formatQty(countedMilli))
                         put("quantity_delta", Money.formatQty(deltaMilli))
                         put("min_threshold", Money.formatQty(threshold))
-                        retailPrice?.let { put("retail_price", Money.format(it)) }
+                        retailPriceMinor?.let { put("retail_price", Money.format(it)) }
                         current?.purchasePriceMinor?.let { put("purchase_price", Money.format(it)) }
                         put("reason", "ревизия")
                     }.toString(),
