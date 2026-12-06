@@ -175,14 +175,33 @@ jobs:
             "x-upsert" = "true"
           }
           try {
+            # Supabase Storage uses POST for a raw upload. x-upsert=true makes
+            # the stable object replaceable on every release; PUT is reserved
+            # for the update route and returns 400 when the object is absent.
             Invoke-RestMethod `
               -Uri $objectUrl `
-              -Method Put `
+              -Method Post `
               -Headers $headers `
               -ContentType "application/vnd.microsoft.portable-executable" `
               -InFile "desktop/build/installer/Dorukhona-Setup.exe" | Out-Null
           } catch {
-            throw "Не удалось опубликовать EXE в Supabase Storage: $($_.Exception.Message)"
+            $details = $_.ErrorDetails.Message
+            $response = $_.Exception.Response
+            if ([string]::IsNullOrWhiteSpace($details) -and $null -ne $response) {
+              $stream = $response.GetResponseStream()
+              if ($null -ne $stream) {
+                $reader = [System.IO.StreamReader]::new($stream)
+                try {
+                  $details = $reader.ReadToEnd()
+                } finally {
+                  $reader.Dispose()
+                }
+              }
+            }
+            if ([string]::IsNullOrWhiteSpace($details)) {
+              $details = $_.Exception.Message
+            }
+            throw "Не удалось опубликовать EXE в Supabase Storage: $details"
           }
           Write-Host "Публичный EXE обновлён в Supabase Storage"
 
