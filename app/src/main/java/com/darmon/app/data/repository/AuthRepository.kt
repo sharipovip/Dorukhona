@@ -16,6 +16,7 @@ import com.darmon.app.data.remote.SupabaseApiException
 import com.darmon.app.data.remote.SupabaseAuthResponse
 import com.darmon.app.data.remote.SupabaseCloudApi
 import com.darmon.app.data.remote.SyncApi
+import com.darmon.app.data.remote.isExistingSignupWithoutSessionResponse
 import com.darmon.app.data.sync.SyncScheduler
 import com.darmon.app.core.push.PushTokens
 import com.darmon.app.data.sync.SyncSettings
@@ -85,6 +86,18 @@ class AuthRepository @Inject constructor(
             .filterIsInstance<SupabaseApiException>()
             .firstOrNull()
 
+    private suspend fun resendSignupConfirmationOrThrow(email: String) {
+        runCatching {
+            supabaseApi.resendSignupConfirmation(
+                email = email,
+                emailRedirectTo = "com.darmon.app://auth/confirm",
+            )
+        }.getOrElse { error ->
+            Timber.w(error, "Не удалось повторно отправить письмо подтверждения")
+            throw friendlyAuthFailure(error, R.string.auth_signup_email_failed)
+        }
+    }
+
     /**
      * Supabase/Ktor exceptions contain a URL and a JSON body. Such text is
      * useful in logs but unusable on a phone: it exposes transport details and
@@ -108,6 +121,12 @@ class AuthRepository @Inject constructor(
             operation == "password recovery" &&
                 (code == "unexpected_failure" || (apiError?.statusCode ?: 0) >= 500) ->
                 R.string.auth_recovery_email_failed
+            operation == "signup confirmation" &&
+                (code == "over_email_send_rate_limit" || code == "email_rate_limit_exceeded") ->
+                R.string.auth_signup_rate_limited
+            operation == "signup confirmation" &&
+                (code == "unexpected_failure" || (apiError?.statusCode ?: 0) >= 500) ->
+                R.string.auth_signup_email_failed
             else -> fallback
         }
         return IllegalStateException(localizedContext().getString(messageRes), error)
@@ -342,14 +361,8 @@ class AuthRepository @Inject constructor(
                 // Supabase may already contain the Auth user while that APK did
                 // not persist the pharmacy form before showing an error.
                 savePendingRegistration(pendingRegistration)
-                runCatching {
-                    supabaseApi.resendSignupConfirmation(
-                        email = cleanEmail,
-                        emailRedirectTo = "com.darmon.app://auth/confirm",
-                    )
-                }.onFailure { resendError ->
-                    Timber.w(resendError, "Не удалось повторно отправить письмо подтверждения")
-                }
+                resendSignupConfirmationOrThrow(cleanEmail)
+                Timber.w("Для существующего неподтверждённого аккаунта повторно отправлено письмо подтверждения")
                 throw EmailConfirmationRequiredException(
                     texts.getString(R.string.auth_signup_existing),
                 )
@@ -366,7 +379,18 @@ class AuthRepository @Inject constructor(
         val accessToken = signUp.accessToken
         if (accessToken.isNullOrBlank()) {
             savePendingRegistration(pendingRegistration)
-            Timber.w("Регистрация создана без access token; ожидается подтверждение почты")
+            // A repeated signup for an existing user (especially an
+            // unconfirmed one) can be deliberately returned as HTTP 200 with
+            // an empty identities list. In that case Supabase does not send a
+            // new message automatically;
+            // explicitly use /resend. A new signup has one identity and already
+            // received its initial confirmation message.
+            if (isExistingSignupWithoutSessionResponse(signUp)) {
+                resendSignupConfirmationOrThrow(cleanEmail)
+                Timber.w("Повторная регистрация без access token: отправлено новое письмо подтверждения")
+            } else {
+                Timber.w("Регистрация создана без access token; ожидается подтверждение почты")
+            }
             throw EmailConfirmationRequiredException(
                 localizedContext().getString(R.string.auth_signup_pending),
             )

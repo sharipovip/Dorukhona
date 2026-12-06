@@ -84,11 +84,27 @@ internal fun normalizeAuthResponse(raw: String): SupabaseAuthResponse {
     val directId = root["id"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
     if (directId.isNullOrBlank()) return response
     val directEmail = root["email"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-    return response.copy(user = SupabaseUserDto(id = directId, email = directEmail))
+    val directIdentities = root["identities"]?.let {
+        runCatching {
+            AuthJson.decodeFromJsonElement<List<SupabaseIdentityDto>>(it)
+        }.getOrNull()
+    }
+    return response.copy(
+        user = SupabaseUserDto(
+            id = directId,
+            email = directEmail,
+            identities = directIdentities,
+        ),
+    )
 }
 
 private suspend fun HttpResponse.authResponse(operation: String): SupabaseAuthResponse =
     normalizeAuthResponse(requireSuccess(operation))
+
+internal fun buildSignupResendPayload(email: String): JsonObject = buildJsonObject {
+    put("type", "signup")
+    put("email", email)
+}
 
 @Serializable
 data class SupabaseAuthResponse(
@@ -102,7 +118,23 @@ data class SupabaseAuthResponse(
 data class SupabaseUserDto(
     val id: String,
     val email: String? = null,
+    val identities: List<SupabaseIdentityDto>? = null,
 )
+
+@Serializable
+data class SupabaseIdentityDto(
+    @SerialName("identity_id") val identityId: String? = null,
+    val provider: String? = null,
+)
+
+/**
+ * GoTrue can hide a repeated signup behind a successful 200 response. The
+ * empty identities array marks that no new identity was created; a fresh
+ * email signup has an identity. `/resend` safely no-ops if the existing user
+ * was already confirmed, and sends the message when the user is unconfirmed.
+ */
+internal fun isExistingSignupWithoutSessionResponse(response: SupabaseAuthResponse): Boolean =
+    response.accessToken.isNullOrBlank() && response.user?.identities?.isEmpty() == true
 
 @Serializable
 data class SupabaseStaffProfileDto(
@@ -218,14 +250,14 @@ class SupabaseCloudApi @Inject constructor(
         check(isConfigured) { AppStrings.get(R.string.error_cloud_not_configured) }
         client.post("$url/auth/v1/resend") {
             expectSuccess = false
-            parameter("type", "signup")
+            // GoTrue reads type and email from the JSON request body. Keep the
+            // redirect in the query string: Auth JS uses the same contract and
+            // otherwise a resend falls back to the project Site URL instead of
+            // returning to the Android deep link.
             parameter("redirect_to", emailRedirectTo)
             header("apikey", anonKey)
             contentType(ContentType.Application.Json)
-            setBody(buildJsonObject {
-                put("email", email)
-                put("gotrue_meta_security", buildJsonObject { })
-            })
+            setBody(buildSignupResendPayload(email))
         }.requireSuccess("signup confirmation")
     }
 
