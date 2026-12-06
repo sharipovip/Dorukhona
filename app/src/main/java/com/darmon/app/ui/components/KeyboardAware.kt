@@ -1,5 +1,6 @@
 package com.darmon.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
  * a deeply nested field is scrolled into the visible part of a dialog or form.
  * This modifier is deliberately small so every form can use the same behavior.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.keyboardAwareField(): Modifier {
     val requester = remember { BringIntoViewRequester() }
