@@ -22,7 +22,10 @@ on:
   # cannot dispatch workflows through the API. It only runs the job for an
   # explicit [publish-desktop] commit; normal pushes are skipped.
   push:
-    branches: [arena/ba7c2fa0-dorukhona]
+    # Release commits are made on main after the desktop workflow has been
+    # reviewed. The explicit [publish-desktop] marker below prevents ordinary
+    # application commits from creating a Windows release.
+    branches: [main]
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-ci.yml"

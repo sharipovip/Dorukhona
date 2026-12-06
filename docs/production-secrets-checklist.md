@@ -35,13 +35,29 @@ Runtime/build configuration:
 
 ### Desktop workflow
 
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
+The desktop workflow stops before Gradle if the public Supabase key is missing.
+The failed run `47603932882` stopped exactly at this step because
+`SUPABASE_ANON_KEY` was not available to Actions.
+
+Add these in the repository at **Settings → Secrets and variables → Actions**:
+
+- `SUPABASE_ANON_KEY` — **repository secret** containing the Supabase
+  publishable/anon key from **Project Settings → API**. Never use
+  `SUPABASE_SERVICE_ROLE_KEY` here.
+- `SUPABASE_URL` — optional repository secret; if omitted, the workflow uses
+  `https://nfvduzoouqbgnzqqaupz.supabase.co`.
 
 The EXE is published as a public GitHub Release asset by the existing
-`contents: write` workflow permission. The desktop workflow does not need
-`SUPABASE_SERVICE_ROLE_KEY`, and no service key is written to `config.properties`,
-the EXE, or the Android APK.
+`contents: write` workflow permission. The GitHub repository itself must be
+**public** because Android `DownloadManager` cannot attach a GitHub token to
+`releases/latest/download/Dorukhona-Setup.exe`. The desktop workflow does not
+need `SUPABASE_SERVICE_ROLE_KEY`, and no service key is written to
+`config.properties`, the EXE, or the Android APK.
+
+After making the repository public and adding `SUPABASE_ANON_KEY`, run
+**Actions → Desktop (Windows EXE) → Run workflow** with `make_release=true`.
+The expected assets are `Dorukhona-Setup.exe`, the versioned EXE,
+`SHA256SUMS.txt`, and `desktop-release.json`.
 
 ## Supabase/Auth provider
 
