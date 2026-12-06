@@ -14,11 +14,15 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,8 +37,10 @@ import com.darmon.app.core.AppStrings
 class SyncGatewayException(
     val statusCode: Int,
     val operation: String,
+    val serverCode: String? = null,
+    val serverMessage: String? = null,
     cause: Throwable,
-) : IllegalStateException("Gateway $operation failed (HTTP $statusCode)", cause)
+) : IllegalStateException("Gateway $operation failed (HTTP $statusCode${serverCode?.let { ", $it" } ?: ""})", cause)
 
 /**
  * Client for the Worker gateway. The normal production path is the gateway;
@@ -60,9 +66,19 @@ class SyncApi @Inject constructor(
         try {
             block()
         } catch (error: ResponseException) {
+            val raw = runCatching { error.response.bodyAsText() }.getOrNull()
+            val body = raw?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+            val serverCode = body?.get("error")?.let {
+                runCatching { it.jsonPrimitive.content }.getOrNull()
+            }
+            val serverMessage = body?.get("message")?.let {
+                runCatching { it.jsonPrimitive.content }.getOrNull()
+            }
             throw SyncGatewayException(
                 statusCode = error.response.status.value,
                 operation = operation,
+                serverCode = serverCode,
+                serverMessage = serverMessage,
                 cause = error,
             )
         }

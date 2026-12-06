@@ -1,5 +1,7 @@
 package com.darmon.app.ui.screens
 
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -401,14 +403,14 @@ fun ExpenseScreen(onBack: () -> Unit, vm: ExpenseViewModel = hiltViewModel()) {
                         }
                     }
                 }
-                item { OutlinedTextField(value = category, onValueChange = { category = it; electricity = false }, label = { Text(stringResource(R.string.expense_category)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                item { OutlinedTextField(value = category, onValueChange = { category = it; electricity = false }, label = { Text(stringResource(R.string.expense_category)) }, modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
                 if (electricity) {
-                    item { OutlinedTextField(value = kwh, onValueChange = { kwh = it }, label = { Text(stringResource(R.string.expense_kwh)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                    item { OutlinedTextField(value = tariff, onValueChange = { tariff = it }, label = { Text(stringResource(R.string.expense_tariff)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                    item { OutlinedTextField(value = kwh, onValueChange = { kwh = it }, label = { Text(stringResource(R.string.expense_kwh)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
+                    item { OutlinedTextField(value = tariff, onValueChange = { tariff = it }, label = { Text(stringResource(R.string.expense_tariff)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
                     val preview = runCatching { ExpenseMath.electricityMinor(kwh, tariff) }.getOrNull()
                     if (preview != null) item { Text(stringResource(R.string.expense_calculated, Money.format(preview))) }
                 } else {
-                    item { OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text(stringResource(R.string.expense_amount)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                    item { OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text(stringResource(R.string.expense_amount)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
                 }
                 item { Text(stringResource(R.string.expense_kind_heading), style = MaterialTheme.typography.titleSmall) }
                 item {
@@ -420,8 +422,8 @@ fun ExpenseScreen(onBack: () -> Unit, vm: ExpenseViewModel = hiltViewModel()) {
                     }
                 }
                 item { Text(stringResource(R.string.expense_kind_accounting_note), style = MaterialTheme.typography.bodySmall) }
-                item { OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text(stringResource(R.string.expense_period)) }, placeholder = { Text("2026-11") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                item { OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(stringResource(R.string.expense_note)) }, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text(stringResource(R.string.expense_period)) }, placeholder = { Text("2026-11") }, modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
+                item { OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(stringResource(R.string.expense_note)) }, modifier = Modifier.fillMaxWidth().keyboardAwareField()) }
                 item {
                     Button(
                         enabled = !saving && kind != null,
@@ -459,7 +461,7 @@ fun ExpenseScreen(onBack: () -> Unit, vm: ExpenseViewModel = hiltViewModel()) {
                 item { HorizontalDivider(); Spacer(Modifier.height(8.dp)); Text(stringResource(R.string.expense_summary_title), style = MaterialTheme.typography.titleMedium) }
                 item { OutlinedTextField(value = filterMonth, onValueChange = { filterMonth = it },
                     label = { Text(stringResource(R.string.expense_filter_month)) }, placeholder = { Text("2026-11") },
-                    isError = !filterValid, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                    isError = !filterValid, modifier = Modifier.fillMaxWidth().keyboardAwareField(), singleLine = true) }
                 if (!filterValid) item { Text(stringResource(R.string.expense_filter_invalid), color = MaterialTheme.colorScheme.error) }
                 if (filterValid) {
                     item {

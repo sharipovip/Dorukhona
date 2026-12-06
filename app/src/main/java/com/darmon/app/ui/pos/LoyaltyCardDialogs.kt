@@ -1,5 +1,9 @@
 package com.darmon.app.ui.pos
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,7 +58,7 @@ fun LoyaltyCardDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.loyalty_card_title), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.imePadding().verticalScroll(rememberScrollState())) {
                 if (customerName != null) {
                     Text(customerName, fontWeight = FontWeight.SemiBold)
                     Text(stringResource(R.string.loyalty_phone_masked, phoneLast4.orEmpty()))
@@ -108,9 +112,9 @@ fun LoyaltyRegistrationDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.loyalty_minimal_data_note))
-                OutlinedTextField(firstName, { firstName = it.take(100) }, label = { Text(stringResource(R.string.loyalty_first_name)) }, singleLine = true)
-                OutlinedTextField(lastName, { lastName = it.take(100) }, label = { Text(stringResource(R.string.loyalty_last_name)) }, singleLine = true)
-                OutlinedTextField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, label = { Text(stringResource(R.string.loyalty_phone)) }, singleLine = true)
+                OutlinedTextField(firstName, { firstName = it.take(100) }, label = { Text(stringResource(R.string.loyalty_first_name)) }, singleLine = true, modifier = Modifier.keyboardAwareField())
+                OutlinedTextField(lastName, { lastName = it.take(100) }, label = { Text(stringResource(R.string.loyalty_last_name)) }, singleLine = true, modifier = Modifier.keyboardAwareField())
+                OutlinedTextField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, label = { Text(stringResource(R.string.loyalty_phone)) }, singleLine = true, modifier = Modifier.keyboardAwareField())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
                     Text(stringResource(R.string.loyalty_consent_text))

@@ -1,5 +1,9 @@
 package com.darmon.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,7 +112,7 @@ private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String,
         }
     }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.expense_branch, branchName), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.loyalty_cap_note), style = MaterialTheme.typography.bodySmall)
         if (busy && !loaded) CircularProgressIndicator()
@@ -124,7 +128,7 @@ private fun LoyaltyPolicyEditor(org: String, branch: String, branchName: String,
             Text(stringResource(R.string.loyalty_scope_hint), style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(value = percent, onValueChange = { percent = it.take(5) }, enabled = !busy,
                 label = { Text(stringResource(R.string.loyalty_percent)) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().keyboardAwareField())
             Button(enabled = !busy, onClick = {
                 val policy = try {
                     DiscountPolicy.Fixed(PolicyInput.percentToBasisPoints(percent).also { require(it in 0..1500) })

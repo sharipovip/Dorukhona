@@ -57,6 +57,35 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     suspend fun setPharmacy(id: String) = context.dataStore.edit { it[Keys.pharmacyId] = id }
     suspend fun setOrg(id: String) = context.dataStore.edit { it[Keys.orgId] = id }
     suspend fun setStaff(id: String) = context.dataStore.edit { it[Keys.staffId] = id }
+
+    /**
+     * Persist the complete authenticated scope in one DataStore transaction.
+     * Sync must never observe a token belonging to one staff/pharmacy pair and
+     * identifiers belonging to another pair during login or account switching.
+     */
+    suspend fun setActiveSession(
+        orgId: String,
+        staffId: String,
+        pharmacyId: String,
+        accessToken: String?,
+        refreshToken: String?,
+        expiresAt: Long = 0L,
+    ) = context.dataStore.edit {
+        it[Keys.orgId] = orgId
+        it[Keys.staffId] = staffId
+        it[Keys.pharmacyId] = pharmacyId
+        if (accessToken.isNullOrBlank()) {
+            it.remove(Keys.accessToken)
+            it.remove(Keys.accessTokenExpiresAt)
+        } else {
+            it[Keys.accessToken] = accessToken
+            if (expiresAt > 0L) it[Keys.accessTokenExpiresAt] = expiresAt
+            else it.remove(Keys.accessTokenExpiresAt)
+        }
+        if (refreshToken.isNullOrBlank()) it.remove(Keys.refreshToken)
+        else it[Keys.refreshToken] = refreshToken
+    }
+
     suspend fun setAccessToken(token: String?) = context.dataStore.edit {
         if (token.isNullOrBlank()) {
             it.remove(Keys.accessToken)

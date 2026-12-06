@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -71,7 +72,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Шаг 2: всё остальное — по отдельности, чтобы одна ошибка не прятала другие.
-        val firstFailure = runCatching { enableEdgeToEdge() }.exceptionOrNull()
+        val firstFailure = runCatching {
+            enableEdgeToEdge()
+            // Keep the manifest declaration and the runtime policy aligned.
+            // Compose then consumes the IME insets instead of letting the
+            // keyboard cover the focused field or the submit button.
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }.exceptionOrNull()
         runCatching { extractRecoveryToken(intent) }
 
         val pendingCrash = runCatching { CrashGuard.consumePending(this) }.getOrNull()

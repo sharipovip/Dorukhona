@@ -509,6 +509,9 @@
     <string name="sync_error_gateway_not_found">Суроғаи шлюзи ҳамоҳангсозӣ ёфт нашуд</string>
     <string name="sync_error_session_rejected">Сессияи сервер рад шуд — дубора ворид шавед</string>
     <string name="sync_op_rejected">Амалиёт рад карда шуд</string>
+    <string name="sync_op_not_allowed">Сервер ин амалро барои ин дорухона ё вазифа иҷозат надод</string>
+    <string name="sync_op_invalid">Сервер маълумоти нопурра ё нодурустро рад кард</string>
+    <string name="sync_op_conflict">Амалиёт бо маълумоти аллакай сабтшуда мухолиф аст</string>
     <string name="sync_op_unconfirmed">Амалиёт тасдиқ нашуд</string>
     <string name="sync_op_waiting">Интизори ҳамоҳангсозӣ</string>
     <string name="auth_error_no_token">Дастрасӣ ба сервер гирифта нашуд</string>

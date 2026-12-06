@@ -1,5 +1,7 @@
 package com.darmon.app.ui.screens
 
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -1227,21 +1229,21 @@ private fun AddStaffDialog(
                     onValueChange = { fullName = it },
                     label = { Text(stringResource(R.string.field_full_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it.trim() },
                     label = { Text(stringResource(R.string.field_login)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 OutlinedTextField(
                     value = optionalEmail,
                     onValueChange = { optionalEmail = it.trim() },
                     label = { Text(stringResource(R.string.field_email_optional)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 OutlinedTextField(
                     value = password,
@@ -1249,7 +1251,7 @@ private fun AddStaffDialog(
                     label = { Text(stringResource(R.string.field_password)) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1313,21 +1315,21 @@ private fun AddBranchDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.field_pharmacy_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
                     label = { Text(stringResource(R.string.field_pharmacy_address)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
                     label = { Text(stringResource(R.string.field_phone)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
             }
         },

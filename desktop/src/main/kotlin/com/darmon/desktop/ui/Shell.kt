@@ -3,6 +3,7 @@ package com.darmon.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,7 +43,10 @@ fun RootScreen(state: AppState) {
 private fun MainShell(state: AppState) {
     val session = state.session ?: return
 
-    Column(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 1080.dp
+
+        Column(Modifier.fillMaxSize()) {
         // ---------- верхняя полоса ----------
         Row(
             modifier = Modifier
@@ -55,7 +59,7 @@ private fun MainShell(state: AppState) {
                 Modifier.width(6.dp).height(22.dp).background(BrandGreen, RoundedCornerShape(3.dp)),
             )
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.width(240.dp)) {
+            Column(Modifier.width(if (compact) 180.dp else 240.dp)) {
                 Text("ДОРУХОНА", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     session.org.ifBlank { "Кабинети директор" },
@@ -66,22 +70,31 @@ private fun MainShell(state: AppState) {
 
             // выбор филиала
             if (session.pharmacies.size > 1) {
-                Text(
-                    "Филиал:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    session.pharmacies.take(4).forEach { pharmacy ->
-                        val selected = pharmacy.id == state.pharmacyId
-                        TextButton(onClick = { state.selectPharmacy(pharmacy.id) }) {
-                            Text(
-                                pharmacy.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (compact) {
+                    Text(
+                        session.pharmacies.firstOrNull { it.id == state.pharmacyId }?.name ?: "Филиал",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BrandGreen,
+                        maxLines = 1,
+                    )
+                } else {
+                    Text(
+                        "Филиал:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        session.pharmacies.take(4).forEach { pharmacy ->
+                            val selected = pharmacy.id == state.pharmacyId
+                            TextButton(onClick = { state.selectPharmacy(pharmacy.id) }) {
+                                Text(
+                                    pharmacy.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -97,12 +110,14 @@ private fun MainShell(state: AppState) {
                 )
                 Spacer(Modifier.width(8.dp))
             }
-            Text(
-                "Навсозӣ: ${state.sinceLabel}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(10.dp))
+            if (!compact) {
+                Text(
+                    "Навсозӣ: ${state.sinceLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(10.dp))
+            }
             OutlinedButton(onClick = { state.refresh() }, enabled = !state.busy) {
                 Text("Навсозӣ", style = MaterialTheme.typography.labelMedium)
             }
@@ -127,7 +142,7 @@ private fun MainShell(state: AppState) {
             // ---------- левое меню ----------
             Column(
                 modifier = Modifier
-                    .width(196.dp)
+                    .width(if (compact) 156.dp else 196.dp)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(vertical = 12.dp, horizontal = 10.dp),
@@ -159,7 +174,7 @@ private fun MainShell(state: AppState) {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(16.dp),
+                    .padding(if (compact) 10.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 state.error?.let { ErrorBanner(it) }
@@ -175,6 +190,7 @@ private fun MainShell(state: AppState) {
                     }
                 }
             }
+        }
         }
     }
 }

@@ -1,5 +1,9 @@
 package com.darmon.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -142,7 +146,7 @@ fun SettingsScreen(
                         enabled = expected != null && !deleteState.isDeleting,
                         label = { Text(stringResource(R.string.settings_delete_account_field)) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                     deleteState.error?.let { message ->
                         Text(
@@ -230,7 +234,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .imePadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

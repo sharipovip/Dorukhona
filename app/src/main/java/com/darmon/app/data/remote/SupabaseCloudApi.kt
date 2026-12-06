@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.decodeFromString
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -57,21 +58,38 @@ private val AuthJson = Json {
     explicitNulls = false
 }
 
+private fun supabaseError(statusCode: Int, raw: String, operation: String): SupabaseApiException {
+    val json = runCatching { AuthJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+    fun field(name: String): String? = json?.get(name)
+        ?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+        ?.takeIf { it.isNotBlank() }
+    return SupabaseApiException(
+        statusCode = statusCode,
+        errorCode = field("error_code") ?: field("code") ?: field("error"),
+        serverMessage = field("msg") ?: field("message") ?: field("error_description"),
+        operation = operation,
+    )
+}
+
 private suspend fun HttpResponse.requireSuccess(operation: String): String {
     val raw = bodyAsText()
     if (status.value !in 200..299) {
-        val json = runCatching { AuthJson.parseToJsonElement(raw).jsonObject }.getOrNull()
-        fun field(name: String): String? = json?.get(name)
-            ?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }
-        throw SupabaseApiException(
-            statusCode = status.value,
-            errorCode = field("error_code") ?: field("code") ?: field("error"),
-            serverMessage = field("msg") ?: field("message") ?: field("error_description"),
-            operation = operation,
-        )
+        throw supabaseError(status.value, raw, operation)
     }
     return raw
+}
+
+/**
+ * The sync RPCs return JSON objects. Decode their error body ourselves instead
+ * of letting Ktor throw a generic ResponseException and losing the real HTTP
+ * status/code that explains the failed synchronization.
+ */
+private suspend inline fun <reified T> HttpResponse.requireJsonBody(operation: String): T {
+    val raw = bodyAsText()
+    if (status.value !in 200..299) {
+        throw supabaseError(status.value, raw, operation)
+    }
+    return AuthJson.decodeFromString(raw)
 }
 
 internal fun normalizeAuthResponse(raw: String): SupabaseAuthResponse {
@@ -397,7 +415,7 @@ class SupabaseCloudApi @Inject constructor(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)
             setBody(payload)
-        }.body()
+        }.requireJsonBody("inventory pull")
         val rows = raw["inventory"]?.jsonArray?.map {
             Json.decodeFromJsonElement<InventoryRowDto>(it)
         }.orEmpty()
@@ -430,7 +448,7 @@ class SupabaseCloudApi @Inject constructor(
                     put("payload", operation.payload)
                 })
             })
-        }.body()
+        }.requireJsonBody("atomic sync push")
     }
 
     /**
@@ -585,7 +603,7 @@ class SupabaseCloudApi @Inject constructor(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)
             setBody(payload)
-        }.body()
+        }.requireJsonBody("expense category push")
         return rows.single().also { it.toEntity(category.orgId, pharmacyId) }
     }
 
@@ -603,7 +621,7 @@ class SupabaseCloudApi @Inject constructor(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)
             setBody(payload)
-        }.body()
+        }.requireJsonBody("expense category pull")
     }
 
     suspend fun upsertElectricitySettings(
@@ -621,7 +639,7 @@ class SupabaseCloudApi @Inject constructor(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)
             setBody(payload)
-        }.body()
+        }.requireJsonBody("electricity settings push")
         return rows.single().also { it.toEntity(expectedOrgId = expectedOrgId, expectedPharmacyId = pharmacyId) }
     }
 
@@ -639,7 +657,7 @@ class SupabaseCloudApi @Inject constructor(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             contentType(ContentType.Application.Json)
             setBody(payload)
-        }.body()
+        }.requireJsonBody("electricity settings pull")
     }
 
     /** Loyalty RPC: require the matching Supabase migrations and an authenticated session. */

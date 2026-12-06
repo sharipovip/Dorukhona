@@ -1,5 +1,9 @@
 package com.darmon.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -16,9 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -57,9 +63,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -185,6 +196,14 @@ fun LoginScreen(
     var resetEmail by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val pharmacyNameFocus = remember { FocusRequester() }
+    val pharmacyAddressFocus = remember { FocusRequester() }
+    val directorNameFocus = remember { FocusRequester() }
+    val loginFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+
     val privacyUrl = stringResource(R.string.legal_privacy_url)
     val termsUrl = stringResource(R.string.legal_terms_url)
     val emailRequiredText = stringResource(R.string.auth_email_required)
@@ -203,13 +222,56 @@ fun LoginScreen(
     val passwordErrorText = stringResource(R.string.error_password_short)
     val fieldsErrorText = stringResource(R.string.error_fields_required)
 
+    fun submit() {
+        keyboardController?.hide()
+        val emailOk = android.util.Patterns.EMAIL_ADDRESS.matcher(loginOrEmail.trim()).matches()
+        when {
+            selectedTab == 1 && loginOrEmail.isBlank() -> {
+                localError = emailRequiredText
+                loginFocus.requestFocus()
+            }
+            loginOrEmail.isBlank() -> {
+                localError = loginRequiredText
+                loginFocus.requestFocus()
+            }
+            password.length < 8 -> {
+                localError = passwordErrorText
+                passwordFocus.requestFocus()
+            }
+            selectedTab == 1 && pharmacyName.isBlank() -> {
+                localError = fieldsErrorText
+                pharmacyNameFocus.requestFocus()
+            }
+            selectedTab == 1 && directorName.isBlank() -> {
+                localError = fieldsErrorText
+                directorNameFocus.requestFocus()
+            }
+            selectedTab == 1 && !emailOk -> {
+                localError = emailInvalidText
+                loginFocus.requestFocus()
+            }
+            selectedTab == 1 && !legalAccepted -> localError = legalRequiredText
+            selectedTab == 0 -> viewModel.signIn(loginOrEmail, password, onLoggedIn)
+            else -> viewModel.registerOrg(
+                pharmacyName = pharmacyName,
+                address = pharmacyAddress,
+                directorName = directorName,
+                email = loginOrEmail.trim().lowercase(),
+                password = password,
+                onSuccess = onLoggedIn,
+            )
+        }
+    }
+
     if (showResetDialog) {
         val sentMsg = stringResource(R.string.reset_sent, resetEmail.trim())
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text(stringResource(R.string.action_forgot_password)) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
+                ) {
                     Text(
                         text = stringResource(R.string.reset_hint),
                         style = MaterialTheme.typography.bodyMedium,
@@ -227,8 +289,12 @@ fun LoginScreen(
                         onValueChange = { resetEmail = it.trim() },
                         label = { Text(stringResource(R.string.field_email)) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                 }
             },
@@ -250,6 +316,7 @@ fun LoginScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .imePadding()
             .verticalScroll(rememberScrollState()),
     ) {
         // Изумрудный фирменный заголовок
@@ -362,6 +429,8 @@ fun LoginScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -415,7 +484,9 @@ fun LoginScreen(
                         label = { Text(stringResource(R.string.field_pharmacy_name)) },
                         leadingIcon = { Icon(Icons.Filled.Storefront, contentDescription = null) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { pharmacyAddressFocus.requestFocus() }),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField().focusRequester(pharmacyNameFocus),
                     )
                     Spacer(Modifier.height(10.dp))
 
@@ -424,7 +495,9 @@ fun LoginScreen(
                         onValueChange = { pharmacyAddress = it; localError = null },
                         label = { Text(stringResource(R.string.field_pharmacy_address)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { directorNameFocus.requestFocus() }),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField().focusRequester(pharmacyAddressFocus),
                     )
                     Spacer(Modifier.height(10.dp))
 
@@ -434,7 +507,9 @@ fun LoginScreen(
                         label = { Text(stringResource(R.string.field_full_name)) },
                         leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { loginFocus.requestFocus() }),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField().focusRequester(directorNameFocus),
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -453,8 +528,10 @@ fun LoginScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (selectedTab == 1) KeyboardType.Email else KeyboardType.Text,
+                        imeAction = ImeAction.Next,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField().focusRequester(loginFocus),
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -472,8 +549,16 @@ fun LoginScreen(
                     },
                     singleLine = true,
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        submit()
+                    }),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField().focusRequester(passwordFocus),
                 )
 
                 if (selectedTab == 1) {
@@ -535,27 +620,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(16.dp))
 
                 Button(
-                    onClick = {
-                        val emailOk = android.util.Patterns.EMAIL_ADDRESS.matcher(loginOrEmail.trim()).matches()
-                        when {
-                            selectedTab == 1 && loginOrEmail.isBlank() -> localError = emailRequiredText
-                            loginOrEmail.isBlank() -> localError = loginRequiredText
-                            password.length < 8 -> localError = passwordErrorText
-                            selectedTab == 1 && pharmacyName.isBlank() -> localError = fieldsErrorText
-                            selectedTab == 1 && directorName.isBlank() -> localError = fieldsErrorText
-                            selectedTab == 1 && !emailOk -> localError = emailInvalidText
-                            selectedTab == 1 && !legalAccepted -> localError = legalRequiredText
-                            selectedTab == 0 -> viewModel.signIn(loginOrEmail, password, onLoggedIn)
-                            else -> viewModel.registerOrg(
-                                pharmacyName = pharmacyName,
-                                address = pharmacyAddress,
-                                directorName = directorName,
-                                email = loginOrEmail.trim().lowercase(),
-                                password = password,
-                                onSuccess = onLoggedIn,
-                            )
-                        }
-                    },
+                    onClick = ::submit,
                     enabled = !state.loading,
                     modifier = Modifier
                         .fillMaxWidth()

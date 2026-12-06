@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,7 +38,10 @@ fun SalesScreen(state: AppState) {
     val cash = filtered.filter { it.paymentMethod == "cash" }.sumOf { it.totalAmount.dbl() }
     val card = filtered.filter { it.paymentMethod == "card" }.sumOf { it.totalAmount.dbl() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
                 title = "Чекҳо дар 30 рӯз",
@@ -62,7 +65,7 @@ fun SalesScreen(state: AppState) {
             )
         }
 
-        SectionCard(title = "Чекҳо") {
+        SectionCard(title = "Чекҳо", modifier = Modifier.weight(1f)) {
             SearchField(
                 value = query,
                 onValueChange = { query = it },
@@ -73,7 +76,7 @@ fun SalesScreen(state: AppState) {
             if (filtered.isEmpty()) {
                 EmptyHint("Чек ёфт нашуд")
             } else {
-                LazyColumn(Modifier.height(430.dp)) {
+                LazyColumn(Modifier.weight(1f)) {
                     items(filtered) { sale ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),

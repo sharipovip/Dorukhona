@@ -1,5 +1,9 @@
 package com.darmon.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -763,7 +767,7 @@ private fun WarehouseItemDetailDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 WarehouseInfoRow(stringResource(R.string.pos_active_ingredient), item.medicine.localizedIngredient(lang))
@@ -894,7 +898,7 @@ private fun StockOperationDialog(
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
 
                 if (mode == StockActionMode.RECEIVE) {
@@ -905,7 +909,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_purchase_price)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = retail,
@@ -913,7 +917,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_retail_price)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -923,7 +927,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_min_threshold)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = expiryDays,
@@ -931,7 +935,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_expiry_days)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                     }
                     OutlinedTextField(
@@ -939,7 +943,7 @@ private fun StockOperationDialog(
                         onValueChange = { batchNo = it },
                         label = { Text(stringResource(R.string.inventory_batch_no)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                 }
 
@@ -949,7 +953,7 @@ private fun StockOperationDialog(
                         onValueChange = { reason = it },
                         label = { Text(stringResource(R.string.inventory_reason)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                 }
 
@@ -961,7 +965,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_min_threshold)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = retail,
@@ -969,7 +973,7 @@ private fun StockOperationDialog(
                             label = { Text(stringResource(R.string.inventory_retail_price)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                     }
                 }
@@ -1026,14 +1030,14 @@ private fun AddCustomMedicineDialog(
                         onValueChange = { nameTg = it },
                         label = { Text(stringResource(R.string.inventory_name_tg)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                     OutlinedTextField(
                         value = nameRu,
                         onValueChange = { nameRu = it },
                         label = { Text(stringResource(R.string.inventory_name_ru)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                     CategoryPickerRow(
                         selected = category,
@@ -1045,14 +1049,14 @@ private fun AddCustomMedicineDialog(
                             onValueChange = { ingredient = it },
                             label = { Text(stringResource(R.string.inventory_mnn)) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = dosage,
                             onValueChange = { dosage = it },
                             label = { Text(stringResource(R.string.inventory_dosage)) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                     }
                     Row(
@@ -1065,7 +1069,7 @@ private fun AddCustomMedicineDialog(
                             onValueChange = { barcode = it },
                             label = { Text(stringResource(R.string.inventory_barcode)) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         IconButton(
                             onClick = { scannerOpen = true },
@@ -1084,7 +1088,7 @@ private fun AddCustomMedicineDialog(
                             label = { Text(stringResource(R.string.pos_quantity)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = purchase,
@@ -1092,7 +1096,7 @@ private fun AddCustomMedicineDialog(
                             label = { Text(stringResource(R.string.inventory_purchase_price)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                         OutlinedTextField(
                             value = retail,
@@ -1100,7 +1104,7 @@ private fun AddCustomMedicineDialog(
                             label = { Text(stringResource(R.string.inventory_retail_price)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).keyboardAwareField(),
                         )
                     }
                 }

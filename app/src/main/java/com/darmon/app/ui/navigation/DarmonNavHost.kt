@@ -1,5 +1,7 @@
 package com.darmon.app.ui.navigation
 
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,10 +20,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Inventory2
@@ -33,6 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.Role
@@ -53,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,6 +158,7 @@ fun DarmonNavHost(
 
     val activeRole = session?.staff?.role
     val isLoggedIn = session?.staff != null
+    val focusManager = LocalFocusManager.current
 
     // Автоматический вход, если сессия уже сохранена на устройстве
     LaunchedEffect(isLoggedIn, activeRole) {
@@ -170,14 +183,18 @@ fun DarmonNavHost(
             onDismissRequest = onRecoveryHandled,
             title = { Text(stringResource(R.string.action_forgot_password)) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
+                ) {
                     OutlinedTextField(
                         value = newPass,
                         onValueChange = { newPass = it; statusMsg = null },
                         label = { Text(stringResource(R.string.field_password)) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                     )
                     if (statusMsg != null) {
                         Spacer(Modifier.height(8.dp))
@@ -215,10 +232,11 @@ fun DarmonNavHost(
     }
 
     val showBottomBar = isLoggedIn && currentRoute != null && currentRoute != Routes.LOGIN
+    val useNavigationRail = LocalConfiguration.current.screenWidthDp >= 600
 
     Scaffold(
         bottomBar = {
-            if (showBottomBar) {
+            if (showBottomBar && !useNavigationRail) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 3.dp,
@@ -292,12 +310,46 @@ fun DarmonNavHost(
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
+                .padding(innerPadding),
+        ) {
+            if (showBottomBar && useNavigationRail) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .navigationBarsPadding(),
+                ) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        tabs.forEach { tab ->
+                            NavigationRailItem(
+                                selected = currentRoute == tab.route,
+                                onClick = {
+                                    if (currentRoute != tab.route) {
+                                        navController.navigate(tab.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                                },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
             // Плавный переход между разделами: короткий сдвиг + проявление.
             // 180-220 мс — достаточно, чтобы ощущалось живо, и не тормозит работу.
             enterTransition = {
@@ -390,6 +442,7 @@ fun DarmonNavHost(
                     },
                 )
             }
+        }
         }
     }
 }

@@ -67,6 +67,7 @@ fun CompactSearchField(
                     onValueChange = onValueChange,
                     modifier = Modifier
                         .weight(1f)
+                        .keyboardAwareField()
                         .padding(start = 7.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall.copy(

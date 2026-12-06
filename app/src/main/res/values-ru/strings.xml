@@ -509,6 +509,9 @@
     <string name="sync_error_gateway_not_found">Адрес шлюза синхронизации не найден</string>
     <string name="sync_error_session_rejected">Сессия сервера отклонена — войдите снова</string>
     <string name="sync_op_rejected">Операция отклонена</string>
+    <string name="sync_op_not_allowed">Сервер запретил операцию для этой аптеки или роли</string>
+    <string name="sync_op_invalid">Сервер отклонил неполные или некорректные данные</string>
+    <string name="sync_op_conflict">Операция конфликтует с уже сохранёнными данными</string>
     <string name="sync_op_unconfirmed">Операция не подтверждена</string>
     <string name="sync_op_waiting">Ожидание синхронизации</string>
     <string name="auth_error_no_token">Не удалось получить доступ к серверу</string>

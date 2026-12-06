@@ -1,5 +1,7 @@
 package com.darmon.app.ui.screens
 
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -518,7 +520,7 @@ fun ReturnsScreen(
                                 onValueChange = { reason = it },
                                 label = { Text(stringResource(R.string.returns_reason_optional)) },
                                 placeholder = { Text(stringResource(R.string.returns_reason_hint)) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                                 maxLines = 2,
                             )
 

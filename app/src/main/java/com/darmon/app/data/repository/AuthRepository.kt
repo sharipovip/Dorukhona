@@ -813,13 +813,27 @@ class AuthRepository @Inject constructor(
     }
 
     private suspend fun activateSession(staff: StaffEntity, pharmacyId: String, auth: SupabaseAuthResponse?) {
-        syncSettings.setOrg(staff.orgId)
-        syncSettings.setStaff(staff.id)
-        syncSettings.setPharmacy(pharmacyId)
+        // An online sign-in always replaces the token pair. During a genuine
+        // offline sign-in, however, the cached password may be the last known
+        // proof for the same staff member while a still-valid Supabase token is
+        // already stored. Preserve that pair so the next sync can refresh/use
+        // it. Never carry tokens across staff IDs: that would let an offline
+        // account switch sync with the previous user's credentials.
+        val preserveExistingTokens = auth == null && syncSettings.staffIdValue() == staff.id
+        val existingAccessToken = if (preserveExistingTokens) syncSettings.accessTokenValue() else null
+        val existingRefreshToken = if (preserveExistingTokens) syncSettings.refreshTokenValue() else null
+        val existingExpiresAt = if (preserveExistingTokens) syncSettings.accessTokenExpiresAtValue() else 0L
         val expiresAt = auth?.expiresIn?.takeIf { it > 0L }?.let {
             System.currentTimeMillis() + it * 1000L
-        } ?: 0L
-        syncSettings.setSessionTokens(auth?.accessToken, auth?.refreshToken, expiresAt)
+        } ?: existingExpiresAt
+        syncSettings.setActiveSession(
+            orgId = staff.orgId,
+            staffId = staff.id,
+            pharmacyId = pharmacyId,
+            accessToken = auth?.accessToken ?: existingAccessToken,
+            refreshToken = auth?.refreshToken ?: existingRefreshToken,
+            expiresAt = expiresAt,
+        )
 
         // Телефон подписывается на уведомления этой аптеки.
         // Если Firebase не настроен — PushTokens просто ничего не делает.

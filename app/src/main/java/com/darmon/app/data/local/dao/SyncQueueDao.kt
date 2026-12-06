@@ -78,6 +78,6 @@ interface SyncQueueDao {
     suspend fun byClientUuid(clientUuid: String): SyncQueueEntity?
 
     /** Сброс «зависших» IN_FLIGHT (например, процесс убили во время отправки). */
-    @Query("UPDATE sync_queue SET status = 'pending' WHERE status = 'in_flight' AND attempts < 5")
+    @Query("UPDATE sync_queue SET status = 'pending', next_attempt_at = 0 WHERE status = 'in_flight'")
     suspend fun resetStuck()
 }

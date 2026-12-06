@@ -1,5 +1,9 @@
 package com.darmon.app.ui.pos
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +108,7 @@ fun QrPaymentDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState()),
+                .imePadding().verticalScroll(rememberScrollState()),
         ) {
             Text(
                 text = amountText,
@@ -233,7 +237,7 @@ fun QrPaymentDialog(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
+                        .padding(top = 10.dp).keyboardAwareField(),
                 )
             }
 
@@ -305,7 +309,7 @@ fun QrSetupDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState()),
+                .imePadding().verticalScroll(rememberScrollState()),
         ) {
             Text(
                 text = stringResource(R.string.qr_setup_bank),
@@ -340,7 +344,7 @@ fun QrSetupDialog(
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
+                    .padding(top = 10.dp).keyboardAwareField(),
             )
 
             OutlinedTextField(
@@ -359,7 +363,7 @@ fun QrSetupDialog(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
+                    .padding(top = 10.dp).keyboardAwareField(),
             )
 
             // Рақами корт барои ҳар бонк алоҳида нигоҳ дошта мешавад:
@@ -375,7 +379,7 @@ fun QrSetupDialog(
                 supportingText = { Text(stringResource(R.string.qr_setup_card_hint)) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
+                    .padding(top = 10.dp).keyboardAwareField(),
             )
             OutlinedTextField(
                 value = cardAmonat,
@@ -391,7 +395,7 @@ fun QrSetupDialog(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 6.dp).keyboardAwareField(),
             )
 
             Row(

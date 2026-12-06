@@ -27,6 +27,8 @@ data class SyncReport(
     val pushed: Int = 0,
     val duplicates: Int = 0,
     val rejected: Int = 0,
+    /** HTTP 200 is not enough: every queued operation must be acknowledged. */
+    val unconfirmed: Int = 0,
     val pulledInventory: Int = 0,
     val catalogVersion: String? = null,
     val catalogUpdated: Boolean = false,
@@ -39,8 +41,16 @@ data class SyncReport(
     val networkError: Boolean = false,
 ) {
     val isOk: Boolean
-        get() = fatalError == null && !networkError && rejected == 0 && !loyaltySyncError && !expenseCatalogSyncError
+        get() = fatalError == null && !networkError && rejected == 0 && unconfirmed == 0 &&
+            !loyaltySyncError && !expenseCatalogSyncError
 }
+
+data class PushOutcome(
+    val pushed: Int = 0,
+    val duplicates: Int = 0,
+    val rejected: Int = 0,
+    val unconfirmed: Int = 0,
+)
 
 /**
  * Оркестратор синхронизации:
@@ -97,8 +107,13 @@ class SyncEngine @Inject constructor(
             var pushFailed = false
 
             runCatching { pushViaGateway() }
-                .onSuccess { (pushed, dups, rejected) ->
-                    report = report.copy(pushed = pushed, duplicates = dups, rejected = rejected)
+                .onSuccess { outcome ->
+                    report = report.copy(
+                        pushed = outcome.pushed,
+                        duplicates = outcome.duplicates,
+                        rejected = outcome.rejected,
+                        unconfirmed = outcome.unconfirmed,
+                    )
                 }
                 .onFailure { gatewayError ->
                     Timber.w(gatewayError, "Отправка через шлюз не удалась; проверяем прямой Supabase fallback")
@@ -110,11 +125,12 @@ class SyncEngine @Inject constructor(
                             syncQueueDao.resetStuck()
                             pushDirectToSupabase(directToken)
                         }
-                            .onSuccess { (pushed, dups, rejected) ->
+                            .onSuccess { outcome ->
                                 report = report.copy(
-                                    pushed = pushed,
-                                    duplicates = dups,
-                                    rejected = rejected,
+                                    pushed = outcome.pushed,
+                                    duplicates = outcome.duplicates,
+                                    rejected = outcome.rejected,
+                                    unconfirmed = outcome.unconfirmed,
                                 )
                                 Timber.i("Push подтверждён прямым Supabase fallback после ошибки шлюза")
                             }
@@ -171,8 +187,13 @@ class SyncEngine @Inject constructor(
                 report = report.copy(fatalError = AppStrings.get(R.string.sync_error_no_session))
             } else {
                 runCatching { pushDirectToSupabase(token) }
-                    .onSuccess { (pushed, duplicates, rejected) ->
-                        report = report.copy(pushed = pushed, duplicates = duplicates, rejected = rejected)
+                    .onSuccess { outcome ->
+                        report = report.copy(
+                            pushed = outcome.pushed,
+                            duplicates = outcome.duplicates,
+                            rejected = outcome.rejected,
+                            unconfirmed = outcome.unconfirmed,
+                        )
                     }
                     .onFailure { error ->
                         Timber.w(error, "Прямая отправка в Supabase отложена")
@@ -235,7 +256,13 @@ class SyncEngine @Inject constructor(
             // non-empty marker so the UI never reports an unconfirmed sync as OK.
             settings.setLastError(
                 report.fatalError?.takeIf { it.isNotBlank() }
-                    ?: AppStrings.get(R.string.sync_error_not_confirmed),
+                    ?: when {
+                        report.rejected > 0 -> AppStrings.get(R.string.sync_op_rejected)
+                        report.unconfirmed > 0 -> AppStrings.get(R.string.sync_op_unconfirmed)
+                        report.loyaltySyncError || report.expenseCatalogSyncError ->
+                            AppStrings.get(R.string.sync_error_not_confirmed)
+                        else -> AppStrings.get(R.string.sync_error_not_confirmed)
+                    },
             )
         }
         return report
@@ -262,6 +289,30 @@ class SyncEngine @Inject constructor(
             )
         }
     }
+
+    /** Convert safe server error codes into text that can be shown in Issues. */
+    private fun operationFailureMessage(error: Throwable?): String {
+        val code = when (error) {
+            is SupabaseApiException -> error.errorCode ?: error.serverMessage
+            is SyncGatewayException -> error.serverCode ?: error.serverMessage
+            else -> null
+        }.orEmpty().lowercase()
+        return when {
+            code.contains("permission") || code.contains("access") || code.contains("denied") ||
+                code.contains("role") || code == "42501" ->
+                AppStrings.get(R.string.sync_op_not_allowed)
+            code.contains("invalid") || code.contains("required") || code == "22023" ->
+                AppStrings.get(R.string.sync_op_invalid)
+            code.contains("duplicate") || code.contains("conflict") || code == "23505" ->
+                AppStrings.get(R.string.sync_op_conflict)
+            else -> AppStrings.get(R.string.sync_op_rejected)
+        }
+    }
+
+    private fun operationFailureMessage(reason: String?): String =
+        operationFailureMessage(
+            reason?.let { SyncGatewayException(422, "operation", serverCode = it, cause = IllegalStateException(it)) },
+        )
 
     private suspend fun refreshAccessTokenIfNeeded() {
         if (!supabaseApi.isConfigured) return
@@ -301,14 +352,15 @@ class SyncEngine @Inject constructor(
         return manifest.version to true
     }
 
-    private suspend fun pushViaGateway(): Triple<Int, Int, Int> {
+    private suspend fun pushViaGateway(): PushOutcome {
         var pushed = 0
         var duplicates = 0
         var rejected = 0
+        var unconfirmed = 0
 
         repeat(MAX_BATCHES_PER_RUN) {
             val batch = syncQueueDao.takeBatch(now = System.currentTimeMillis(), limit = BATCH_SIZE)
-            if (batch.isEmpty()) return Triple(pushed, duplicates, rejected)
+            if (batch.isEmpty()) return PushOutcome(pushed, duplicates, rejected, unconfirmed)
 
             val ids = batch.map { it.localId }
             syncQueueDao.markInFlight(ids)
@@ -348,18 +400,21 @@ class SyncEngine @Inject constructor(
             response.rejected.forEach { op ->
                 handled += op.clientUuid
                 val item = byUuid[op.clientUuid] ?: return@forEach
+                val reason = operationFailureMessage(op.reason)
                 syncQueueDao.markConflict(
                     id = item.localId,
-                    error = op.reason ?: AppStrings.get(R.string.sync_op_rejected),
+                    error = reason,
                     neverAt = Long.MAX_VALUE,
                 )
-                salesDao.markNeedsReview(op.clientUuid, op.reason ?: AppStrings.get(R.string.sync_op_rejected))
+                salesDao.markNeedsReview(op.clientUuid, reason)
                 rejected++
             }
 
             if (doneIds.isNotEmpty()) syncQueueDao.markDone(doneIds)
 
-            batch.filter { it.clientUuid !in handled }.forEach { item ->
+            val missingAcknowledgements = batch.filter { it.clientUuid !in handled }
+            unconfirmed += missingAcknowledgements.size
+            missingAcknowledgements.forEach { item ->
                 val attempts = item.attempts + 1
                 syncQueueDao.markError(
                     id = item.localId,
@@ -368,9 +423,9 @@ class SyncEngine @Inject constructor(
                 )
             }
 
-            if (batch.size < BATCH_SIZE) return Triple(pushed, duplicates, rejected)
+            if (batch.size < BATCH_SIZE) return PushOutcome(pushed, duplicates, rejected, unconfirmed)
         }
-        return Triple(pushed, duplicates, rejected)
+        return PushOutcome(pushed, duplicates, rejected, unconfirmed)
     }
 
     private suspend fun pullViaGateway(pharmacyId: String): Int {
@@ -391,14 +446,15 @@ class SyncEngine @Inject constructor(
         return entities.size
     }
 
-    private suspend fun pushDirectToSupabase(token: String?): Triple<Int, Int, Int> {
-        if (token.isNullOrBlank()) return Triple(0, 0, 0)
+    private suspend fun pushDirectToSupabase(token: String?): PushOutcome {
+        if (token.isNullOrBlank()) return PushOutcome()
         val batch = syncQueueDao.takeBatch(now = System.currentTimeMillis(), limit = BATCH_SIZE)
-        if (batch.isEmpty()) return Triple(0, 0, 0)
+        if (batch.isEmpty()) return PushOutcome()
 
         var pushed = 0
         var duplicates = 0
         var rejected = 0
+        var unconfirmed = 0
         val doneIds = mutableListOf<Long>()
 
         for (item in batch) {
@@ -428,6 +484,7 @@ class SyncEngine @Inject constructor(
                         duplicates++
                     }
                     else -> {
+                        unconfirmed++
                         val attempts = item.attempts + 1
                         syncQueueDao.markError(
                             id = item.localId,
@@ -438,17 +495,24 @@ class SyncEngine @Inject constructor(
                 }
             }.onFailure { error ->
                 Timber.w(error, "Прямая атомарная операция отложена: ${item.type}")
-                val attempts = item.attempts + 1
-                syncQueueDao.markError(
-                    id = item.localId,
-                    error = error.message?.take(200) ?: AppStrings.get(R.string.sync_op_waiting),
-                    nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
-                )
+                val status = (error as? SupabaseApiException)?.statusCode
+                if (status == 401 || status == 403 || status != null && status >= 500 || error !is SupabaseApiException) {
+                    val attempts = item.attempts + 1
+                    syncQueueDao.markError(
+                        id = item.localId,
+                        error = AppStrings.get(R.string.sync_op_waiting),
+                        nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
+                    )
+                    throw error
+                }
+                val reason = operationFailureMessage(error)
+                syncQueueDao.markConflict(id = item.localId, error = reason, neverAt = Long.MAX_VALUE)
+                salesDao.markNeedsReview(item.clientUuid, reason)
                 rejected++
             }
         }
         if (doneIds.isNotEmpty()) syncQueueDao.markDone(doneIds)
-        return Triple(pushed, duplicates, rejected)
+        return PushOutcome(pushed, duplicates, rejected, unconfirmed)
     }
 
     private suspend fun pullDirectFromSupabase(token: String?, pharmacyId: String): Int {

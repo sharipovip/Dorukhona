@@ -1,5 +1,9 @@
 package com.darmon.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,7 +89,7 @@ fun ExpenseSettingsDialog(
                     color = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.height(12.dp))
                 Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -97,7 +101,7 @@ fun ExpenseSettingsDialog(
                                 label = { Text(stringResource(R.string.expense_tariff_default)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                             )
                             Button(enabled = !busy, onClick = {
                                 if (!ExpenseMath.isValidElectricityTariff(tariff)) {
@@ -119,7 +123,7 @@ fun ExpenseSettingsDialog(
                                 onValueChange = { newCategory = it.take(101); feedback = null },
                                 label = { Text(stringResource(R.string.expense_category)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                             )
                             Button(enabled = !busy && newCategory.trim().isNotEmpty(), onClick = {
                                 scope.launch {
@@ -193,7 +197,7 @@ private fun ExpenseCategoryAdminRow(
                 label = { Text(stringResource(R.string.expense_category)) },
                 singleLine = true,
                 enabled = enabled && category.isActive,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().keyboardAwareField(),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (category.isActive) {

@@ -1,5 +1,9 @@
 package com.darmon.app.ui.pos
 
+import androidx.compose.foundation.layout.imePadding
+
+import com.darmon.app.ui.components.keyboardAwareField
+
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -710,7 +714,7 @@ private fun MedicineDetailsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 DetailInfoRow(
@@ -1416,7 +1420,7 @@ private fun BuyerDialog(
                     onValueChange = { input = it },
                     label = { Text(stringResource(R.string.pos_buyer_name_phone)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keyboardAwareField(),
                 )
                 if (recent.isNotEmpty()) {
                     Text(stringResource(R.string.pos_buyer_recent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
