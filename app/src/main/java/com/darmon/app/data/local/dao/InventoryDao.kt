@@ -24,6 +24,28 @@ interface InventoryDao {
     @Query("SELECT * FROM inventory WHERE pharmacy_id = :pharmacyId AND medicine_id = :medicineId LIMIT 1")
     suspend fun get(pharmacyId: String, medicineId: String): InventoryEntity?
 
+    /**
+     * Оставляет одну строку остатка на пару «аптека + препарат».
+     *
+     * Сервер всегда выдаёт остатку свой id (gen_random_uuid), а клиент создаёт
+     * локальный детерминированный. Из-за этого после pull рядом с локальной
+     * строкой появлялась вторая на тот же товар: остаток «дёргался» туда-сюда,
+     * а get(…) и приёмка/списание работали со случайной из двух строк.
+     */
+    @Query(
+        """
+        DELETE FROM inventory
+        WHERE pharmacy_id = :pharmacyId
+          AND medicine_id IN (:medicineIds)
+          AND id NOT IN (:keepIds)
+        """
+    )
+    suspend fun deleteStaleRows(
+        pharmacyId: String,
+        medicineIds: List<String>,
+        keepIds: List<String>,
+    )
+
     @Query("SELECT * FROM inventory WHERE pharmacy_id = :pharmacyId AND medicine_id IN (:medicineIds)")
     suspend fun getMany(pharmacyId: String, medicineIds: List<String>): List<InventoryEntity>
 

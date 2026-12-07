@@ -95,9 +95,24 @@ class InventoryRepository @Inject constructor(
                 emit(demand)
             },
         ) { invRows, demand ->
-            val allMeds = catalogDao.browseAll(limit = 500)
+            // Раньше здесь стоял browseAll(limit = 500). В справочнике 1201
+            // препарат, поэтому склад показывал только первую половину по
+            // алфавиту: добавленный товар (например «Парацетамол» — 507-й)
+            // исчезал из списка сразу после приёмки, хотя лежал на складе.
+            val catalog = catalogDao.browseAll(limit = WAREHOUSE_CATALOG_LIMIT)
             val byMedId = invRows.associateBy { it.medicineId }
-            allMeds.map { med ->
+
+            // Всё, что реально есть на складе, показываем всегда — даже если
+            // каталог когда-нибудь перерастёт лимит страницы.
+            val catalogIds = catalog.mapTo(HashSet(catalog.size)) { it.id }
+            val missingIds = byMedId.keys.filter { it !in catalogIds }
+            val inStockOnly = missingIds
+                .chunked(500)                      // лимит параметров SQLite — 999
+                .flatMap { chunk -> catalogDao.byIds(chunk) }
+                .filter { !it.deleted }
+                .sortedBy { it.nameTg.lowercase() }
+
+            (catalog + inStockOnly).map { med ->
                 WarehouseItem(
                     medicine = med,
                     inventory = byMedId[med.id],
@@ -329,6 +344,17 @@ class InventoryRepository @Inject constructor(
             )
         }
         syncScheduler.syncNow()
+    }
+
+    private companion object {
+        /**
+         * Сколько строк каталога поднимает склад за один цикл.
+         *
+         * Значение с запасом больше текущего справочника (1201), чтобы список
+         * никогда не обрезался молча. Позиции с остатком добавляются отдельно
+         * и не зависят от этого лимита.
+         */
+        const val WAREHOUSE_CATALOG_LIMIT = 5000
     }
 
     /**

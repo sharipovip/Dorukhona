@@ -104,6 +104,18 @@ object SyncMappers {
         )
     }
 
+    /**
+     * Заглушка, которую сервер создаёт сам, если складская операция пришла без
+     * названия препарата («Товар 4baf9a2d» — см. миграцию 0029). Такой строке
+     * нельзя позволять затирать название, введённое человеком.
+     */
+    private val PLACEHOLDER_MEDICINE_NAME = Regex("^Товар [0-9a-fA-F-]{4,40}$")
+
+    fun isPlaceholderMedicineName(name: String?): Boolean {
+        val text = name?.trim().orEmpty()
+        return text.isEmpty() || PLACEHOLDER_MEDICINE_NAME.matches(text)
+    }
+
     fun toMedicineEntity(row: MedicineRowDto): MedicineEntity? {
         val id = row.id?.takeIf { it.isNotBlank() } ?: return null
         val nameTg = row.nameTg?.takeIf { it.isNotBlank() } ?: return null

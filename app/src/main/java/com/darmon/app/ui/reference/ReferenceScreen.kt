@@ -91,6 +91,13 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
+ * Сколько строк справочника поднимаем за раз. С запасом больше текущего
+ * каталога (1201): раньше здесь стояло 400, и две трети препаратов просто
+ * не попадали в список — их можно было найти только поиском.
+ */
+private const val REFERENCE_CATALOG_LIMIT = 5000
+
+/**
  * Универсальный режим «Справочник» — без регистрации и без аккаунта.
  *
  * Данные читаются из локального catalog.db (офлайн-first), поэтому человеку
@@ -148,7 +155,7 @@ class ReferenceViewModel @Inject constructor(
         viewModelScope.launch {
             val norm = q.trim().lowercase().replace('ё', 'е')
             _items.value = if (norm.isBlank()) {
-                catalogDao.browseAll(400)
+                catalogDao.browseAll(REFERENCE_CATALOG_LIMIT)
             } else {
                 catalogDao.search(norm, 150)
             }
@@ -219,7 +226,7 @@ class ReferenceViewModel @Inject constructor(
 
     private suspend fun reloadCatalog() {
         _loading.value = true
-        _items.value = catalogDao.browseAll(400)
+        _items.value = catalogDao.browseAll(REFERENCE_CATALOG_LIMIT)
         _loading.value = false
     }
 

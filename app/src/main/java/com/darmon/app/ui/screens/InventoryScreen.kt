@@ -279,8 +279,12 @@ class InventoryViewModel @Inject constructor(
                     minThresholdMilli = 10_000L,
                     categoryKey = categoryKey,
                 )
-            }.onSuccess {
+            }.onSuccess { added ->
                 msgFlow.value = text(R.string.inventory_medicine_added)
+                // Сразу показываем только что добавленный товар. Иначе в
+                // справочнике на 1200+ позиций он «теряется» по алфавиту и
+                // выглядит так, будто добавление ничего не сохранило.
+                queryFlow.value = added.nameTg
             }.onFailure {
                 msgFlow.value = text(R.string.error_with_details, it.message ?: "")
             }

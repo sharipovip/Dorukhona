@@ -651,13 +651,58 @@ class SyncEngine @Inject constructor(
         return applyPullResponse(response, pharmacyId)
     }
 
+    /**
+     * Серверная заглушка «Товар 4baf9a2d» появляется, если сборка прислала
+     * складскую операцию без названия препарата. Если такой же товар уже есть
+     * локально с настоящим названием — оставляем локальные данные: иначе
+     * добавленный товар после синхронизации «переезжает» в конец справочника
+     * под чужим именем и выглядит как пропавший.
+     */
+    private suspend fun keepLocalNamesOfCustomMedicines(
+        rows: List<MedicineEntity>,
+    ): List<MedicineEntity> {
+        val stubs = rows.filter {
+            it.externalKey?.startsWith("custom-") == true &&
+                !it.deleted &&
+                SyncMappers.isPlaceholderMedicineName(it.nameTg)
+        }
+        if (stubs.isEmpty()) return rows
+        val localById = stubs.map { it.id }
+            .chunked(400)                       // лимит параметров SQLite — 999
+            .flatMap { ids -> catalogDao.byIds(ids) }
+            .associateBy { it.id }
+        if (localById.isEmpty()) return rows
+        return rows.map { remote ->
+            val local = localById[remote.id] ?: return@map remote
+            if (local.deleted || SyncMappers.isPlaceholderMedicineName(local.nameTg)) return@map remote
+            remote.copy(
+                nameTg = local.nameTg,
+                nameRu = local.nameRu,
+                searchName = local.searchName,
+                activeIngredientTg = local.activeIngredientTg,
+                activeIngredientRu = local.activeIngredientRu,
+                dosage = local.dosage,
+                dosageFormTg = local.dosageFormTg,
+                dosageFormRu = local.dosageFormRu,
+                barcode = local.barcode,
+                unit = local.unit,
+                categoryKey = local.categoryKey,
+                isOtc = local.isOtc,
+                isPrescription = local.isPrescription,
+                doseMg = local.doseMg,
+            )
+        }
+    }
+
     /** Apply inventory, batch and organization-medicine data before advancing the cursor. */
     private suspend fun applyPullResponse(
         response: com.darmon.app.data.remote.dto.PullResponse,
         pharmacyId: String,
     ): Int {
         val now = System.currentTimeMillis()
-        val medicines = response.tables.medicines.mapNotNull(SyncMappers::toMedicineEntity)
+        val medicines = keepLocalNamesOfCustomMedicines(
+            response.tables.medicines.mapNotNull(SyncMappers::toMedicineEntity),
+        )
         if (medicines.isNotEmpty()) {
             catalogDao.upsertMedicines(medicines)
             medicines
@@ -668,7 +713,19 @@ class SyncEngine @Inject constructor(
         val entities = response.tables.inventory.mapNotNull { row ->
             SyncMappers.toInventoryEntity(row, pharmacyId, now)
         }
-        if (entities.isNotEmpty()) inventoryDao.upsertAll(entities)
+        if (entities.isNotEmpty()) {
+            // Сервер хранит остаток со своим id — вытесняем локальные дубли,
+            // иначе на один товар остаётся две строки и остаток «плавает».
+            // 400 пар = 800 параметров, меньше лимита SQLite (999).
+            entities.chunked(400).forEach { chunk ->
+                inventoryDao.deleteStaleRows(
+                    pharmacyId = pharmacyId,
+                    medicineIds = chunk.map { it.medicineId },
+                    keepIds = chunk.map { it.id },
+                )
+            }
+            inventoryDao.upsertAll(entities)
+        }
 
         val batches = response.tables.batches.mapNotNull { row ->
             SyncMappers.toInventoryBatchEntity(row, pharmacyId, now)
