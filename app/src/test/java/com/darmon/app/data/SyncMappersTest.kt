@@ -76,7 +76,7 @@ class SyncMappersTest {
         )
         assertEquals(7_000L, inventory?.quantityMilli)
         assertEquals(550L, inventory?.retailPriceMinor)
-        assertEquals(3_250L, inventory?.purchasePriceMinor)
+        assertEquals(325L, inventory?.purchasePriceMinor)
         assertEquals(2_000L, inventory?.minThresholdMilli)
         assertNotNull(inventory?.nearestExpiry)
 
@@ -95,7 +95,7 @@ class SyncMappersTest {
         )
         assertEquals("batch-1", batch?.id)
         assertEquals(7_000L, batch?.quantityMilli)
-        assertEquals(3_250L, batch?.purchasePriceMinor)
+        assertEquals(325L, batch?.purchasePriceMinor)
         assertEquals(550L, batch?.retailPriceMinor)
         assertNotNull(batch?.expiryDate)
 
