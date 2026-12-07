@@ -590,8 +590,13 @@ class SyncEngine @Inject constructor(
                     // 404 is normally an unavailable/missing RPC deployment,
                     // not a bad business operation. Keep it retryable just like
                     // timeout, rate limiting and 5xx responses.
+                    //
+                    // 403 is NOT retryable: PostgREST returns it for a row-level
+                    // business denial (another organization's medicine, an
+                    // inactive medicine). Retrying forever left the receipt in
+                    // the outbox and every sync run reported a session error.
                     val retryable = error !is SupabaseApiException ||
-                        status == 401 || status == 403 || status == 404 ||
+                        status == 401 || status == 404 ||
                         status == 408 || status == 429 || (status != null && status >= 500)
                     if (retryable) {
                         val attempts = item.attempts + 1

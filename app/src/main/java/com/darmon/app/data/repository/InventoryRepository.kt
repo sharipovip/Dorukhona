@@ -118,6 +118,10 @@ class InventoryRepository @Inject constructor(
         expiryDaysFromNow: Int,
     ) {
         require(quantityMilli > 0) { AppStrings.get(R.string.inventory_error_qty_positive) }
+        // Данные препарата уходят вместе с приходом: если на сервере его ещё нет
+        // (каталог не опубликован), RPC создаст запись из этих полей, а не отклонит
+        // операцию. Без этого приёмка ломала всю синхронизацию.
+        val medicine = catalogDao.byId(medicineId)
         val now = System.currentTimeMillis()
         val expiryMillis = now + expiryDaysFromNow.coerceAtLeast(1) * 86_400_000L
         val effectiveBatchNumber = batchNumber.trim().ifBlank { "B-${now % 10000}" }
@@ -179,6 +183,7 @@ class InventoryRepository @Inject constructor(
                         put("batch_id", batchId)
                         put("batch_number", effectiveBatchNumber)
                         put("expiry_date", expiryDateUtc)
+                        putMedicineDetails(medicine)
                     }.toString(),
                     createdAt = now,
                     occurredAt = now,
@@ -198,6 +203,7 @@ class InventoryRepository @Inject constructor(
         reason: String,
     ) {
         require(quantityMilli > 0) { AppStrings.get(R.string.inventory_error_qty_positive) }
+        val medicine = catalogDao.byId(medicineId)
         val now = System.currentTimeMillis()
 
         appDatabase.withTransaction {
@@ -237,6 +243,7 @@ class InventoryRepository @Inject constructor(
                         put("medicine_id", medicineId)
                         put("quantity_delta", "-${Money.formatQty(deduct)}")
                         put("reason", reason.ifBlank { "списание" })
+                        putMedicineDetails(medicine)
                     }.toString(),
                     createdAt = now,
                     occurredAt = now,
@@ -257,6 +264,7 @@ class InventoryRepository @Inject constructor(
         retailPriceMinor: Long? = null,
     ) {
         require(countedMilli >= 0) { AppStrings.get(R.string.inventory_error_negative_stock) }
+        val medicine = catalogDao.byId(medicineId)
         val now = System.currentTimeMillis()
 
         appDatabase.withTransaction {
@@ -311,6 +319,7 @@ class InventoryRepository @Inject constructor(
                         retailPriceMinor?.let { put("retail_price", Money.format(it)) }
                         current?.purchasePriceMinor?.let { put("purchase_price", Money.format(it)) }
                         put("reason", "ревизия")
+                        putMedicineDetails(medicine)
                     }.toString(),
                     createdAt = now,
                     occurredAt = now,
@@ -320,6 +329,24 @@ class InventoryRepository @Inject constructor(
             )
         }
         syncScheduler.syncNow()
+    }
+
+    /**
+     * Поля препарата для складских операций.
+     *
+     * Сервер умеет создавать препарат по этим данным, если каталог ещё не
+     * опубликован. Раньше приёмка товара, которого нет в серверной таблице
+     * medicines, возвращала 403 и валила всю пачку синхронизации.
+     */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putMedicineDetails(medicine: MedicineEntity?) {
+        if (medicine == null) return
+        put("medicine_name", medicine.nameTg)
+        put("name_ru", medicine.nameRu ?: medicine.nameTg)
+        put("external_key", medicine.externalKey ?: "custom-${medicine.id}")
+        put("category_key", medicine.categoryKey ?: "other")
+        put("is_otc", medicine.isOtc)
+        put("dose_mg", medicine.doseMg.toString())
+        put("unit", medicine.unit)
     }
 
     /** Добавление нового препарата в локальный справочник + первичный приход. */

@@ -468,7 +468,12 @@ async function handlePush(request, env, auth) {
       }
     } catch (err) {
       if (!(err instanceof HttpError)) throw new HttpError(502, "supabase_unavailable");
-      if (err.status === 401 || err.status === 403 || err.status === 408 ||
+      // Only an expired/invalid session aborts the whole batch. A 403 raised by
+      // the RPC is a row-level denial (another organization's medicine, a
+      // deactivated row): rejecting the entire batch would make one bad
+      // operation look like "session rejected" and stop all other sales and
+      // receipts from syncing.
+      if (err.status === 401 || err.status === 408 ||
         err.status === 429 || err.status >= 500) throw err;
       rejected.push({ client_uuid: clientUuid, reason: err.code });
     }
