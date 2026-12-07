@@ -23,7 +23,28 @@ const MAX_PUSH_OPS = 100;
 const MAX_PUSH_BYTES = 2 * 1024 * 1024;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FILE_RE = /^[A-Za-z0-9._-]{1,160}$/;
+// Catalog file keys are storage paths, not bare names: the publisher writes
+// them as "catalog/v2026.50/catalog-2026.50.jsonl.gz". Validate every segment
+// instead of rejecting the whole key because it contains "/".
+const FILE_SEGMENT_RE = /^[A-Za-z0-9._-]{1,160}$/;
+const MAX_FILE_KEY_LENGTH = 400;
+
+function isSafeFileKey(name) {
+  if (typeof name !== "string" || name.length === 0 || name.length > MAX_FILE_KEY_LENGTH) {
+    return false;
+  }
+  return name
+    .split("/")
+    .every((segment) => segment !== "." && segment !== ".." && FILE_SEGMENT_RE.test(segment));
+}
+
+function decodeFileParam(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 class HttpError extends Error {
   constructor(status, code, message = code) {
@@ -46,7 +67,7 @@ export default {
         return handleManifest(request, env, ctx);
       }
       if (path.startsWith("/v1/catalog/file/") && request.method === "GET") {
-        return handleCatalogFile(path.substring("/v1/catalog/file/".length), env);
+        return handleCatalogFile(decodeFileParam(path.substring("/v1/catalog/file/".length)), env);
       }
 
       if (path === "/v1/director/dashboard" && request.method === "GET") {
@@ -284,14 +305,17 @@ async function handleManifest(request, env, ctx) {
 }
 
 async function handleCatalogFile(name, env) {
-  if (!FILE_RE.test(name)) return json({ error: "bad_file_name" }, 400);
+  if (!isSafeFileKey(name)) return json({ error: "bad_file_name" }, 400);
   const raw = await getManifest(env);
   const allowed = new Set();
   if (raw?.snapshot?.key) allowed.add(raw.snapshot.key);
   if (raw?.delta?.key) allowed.add(raw.delta.key);
   if (!allowed.has(name)) return json({ error: "file_not_found" }, 404);
 
-  const res = await supaFetch(env, `/storage/v1/object/snapshots/${encodeURIComponent(name)}`);
+  // Encode each segment separately: encodeURIComponent(name) would turn the
+  // path separators into %2F and the storage lookup would miss the object.
+  const encodedKey = name.split("/").map(encodeURIComponent).join("/");
+  const res = await supaFetch(env, `/storage/v1/object/snapshots/${encodedKey}`);
   if (!res.ok) return json({ error: "file_not_found" }, 404);
   return new Response(res.body, {
     status: 200,

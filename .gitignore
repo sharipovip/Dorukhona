@@ -43,3 +43,7 @@ service-account*.json
 desktop/src/main/resources/config.properties
 desktop/build/
 desktop/.gradle/
+
+# Python byte-code (локальные прогоны tools/catalog)
+__pycache__/
+*.pyc

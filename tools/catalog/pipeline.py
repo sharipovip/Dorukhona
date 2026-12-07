@@ -906,15 +906,25 @@ def cmd_delta(args: argparse.Namespace) -> int:
     delta_path = out_dir / delta_name
     count, size = write_jsonl_gz(delta_path, ops)
 
+    delta_sha = sha256_file(delta_path)
     manifest["delta"] = {
         "from_version": from_version,
         "name": delta_name,
         "bytes": size,
-        "sha256": sha256_file(delta_path),
+        "sha256": delta_sha,
         "ops": count,
         "new": sum(1 for o in ops if o.get("reason") == "new"),
         "changed": sum(1 for o in ops if o.get("reason") == "changed"),
         "deleted": sum(1 for o in ops if o.get("reason") == "removed"),
+    }
+    # Файл дельты обязан попасть в files: publish выгружает в Storage именно
+    # files, а verify проверяет их sha256. Раньше дельта писалась на диск, но
+    # не загружалась, а delta_key в catalog_versions при этом указывал на
+    # несуществующий объект — приложение получало 404 на недельную дельту.
+    manifest["files"]["delta"] = {
+        "name": delta_name,
+        "bytes": size,
+        "sha256": delta_sha,
     }
     manifest["delta_from_version"] = from_version
     (out_dir / "manifest.json").write_text(
@@ -1029,7 +1039,9 @@ def storage_upload(base_url: str, bucket: str, path: str, data: bytes,
                    service_key: str, content_type: str = "application/gzip") -> None:
     """
     Загрузка файла в Supabase Storage (S3-совместимый не нужен, карта не нужна).
-    Путь внутри бакета: v{version}/catalog-{version}.jsonl.gz
+    Путь внутри бакета: catalog/v{version}/catalog-{version}.jsonl.gz
+    Префикс «catalog/» обязателен: он же записывается в catalog_versions
+    (snapshot_key / delta_key), и Worker ищет объект именно по этому ключу.
     """
     url = f"{base_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
     req = urllib.request.Request(url, data=data, method="POST", headers=service_headers(
@@ -1130,23 +1142,19 @@ def cmd_publish(args: argparse.Namespace) -> int:
                      args.service_key, "id")
     postgrest_upsert(args.supabase_url, "medicines", med_payload, args.service_key, "external_key")
 
-    version_row = {
-        "version": version,
-        "medicines_count": manifest["medicines_count"],
-        "analog_groups_count": manifest["analog_groups_count"],
-        "snapshot_key": f"catalog/v{version}/{manifest['files']['catalog']['name']}",
-        "snapshot_bytes": manifest["files"]["catalog"]["bytes"],
-        "checksum_sha256": manifest["files"]["catalog"]["sha256"],
-        "delta_from_version": manifest.get("delta_from_version") or None,
-        "delta_key": (f"catalog/v{version}/{manifest['delta']['name']}"
-                      if manifest.get("delta") else None),
-        "delta_bytes": (manifest.get("delta") or {}).get("bytes"),
-        "delta_checksum": (manifest.get("delta") or {}).get("sha256"),
-        "is_published": True,
-    }
-    postgrest_upsert(args.supabase_url, "catalog_versions", [version_row], args.service_key, "version")
-
     # ---- файлы: Supabase Storage (по умолчанию) или R2 (опционально) ----
+    #
+    # ВАЖНО (1): файлы загружаются ДО записи catalog_versions. Если загрузка
+    # упадёт, манифест не будет указывать на несуществующий объект.
+    #
+    # ВАЖНО (2): путь внутри бакета обязан совпадать с snapshot_key/delta_key
+    # ниже ('catalog/v{version}/...'), иначе fn_catalog_manifest отдаёт ключ,
+    # по которому Worker не находит файл, и приложение не может скачать
+    # каталог (file_not_found после успешной публикации). Поэтому префикс
+    # задаётся один раз здесь и используется и при загрузке, и в version_row.
+    version_prefix = f"catalog/v{version}"
+    latest_prefix = "catalog/latest"
+
     if args.storage == "supabase":
         bucket = args.bucket
         for meta in manifest["files"].values():
@@ -1154,21 +1162,37 @@ def cmd_publish(args: argparse.Namespace) -> int:
             if not file_path.exists():
                 continue
             content_type = ("application/gzip" if file_path.suffix == ".gz" else "application/json")
-            storage_upload(args.supabase_url, bucket, f"v{version}/{meta['name']}",
+            storage_upload(args.supabase_url, bucket, f"{version_prefix}/{meta['name']}",
                            file_path.read_bytes(), args.service_key, content_type)
         # указатель «актуальная версия» — приложение читает его первым
         manifest_bytes = (out_dir / "manifest.json").read_bytes()
-        storage_upload(args.supabase_url, bucket, "latest/manifest.json",
+        storage_upload(args.supabase_url, bucket, f"{latest_prefix}/manifest.json",
                        manifest_bytes, args.service_key, "application/json")
         for meta in manifest["files"].values():
             file_path = out_dir / meta["name"]
             if file_path.exists():
                 content_type = ("application/gzip" if file_path.suffix == ".gz" else "application/json")
-                storage_upload(args.supabase_url, bucket, f"latest/{meta['name']}",
+                storage_upload(args.supabase_url, bucket, f"{latest_prefix}/{meta['name']}",
                                file_path.read_bytes(), args.service_key, content_type)
-        print(f"[publish] файлы загружены в Supabase Storage: {bucket}/v{version}/ и {bucket}/latest/")
+        print(f"[publish] файлы загружены в Supabase Storage: {bucket}/{version_prefix}/ и {bucket}/{latest_prefix}/")
     else:
         print("[publish] storage=none: файлы не выгружены (укажи --storage supabase)")
+
+    version_row = {
+        "version": version,
+        "medicines_count": manifest["medicines_count"],
+        "analog_groups_count": manifest["analog_groups_count"],
+        "snapshot_key": f"{version_prefix}/{manifest['files']['catalog']['name']}",
+        "snapshot_bytes": manifest["files"]["catalog"]["bytes"],
+        "checksum_sha256": manifest["files"]["catalog"]["sha256"],
+        "delta_from_version": manifest.get("delta_from_version") or None,
+        "delta_key": (f"{version_prefix}/{manifest['delta']['name']}"
+                      if manifest.get("delta") else None),
+        "delta_bytes": (manifest.get("delta") or {}).get("bytes"),
+        "delta_checksum": (manifest.get("delta") or {}).get("sha256"),
+        "is_published": True,
+    }
+    postgrest_upsert(args.supabase_url, "catalog_versions", [version_row], args.service_key, "version")
 
     return 0
 
@@ -1208,7 +1232,7 @@ def main(argv: list[str] | None = None) -> int:
 
     f = sub.add_parser("fetch", help="скачать предыдущую версию каталога из Supabase Storage")
     f.add_argument("--out", default="state/prev")
-    f.add_argument("--prefix", default="latest")
+    f.add_argument("--prefix", default="catalog/latest")
     f.add_argument("--bucket", default=os.environ.get("SUPABASE_BUCKET", "snapshots"))
     f.add_argument("--supabase-url", default=os.environ.get("SUPABASE_URL"),
                    type=normalize_supabase_url)

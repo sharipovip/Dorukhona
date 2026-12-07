@@ -25,11 +25,11 @@ additional_redirect_urls = [
   "com.darmon.app://auth/confirm"
 ]
 jwt_expiry = 3600
-enable_signup = false          # учётки создаёт директор, самозаписи нет
-enable_confirmations = false   # перед релизом включить: true
+enable_signup = true           # открытая регистрация: любой может зарегистрироваться как директор новой аптеки
+enable_confirmations = false   # autoconfirm включён (mailer_autoconfirm=true): сразу после регистрации можно bootstrap_organization_v2
 
 [auth.email]
-enable_signup = false
+enable_signup = true
 double_confirm_changes = true
 
 [storage]

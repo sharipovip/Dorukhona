@@ -66,7 +66,8 @@ jobs:
         if: ${{ !inputs.force_full }}
         working-directory: tools/catalog
         continue-on-error: true
-        run: python pipeline.py fetch --out state/prev --prefix latest
+        # Тот же путь, куда публикует `pipeline.py publish`: catalog/latest/…
+        run: python pipeline.py fetch --out state/prev --prefix catalog/latest
 
       # ------------------------------------------------------- 2. Сборка
       - name: Сборка каталога
