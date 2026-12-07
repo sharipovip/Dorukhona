@@ -26,11 +26,14 @@ interface SyncQueueDao {
         SELECT * FROM sync_queue
         WHERE status IN ('pending', 'error')
           AND next_attempt_at <= :now
+          -- Rows written by a newer APK cannot be sent under another account.
+          -- NULL keeps pre-v15 rows recoverable for backward compatibility.
+          AND (owner_staff_id IS NULL OR owner_staff_id = :ownerStaffId)
         ORDER BY created_at ASC, local_id ASC
         LIMIT :limit
         """
     )
-    suspend fun takeBatch(now: Long, limit: Int): List<SyncQueueEntity>
+    suspend fun takeBatch(now: Long, limit: Int, ownerStaffId: String): List<SyncQueueEntity>
 
     @Query("UPDATE sync_queue SET status = 'in_flight', attempts = attempts + 1 WHERE local_id IN (:ids)")
     suspend fun markInFlight(ids: List<Long>)
@@ -46,8 +49,8 @@ interface SyncQueueDao {
     @Query("UPDATE sync_queue SET status = 'conflict', last_error = :error, next_attempt_at = :neverAt WHERE local_id = :id")
     suspend fun markConflict(id: Long, error: String, neverAt: Long)
 
-    @Query("SELECT COUNT(*) FROM sync_queue WHERE status IN ('pending', 'in_flight', 'error')")
-    suspend fun countUnsent(): Int
+    @Query("SELECT COUNT(*) FROM sync_queue WHERE status IN ('pending', 'in_flight', 'error') AND (owner_staff_id IS NULL OR owner_staff_id = :ownerStaffId)")
+    suspend fun countUnsent(ownerStaffId: String): Int
 
     @Query("SELECT COUNT(*) FROM sync_queue WHERE status IN ('pending', 'in_flight', 'error')")
     fun observeUnsentCount(): Flow<Int>
@@ -83,10 +86,11 @@ interface SyncQueueDao {
         SELECT * FROM sync_queue
         WHERE type IN ('stock_receipt', 'write_off', 'stocktake')
           AND status IN ('pending', 'error', 'in_flight', 'conflict')
+          AND (owner_staff_id IS NULL OR owner_staff_id = :ownerStaffId)
         ORDER BY created_at ASC, local_id ASC
         """
     )
-    suspend fun unsentStockOperations(): List<SyncQueueEntity>
+    suspend fun unsentStockOperations(ownerStaffId: String): List<SyncQueueEntity>
 
     /** Existing medicine operations prevent duplicate backfill entries. */
     @Query("SELECT payload_json FROM sync_queue WHERE type = 'medicine_upsert'")

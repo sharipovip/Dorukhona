@@ -22,6 +22,7 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncScheduler
+import com.darmon.app.data.sync.SyncSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -100,6 +101,7 @@ class SalesRepository @Inject constructor(
     private val loyaltyAccrualDao: LoyaltyAccrualDao,
     private val shiftSyncRepository: ShiftSyncRepository,
     private val syncScheduler: SyncScheduler,
+    private val syncSettings: SyncSettings,
     private val json: Json,
 ) {
 
@@ -300,6 +302,7 @@ class SalesRepository @Inject constructor(
                     occurredAt = now,
                     status = SyncStatus.PENDING,
                     nextAttemptAt = 0,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 )
             )
         }

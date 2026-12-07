@@ -1,6 +1,8 @@
 package com.darmon.app.data
 
+import com.darmon.app.data.remote.dto.InventoryBatchRowDto
 import com.darmon.app.data.remote.dto.InventoryRowDto
+import com.darmon.app.data.remote.dto.MedicineRowDto
 import com.darmon.app.data.sync.SyncMappers
 import kotlinx.serialization.json.JsonPrimitive
 import java.math.BigDecimal
@@ -55,6 +57,62 @@ class SyncMappersTest {
         assertEquals(20_000L, entity.minThresholdMilli)
         assertEquals("pharm-1", entity.pharmacyId)
         assertEquals(false, entity.isLowStock)            // 100 > 20
+    }
+
+    @Test
+    fun `pull preserves expiry batch and custom medicine fields`() {
+        val inventory = SyncMappers.toInventoryEntity(
+            InventoryRowDto(
+                id = "inv-1",
+                medicineId = "med-1",
+                quantity = JsonPrimitive("7"),
+                retailPrice = JsonPrimitive("5.50"),
+                purchasePrice = JsonPrimitive("3.25"),
+                minThreshold = JsonPrimitive("2"),
+                nearestExpiry = "2031-04-05",
+            ),
+            pharmacyId = "pharm-1",
+            updatedAtFallback = 0L,
+        )
+        assertEquals(7_000L, inventory?.quantityMilli)
+        assertEquals(550L, inventory?.retailPriceMinor)
+        assertEquals(3_250L, inventory?.purchasePriceMinor)
+        assertEquals(2_000L, inventory?.minThresholdMilli)
+        assertNotNull(inventory?.nearestExpiry)
+
+        val batch = SyncMappers.toInventoryBatchEntity(
+            InventoryBatchRowDto(
+                id = "batch-1",
+                medicineId = "med-1",
+                batchNumber = "B-1",
+                expiryDate = "2031-04-05",
+                quantity = JsonPrimitive(7),
+                purchasePrice = JsonPrimitive(3.25),
+                retailPrice = JsonPrimitive(5.50),
+            ),
+            pharmacyId = "pharm-1",
+            updatedAtFallback = 0L,
+        )
+        assertEquals("batch-1", batch?.id)
+        assertEquals(7_000L, batch?.quantityMilli)
+        assertEquals(3_250L, batch?.purchasePriceMinor)
+        assertEquals(550L, batch?.retailPriceMinor)
+        assertNotNull(batch?.expiryDate)
+
+        val medicine = SyncMappers.toMedicineEntity(
+            MedicineRowDto(
+                id = "med-1",
+                externalKey = "custom-med-1",
+                nameTg = "Доруи санҷишӣ",
+                nameRu = "Тестовое лекарство",
+                categoryKey = "other",
+                isOtc = true,
+                doseMg = JsonPrimitive("250"),
+            ),
+        )
+        assertEquals("custom-med-1", medicine?.externalKey)
+        assertEquals("Тестовое лекарство", medicine?.nameRu)
+        assertEquals(250.0, medicine?.doseMg ?: 0.0, 0.0)
     }
 
     @Test

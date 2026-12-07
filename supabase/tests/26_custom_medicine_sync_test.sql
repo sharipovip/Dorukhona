@@ -67,6 +67,7 @@ select public.test_assert(
       'purchase_price', '11.50',
       'retail_price', '18.00',
       'min_threshold', '1',
+      'batch_id', '00000000-0000-0000-0000-00000000f104',
       'batch_number', 'SYNC-1',
       'expiry_date', '2030-01-02'
     )
@@ -83,9 +84,45 @@ select public.test_assert(
 select public.test_assert(
   (select quantity = 3 and batch_number = 'SYNC-1' and expiry_date = '2030-01-02'
    from public.inventory_batches
-   where pharmacy_id = '00000000-0000-0000-0000-0000000000b1'
-     and medicine_id = '00000000-0000-0000-0000-00000000f102'),
-  'receipt batch reaches the server');
+   where id = '00000000-0000-0000-0000-00000000f104'),
+  'receipt batch reaches the server with the client id');
+
+select public.test_assert(
+  (public.pull_inventory_delta_v1(
+    '00000000-0000-0000-0000-0000000000b1', null, null, 500
+  ) -> 'inventory') @> jsonb_build_array(jsonb_build_object(
+    'medicine_id', '00000000-0000-0000-0000-00000000f102',
+    'quantity', 3,
+    'retail_price', 18.00,
+    'purchase_price', 11.50,
+    'min_threshold', 1,
+    'nearest_expiry', '2030-01-02'
+  )),
+  'pull keeps inventory prices threshold and expiry');
+
+select public.test_assert(
+  (public.pull_inventory_delta_v1(
+    '00000000-0000-0000-0000-0000000000b1', null, null, 500
+  ) -> 'batches') @> jsonb_build_array(jsonb_build_object(
+    'id', '00000000-0000-0000-0000-00000000f104',
+    'medicine_id', '00000000-0000-0000-0000-00000000f102',
+    'batch_number', 'SYNC-1',
+    'expiry_date', '2030-01-02',
+    'quantity', 3
+  )),
+  'pull keeps the receipt batch');
+
+select public.test_assert(
+  (public.pull_inventory_delta_v1(
+    '00000000-0000-0000-0000-0000000000b1', null, null, 500
+  ) -> 'medicines') @> jsonb_build_array(jsonb_build_object(
+    'id', '00000000-0000-0000-0000-00000000f102',
+    'external_key', 'custom-00000000-0000-0000-0000-00000000f102',
+    'name_ru', 'Тестовая синхронизация',
+    'is_otc', true,
+    'dose_mg', 500
+  )),
+  'pull returns the organization custom medicine');
 
 rollback;
 reset role;

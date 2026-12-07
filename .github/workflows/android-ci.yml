@@ -214,9 +214,12 @@ jobs:
 
       - name: local.properties из секретов
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          # SUPABASE_URL/API_BASE_URL are public configuration. Allow repository
+          # Variables as well as Secrets so the build cannot silently fall back
+          # to an empty/local-only cloud configuration.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -255,6 +258,39 @@ jobs:
 
           echo "Версия: ${VERSION_NAME} (versionCode=${VERSION_CODE})"
           sed 's/=.*/=<задано>/' local.properties
+
+      - name: Проверить конфигурацию облачной синхронизации
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://nfvduzoouqbgnzqqaupz.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error title=Нет публичного ключа Supabase::SUPABASE_ANON_KEY обязателен для Auth и прямого sync fallback."
+            echo "Добавьте repository secret или variable SUPABASE_ANON_KEY (только publishable/anon, не service_role)."
+            exit 1
+          fi
+          case "${SUPABASE_URL:-}" in
+            https://*.supabase.co) ;;
+            *)
+              echo "::error title=Неверный SUPABASE_URL::Ожидался https://<project>.supabase.co"
+              exit 1
+              ;;
+          esac
+          if [ -n "${API_BASE_URL:-}" ]; then
+            case "$API_BASE_URL" in
+              https://*) ;;
+              *)
+                echo "::error title=Неверный API_BASE_URL::Production gateway должен использовать HTTPS."
+                exit 1
+                ;;
+            esac
+            echo "Worker gateway configured; authenticated direct Supabase fallback remains enabled."
+          else
+            echo "::warning title=API_BASE_URL не задан::APK будет использовать authenticated direct Supabase fallback; gateway deployment still needs a URL."
+          fi
 
       - name: Unit-тесты Android-модуля
         run: ./gradlew --no-daemon testDebugUnitTest

@@ -481,6 +481,8 @@ async function handlePull(url, env, auth) {
     p_limit: PULL_LIMIT,
   });
   const inventory = Array.isArray(raw?.inventory) ? raw.inventory : [];
+  const batches = Array.isArray(raw?.batches) ? raw.batches : [];
+  const medicines = Array.isArray(raw?.medicines) ? raw.medicines : [];
   const next = raw?.next_cursor || null;
   return json({
     since: url.searchParams.get("cursor") || url.searchParams.get("since"),
@@ -490,7 +492,9 @@ async function handlePull(url, env, auth) {
       has_more: Boolean(raw?.has_more),
       next,
     },
-    tables: { inventory },
+    // Keep inventory, batches and organization medicines in one cursor page.
+    // A client can therefore restart after the cursor without losing FEFO data.
+    tables: { inventory, batches, medicines },
   });
 }
 

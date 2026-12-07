@@ -52,7 +52,7 @@ import com.darmon.app.data.local.dao.LoyaltyAccrualDao
         ElectricitySettingsEntity::class,
         LoyaltyAccrualEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -134,6 +134,14 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_loyalty_accrual_outbox_status_next_attempt_at` ON `loyalty_accrual_outbox` (`status`, `next_attempt_at`)")
+            }
+        }
+
+        /** Keep new outbox rows tied to the authenticated staff session. */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sync_queue` ADD COLUMN `owner_staff_id` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_queue_owner_staff_id_status_created_at` ON `sync_queue` (`owner_staff_id`, `status`, `created_at`)")
             }
         }
 

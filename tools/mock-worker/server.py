@@ -115,15 +115,18 @@ def _pull_payload(since: str | None) -> dict:
     rows = [
         {"id": "0b000000-0000-0000-0000-000000000001", "medicine_key": "TJ-0001-2024",
          "name_tg": "Парасетамол 500 мг №20", "name_ru": "Парацетамол 500 мг №20",
-         "quantity": 100, "retail_price": 15.0, "min_threshold": 20,
+         "quantity": 100, "purchase_price": 10.0, "retail_price": 15.0, "min_threshold": 20,
+         "nearest_expiry": (base + timedelta(days=180)).date().isoformat(),
          "server_updated_at": base.isoformat()},
         {"id": "0b000000-0000-0000-0000-000000000002", "medicine_key": "TJ-0010-2024",
          "name_tg": "Ибупрофен 400 мг №20", "name_ru": "Ибупрофен 400 мг №20",
-         "quantity": 6, "retail_price": 22.0, "min_threshold": 10,
+         "quantity": 6, "purchase_price": 14.0, "retail_price": 22.0, "min_threshold": 10,
+         "nearest_expiry": (base + timedelta(days=120)).date().isoformat(),
          "server_updated_at": (base + timedelta(minutes=5)).isoformat()},
         {"id": "0b000000-0000-0000-0000-000000000003", "medicine_key": "TJ-0020-2024",
          "name_tg": "Амоксициллин 500 мг №20", "name_ru": "Амоксициллин 500 мг №20",
-         "quantity": 0, "retail_price": 32.0, "min_threshold": 5,
+         "quantity": 0, "purchase_price": 20.0, "retail_price": 32.0, "min_threshold": 5,
+         "nearest_expiry": None,
          "server_updated_at": (base + timedelta(minutes=9)).isoformat()},
     ]
     for row in rows:
@@ -134,7 +137,20 @@ def _pull_payload(since: str | None) -> dict:
         "since": since,
         "server_time": now.isoformat(),
         "cursor": {"offset": len(rows), "has_more": False},
-        "tables": {"inventory": rows},
+        "tables": {
+            "inventory": rows,
+            "batches": [{
+                "id": "0c000000-0000-0000-0000-000000000001",
+                "medicine_id": rows[0]["medicine_id"],
+                "batch_number": "MOCK-1",
+                "expiry_date": (base + timedelta(days=180)).date().isoformat(),
+                "quantity": 100,
+                "purchase_price": 10.0,
+                "retail_price": 15.0,
+                "server_updated_at": base.isoformat(),
+            }],
+            "medicines": [],
+        },
     }
 
 
@@ -216,7 +232,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/v1/sync/pull":
             qs = parse_qs(url.query)
-            self._json(200, _pull_payload(qs.get("since", [None])[0]))
+            cursor = qs.get("cursor", qs.get("since", [None]))[0]
+            self._json(200, _pull_payload(cursor))
             return
 
         if path == "/v1/reference/pharmacies":

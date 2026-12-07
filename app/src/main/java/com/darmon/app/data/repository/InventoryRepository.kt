@@ -15,6 +15,7 @@ import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncMappers
 import com.darmon.app.data.sync.SyncScheduler
+import com.darmon.app.data.sync.SyncSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
@@ -71,6 +72,7 @@ class InventoryRepository @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val syncQueueDao: SyncQueueDao,
     private val syncScheduler: SyncScheduler,
+    private val syncSettings: SyncSettings,
     private val salesDao: SalesDao,
 ) {
 
@@ -144,10 +146,11 @@ class InventoryRepository @Inject constructor(
                 updatedAt = now,
             )
             inventoryDao.upsert(updated)
+            val batchId = UUID.randomUUID().toString()
             inventoryDao.upsertBatches(
                 listOf(
                     InventoryBatchEntity(
-                        id = UUID.randomUUID().toString(),
+                        id = batchId,
                         pharmacyId = pharmacyId,
                         medicineId = medicineId,
                         batchNumber = effectiveBatchNumber,
@@ -173,12 +176,14 @@ class InventoryRepository @Inject constructor(
                         put("purchase_price", Money.format(updated.purchasePriceMinor))
                         put("retail_price", Money.format(updated.retailPriceMinor))
                         put("min_threshold", Money.formatQty(updated.minThresholdMilli))
+                        put("batch_id", batchId)
                         put("batch_number", effectiveBatchNumber)
                         put("expiry_date", expiryDateUtc)
                     }.toString(),
                     createdAt = now,
                     occurredAt = now,
                     status = SyncStatus.PENDING,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 )
             )
         }
@@ -236,6 +241,7 @@ class InventoryRepository @Inject constructor(
                     createdAt = now,
                     occurredAt = now,
                     status = SyncStatus.PENDING,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 )
             )
         }
@@ -309,6 +315,7 @@ class InventoryRepository @Inject constructor(
                     createdAt = now,
                     occurredAt = now,
                     status = SyncStatus.PENDING,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 )
             )
         }
@@ -397,6 +404,7 @@ class InventoryRepository @Inject constructor(
                     createdAt = entity.updatedAt,
                     occurredAt = entity.updatedAt,
                     status = SyncStatus.PENDING,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 )
             )
         }

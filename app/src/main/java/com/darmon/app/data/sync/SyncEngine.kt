@@ -5,6 +5,7 @@ import com.darmon.app.data.local.dao.CatalogDao
 import com.darmon.app.data.local.dao.InventoryDao
 import com.darmon.app.data.local.dao.SalesDao
 import com.darmon.app.data.local.dao.SyncQueueDao
+import com.darmon.app.data.local.entity.CatalogMetaEntity
 import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
@@ -38,6 +39,8 @@ data class SyncReport(
     val rejected: Int = 0,
     /** HTTP 200 is not enough: every queued operation must be acknowledged. */
     val unconfirmed: Int = 0,
+    /** Operations that are still pending after this run; never call that run fully confirmed. */
+    val remainingOutbox: Int = 0,
     val pulledInventory: Int = 0,
     val catalogVersion: String? = null,
     val catalogUpdated: Boolean = false,
@@ -51,7 +54,7 @@ data class SyncReport(
 ) {
     val isOk: Boolean
         get() = fatalError == null && !networkError && rejected == 0 && unconfirmed == 0 &&
-            !loyaltySyncError && !expenseCatalogSyncError
+            remainingOutbox == 0 && !loyaltySyncError && !expenseCatalogSyncError
 }
 
 data class PushOutcome(
@@ -95,14 +98,16 @@ class SyncEngine @Inject constructor(
         runCatching { catalogUpdater.seedCatalogIfEmpty() }
 
         val pharmacyId = settings.pharmacyIdValue()
-            ?: return SyncReport(fatalError = AppStrings.get(R.string.sync_error_no_pharmacy))
+            ?: return failedReport(AppStrings.get(R.string.sync_error_no_pharmacy))
+        val staffId = settings.staffIdValue()?.takeIf { it.isNotBlank() }
+            ?: return failedReport(AppStrings.get(R.string.sync_error_no_session))
 
         if (!api.isConfigured && !supabaseApi.isConfigured) {
-            return SyncReport(fatalError = AppStrings.get(R.string.sync_local_only_report))
+            return failedReport(AppStrings.get(R.string.sync_local_only_report))
         }
 
         syncQueueDao.resetStuck()
-        runCatching { ensureCustomMedicineOperationsQueued() }
+        runCatching { ensureCustomMedicineOperationsQueued(staffId) }
             .onFailure { Timber.w(it, "Не удалось восстановить операции пользовательского каталога") }
         runCatching { refreshAccessTokenIfNeeded() }
             .onFailure { Timber.w(it, "Не удалось обновить access token; сервер проверит текущую сессию") }
@@ -125,7 +130,7 @@ class SyncEngine @Inject constructor(
             val canUseDirectFallback = supabaseApi.isConfigured && directToken != null
             var pushFailed = false
 
-            runCatching { pushViaGateway() }
+            runCatching { pushViaGateway(staffId) }
                 .onSuccess { outcome ->
                     report = report.copy(
                         pushed = outcome.pushed,
@@ -142,7 +147,7 @@ class SyncEngine @Inject constructor(
                             // the connection failed. Re-open it before retrying
                             // through the idempotent Supabase RPC.
                             syncQueueDao.resetStuck()
-                            pushDirectToSupabase(directToken)
+                            pushDirectToSupabase(directToken, staffId)
                         }
                             .onSuccess { outcome ->
                                 report = report.copy(
@@ -205,7 +210,7 @@ class SyncEngine @Inject constructor(
             if (token.isNullOrBlank()) {
                 report = report.copy(fatalError = AppStrings.get(R.string.sync_error_no_session))
             } else {
-                runCatching { pushDirectToSupabase(token) }
+                runCatching { pushDirectToSupabase(token, staffId) }
                     .onSuccess { outcome ->
                         report = report.copy(
                             pushed = outcome.pushed,
@@ -267,6 +272,11 @@ class SyncEngine @Inject constructor(
             }
         }
 
+        val remainingOutbox = runCatching { syncQueueDao.countUnsent(staffId) }
+            .onFailure { Timber.w(it, "Не удалось проверить остаток outbox") }
+            .getOrElse { Int.MAX_VALUE }
+        report = report.copy(remainingOutbox = remainingOutbox)
+
         if (report.isOk) {
             settings.setLastSync(System.currentTimeMillis())
             settings.setLastError(null)
@@ -278,6 +288,7 @@ class SyncEngine @Inject constructor(
                     ?: when {
                         report.rejected > 0 -> AppStrings.get(R.string.sync_op_rejected)
                         report.unconfirmed > 0 -> AppStrings.get(R.string.sync_op_unconfirmed)
+                        report.remainingOutbox > 0 -> AppStrings.get(R.string.sync_op_waiting)
                         report.loyaltySyncError || report.expenseCatalogSyncError ->
                             AppStrings.get(R.string.sync_error_not_confirmed)
                         else -> AppStrings.get(R.string.sync_error_not_confirmed)
@@ -287,6 +298,11 @@ class SyncEngine @Inject constructor(
         return report
     }
 
+    private suspend fun failedReport(message: String): SyncReport {
+        settings.setLastError(message)
+        return SyncReport(fatalError = message)
+    }
+
     /**
      * APKs released before medicine_upsert could already have custom medicines
      * and stock receipts in separate local databases. Reconstruct any missing
@@ -294,8 +310,8 @@ class SyncEngine @Inject constructor(
      * between the catalog write and outbox write, without deleting or rewriting
      * the user's local stock history.
      */
-    private suspend fun ensureCustomMedicineOperationsQueued() {
-        val stockRows = syncQueueDao.unsentStockOperations()
+    private suspend fun ensureCustomMedicineOperationsQueued(ownerStaffId: String) {
+        val stockRows = syncQueueDao.unsentStockOperations(ownerStaffId)
         val firstStockByMedicine = stockRows
             .mapNotNull { row -> medicineIdFromPayload(row.payloadJson)?.let { it to row } }
             .groupBy({ it.first }, { it.second })
@@ -310,6 +326,9 @@ class SyncEngine @Inject constructor(
         for (medicine in customMedicines) {
             val medicineId = medicine.id
             if (medicineId in knownMedicineIds) continue
+            // Pull hydrates the catalog from another device. Do not turn that
+            // remote row into a new local write on the next periodic run.
+            if (catalogDao.meta("remote_custom:$medicineId") == "1") continue
             val firstStock = firstStockByMedicine[medicineId]
             val operationTime = medicine.updatedAt.takeIf { it > 0L }
                 ?: firstStock?.occurredAt
@@ -326,6 +345,7 @@ class SyncEngine @Inject constructor(
                     } ?: operationTime,
                     occurredAt = operationTime,
                     status = SyncStatus.PENDING,
+                    ownerStaffId = ownerStaffId,
                 )
             )
             knownMedicineIds += medicineId
@@ -444,14 +464,18 @@ class SyncEngine @Inject constructor(
         return manifest.version to true
     }
 
-    private suspend fun pushViaGateway(): PushOutcome {
+    private suspend fun pushViaGateway(ownerStaffId: String): PushOutcome {
         var pushed = 0
         var duplicates = 0
         var rejected = 0
         var unconfirmed = 0
 
         repeat(MAX_BATCHES_PER_RUN) {
-            val batch = syncQueueDao.takeBatch(now = System.currentTimeMillis(), limit = BATCH_SIZE)
+            val batch = syncQueueDao.takeBatch(
+                now = System.currentTimeMillis(),
+                limit = BATCH_SIZE,
+                ownerStaffId = ownerStaffId,
+            )
             if (batch.isEmpty()) return PushOutcome(pushed, duplicates, rejected, unconfirmed)
 
             val ids = batch.map { it.localId }
@@ -523,87 +547,95 @@ class SyncEngine @Inject constructor(
     private suspend fun pullViaGateway(pharmacyId: String): Int {
         val since = settings.cursorValue()
         val response = api.pull(since, pharmacyId)
-        val now = System.currentTimeMillis()
-
-        val entities = response.tables.inventory.mapNotNull { row ->
-            SyncMappers.toInventoryEntity(row, pharmacyId, now)
-        }
-        if (entities.isNotEmpty()) inventoryDao.upsertAll(entities)
-
-        val nextCursor = response.cursor?.takeIf { it.hasMore }?.next
-        when {
-            !nextCursor.isNullOrBlank() -> settings.setCursor(nextCursor)
-            !response.serverTime.isNullOrBlank() -> settings.setCursor(response.serverTime!!)
-        }
-        return entities.size
+        return applyPullResponse(response, pharmacyId)
     }
 
-    private suspend fun pushDirectToSupabase(token: String?): PushOutcome {
+    /**
+     * Direct Supabase is a real fallback, not a best-effort single item path.
+     * Drain the same number of batches as the Worker path and mark each
+     * acknowledgement immediately, so a later network error cannot leave
+     * already-confirmed rows in IN_FLIGHT until the next run.
+     */
+    private suspend fun pushDirectToSupabase(token: String?, ownerStaffId: String): PushOutcome {
         if (token.isNullOrBlank()) return PushOutcome()
-        val batch = syncQueueDao.takeBatch(now = System.currentTimeMillis(), limit = BATCH_SIZE)
-        if (batch.isEmpty()) return PushOutcome()
-
         var pushed = 0
         var duplicates = 0
         var rejected = 0
         var unconfirmed = 0
-        val doneIds = mutableListOf<Long>()
 
-        for (item in batch) {
-            syncQueueDao.markInFlight(listOf(item.localId))
-            val result = runCatching {
-                supabaseApi.applySyncOperation(
-                    accessToken = token,
-                    operation = SyncOperationDto(
-                        clientUuid = item.clientUuid,
-                        type = item.type,
-                        occurredAt = Instant.ofEpochMilli(item.occurredAt).toString(),
-                        payload = parsePayload(item.payloadJson),
-                    ),
-                    deviceId = settings.deviceId,
-                )
-            }
-            result.onSuccess { response ->
-                when (response["status"]?.jsonPrimitive?.content) {
+        repeat(MAX_BATCHES_PER_RUN) {
+            val batch = syncQueueDao.takeBatch(
+                now = System.currentTimeMillis(),
+                limit = BATCH_SIZE,
+                ownerStaffId = ownerStaffId,
+            )
+            if (batch.isEmpty()) return PushOutcome(pushed, duplicates, rejected, unconfirmed)
+
+            for (item in batch) {
+                syncQueueDao.markInFlight(listOf(item.localId))
+                val response = try {
+                    supabaseApi.applySyncOperation(
+                        accessToken = token,
+                        operation = SyncOperationDto(
+                            clientUuid = item.clientUuid,
+                            type = item.type,
+                            occurredAt = Instant.ofEpochMilli(item.occurredAt).toString(),
+                            payload = parsePayload(item.payloadJson),
+                        ),
+                        deviceId = settings.deviceId,
+                    )
+                } catch (error: Throwable) {
+                    Timber.w(error, "Прямая атомарная операция отложена: ${item.type}")
+                    val status = (error as? SupabaseApiException)?.statusCode
+                    // 404 is normally an unavailable/missing RPC deployment,
+                    // not a bad business operation. Keep it retryable just like
+                    // timeout, rate limiting and 5xx responses.
+                    val retryable = error !is SupabaseApiException ||
+                        status == 401 || status == 403 || status == 404 ||
+                        status == 408 || status == 429 || (status != null && status >= 500)
+                    if (retryable) {
+                        val attempts = item.attempts + 1
+                        syncQueueDao.markError(
+                            id = item.localId,
+                            error = AppStrings.get(R.string.sync_op_waiting),
+                            nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
+                        )
+                        throw error
+                    }
+                    val reason = operationFailureMessage(error)
+                    syncQueueDao.markConflict(id = item.localId, error = reason, neverAt = Long.MAX_VALUE)
+                    salesDao.markNeedsReview(item.clientUuid, reason)
+                    rejected++
+                    continue
+                }
+
+                when (response["status"]?.jsonPrimitive?.contentOrNull) {
                     "applied" -> {
-                        doneIds += item.localId
+                        syncQueueDao.markDone(listOf(item.localId))
                         if (item.type == "sale") salesDao.setSyncStatus(item.clientUuid, SyncStatus.DONE)
                         pushed++
                     }
                     "duplicate" -> {
-                        doneIds += item.localId
+                        syncQueueDao.markDone(listOf(item.localId))
                         if (item.type == "sale") salesDao.setSyncStatus(item.clientUuid, SyncStatus.DONE)
                         duplicates++
                     }
                     else -> {
-                        unconfirmed++
+                        // A JSON response without an explicit applied/duplicate
+                        // acknowledgement is never success, even over HTTP 200.
                         val attempts = item.attempts + 1
                         syncQueueDao.markError(
                             id = item.localId,
                             error = AppStrings.get(R.string.sync_op_unconfirmed),
                             nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
                         )
+                        unconfirmed++
                     }
                 }
-            }.onFailure { error ->
-                Timber.w(error, "Прямая атомарная операция отложена: ${item.type}")
-                val status = (error as? SupabaseApiException)?.statusCode
-                if (status == 401 || status == 403 || status != null && status >= 500 || error !is SupabaseApiException) {
-                    val attempts = item.attempts + 1
-                    syncQueueDao.markError(
-                        id = item.localId,
-                        error = AppStrings.get(R.string.sync_op_waiting),
-                        nextAttemptAt = System.currentTimeMillis() + SyncMappers.backoffMillis(attempts),
-                    )
-                    throw error
-                }
-                val reason = operationFailureMessage(error)
-                syncQueueDao.markConflict(id = item.localId, error = reason, neverAt = Long.MAX_VALUE)
-                salesDao.markNeedsReview(item.clientUuid, reason)
-                rejected++
             }
+
+            if (batch.size < BATCH_SIZE) return PushOutcome(pushed, duplicates, rejected, unconfirmed)
         }
-        if (doneIds.isNotEmpty()) syncQueueDao.markDone(doneIds)
         return PushOutcome(pushed, duplicates, rejected, unconfirmed)
     }
 
@@ -611,11 +643,33 @@ class SyncEngine @Inject constructor(
         if (token.isNullOrBlank()) return 0
         val since = settings.cursorValue()
         val response = supabaseApi.pullInventory(token, pharmacyId, since)
+        return applyPullResponse(response, pharmacyId)
+    }
+
+    /** Apply inventory, batch and organization-medicine data before advancing the cursor. */
+    private suspend fun applyPullResponse(
+        response: com.darmon.app.data.remote.dto.PullResponse,
+        pharmacyId: String,
+    ): Int {
         val now = System.currentTimeMillis()
+        val medicines = response.tables.medicines.mapNotNull(SyncMappers::toMedicineEntity)
+        if (medicines.isNotEmpty()) {
+            catalogDao.upsertMedicines(medicines)
+            medicines
+                .filter { it.externalKey?.startsWith("custom-") == true }
+                .forEach { catalogDao.putMeta(CatalogMetaEntity("remote_custom:${it.id}", "1")) }
+        }
+
         val entities = response.tables.inventory.mapNotNull { row ->
             SyncMappers.toInventoryEntity(row, pharmacyId, now)
         }
         if (entities.isNotEmpty()) inventoryDao.upsertAll(entities)
+
+        val batches = response.tables.batches.mapNotNull { row ->
+            SyncMappers.toInventoryBatchEntity(row, pharmacyId, now)
+        }
+        if (batches.isNotEmpty()) inventoryDao.upsertBatches(batches)
+
         val nextCursor = response.cursor?.takeIf { it.hasMore }?.next
         when {
             !nextCursor.isNullOrBlank() -> settings.setCursor(nextCursor)

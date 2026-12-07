@@ -3,6 +3,7 @@ package com.darmon.app.data.sync
 import android.content.Context
 import android.provider.Settings
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,13 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
         val lastError = stringPreferencesKey("last_error")
     }
 
+    /** Cursor and confirmation timestamp are scoped to the active tenant/branch/session. */
+    private fun resetConfirmationState(preferences: MutablePreferences) {
+        preferences.remove(Keys.cursor)
+        preferences.remove(Keys.lastSyncAt)
+        preferences.remove(Keys.lastError)
+    }
+
     val deviceId: String by lazy {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?: "unknown-device"
@@ -54,9 +62,20 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
     suspend fun accessTokenExpiresAtValue(): Long = accessTokenExpiresAt.first()
     suspend fun cursorValue(): String? = cursor.first()
 
-    suspend fun setPharmacy(id: String) = context.dataStore.edit { it[Keys.pharmacyId] = id }
-    suspend fun setOrg(id: String) = context.dataStore.edit { it[Keys.orgId] = id }
-    suspend fun setStaff(id: String) = context.dataStore.edit { it[Keys.staffId] = id }
+    suspend fun setPharmacy(id: String) = context.dataStore.edit {
+        if (it[Keys.pharmacyId] != id) resetConfirmationState(it)
+        it[Keys.pharmacyId] = id
+    }
+
+    suspend fun setOrg(id: String) = context.dataStore.edit {
+        if (it[Keys.orgId] != id) resetConfirmationState(it)
+        it[Keys.orgId] = id
+    }
+
+    suspend fun setStaff(id: String) = context.dataStore.edit {
+        if (it[Keys.staffId] != id) resetConfirmationState(it)
+        it[Keys.staffId] = id
+    }
 
     /**
      * Persist the complete authenticated scope in one DataStore transaction.
@@ -71,6 +90,10 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
         refreshToken: String?,
         expiresAt: Long = 0L,
     ) = context.dataStore.edit {
+        val scopeChanged = it[Keys.orgId] != orgId ||
+            it[Keys.staffId] != staffId ||
+            it[Keys.pharmacyId] != pharmacyId
+        if (scopeChanged) resetConfirmationState(it)
         it[Keys.orgId] = orgId
         it[Keys.staffId] = staffId
         it[Keys.pharmacyId] = pharmacyId
@@ -119,6 +142,10 @@ class SyncSettings @Inject constructor(@ApplicationContext private val context: 
         it.remove(Keys.accessToken)
         it.remove(Keys.refreshToken)
         it.remove(Keys.accessTokenExpiresAt)
+        // A cursor or a green timestamp from the previous account/branch must
+        // never be reused after logout. Pending outbox rows stay on disk for
+        // the original account, but this session can no longer send them.
+        resetConfirmationState(it)
     }
 
     /**

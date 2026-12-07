@@ -1,7 +1,9 @@
 package com.darmon.app.data.remote
 
 import com.darmon.app.BuildConfig
+import com.darmon.app.data.remote.dto.InventoryBatchRowDto
 import com.darmon.app.data.remote.dto.InventoryRowDto
+import com.darmon.app.data.remote.dto.MedicineRowDto
 import com.darmon.app.data.remote.dto.PullCursorDto
 import com.darmon.app.data.remote.dto.PullResponse
 import com.darmon.app.data.remote.dto.PullTablesDto
@@ -423,12 +425,18 @@ class SupabaseCloudApi @Inject constructor(
         val rows = raw["inventory"]?.jsonArray?.map {
             Json.decodeFromJsonElement<InventoryRowDto>(it)
         }.orEmpty()
+        val batches = raw["batches"]?.jsonArray?.map {
+            Json.decodeFromJsonElement<InventoryBatchRowDto>(it)
+        }.orEmpty()
+        val medicines = raw["medicines"]?.jsonArray?.map {
+            Json.decodeFromJsonElement<MedicineRowDto>(it)
+        }.orEmpty()
         val hasMore = raw["has_more"]?.jsonPrimitive?.content?.toBoolean() ?: false
         val next = raw["next_cursor"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
         return PullResponse(
             serverTime = raw["server_time"]?.jsonPrimitive?.content,
             cursor = PullCursorDto(offset = rows.size, hasMore = hasMore, next = next),
-            tables = PullTablesDto(inventory = rows),
+            tables = PullTablesDto(inventory = rows, batches = batches, medicines = medicines),
         )
     }
 

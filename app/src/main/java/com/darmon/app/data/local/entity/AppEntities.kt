@@ -127,6 +127,7 @@ data class SaleItemEntity(
     indices = [
         Index(value = ["client_uuid"], unique = true),
         Index(value = ["status", "created_at"]),
+        Index(value = ["owner_staff_id", "status", "created_at"]),
     ],
 )
 data class SyncQueueEntity(
@@ -140,6 +141,8 @@ data class SyncQueueEntity(
     val attempts: Int = 0,
     @ColumnInfo(name = "last_error") val lastError: String? = null,
     @ColumnInfo(name = "next_attempt_at") val nextAttemptAt: Long = 0,
+    /** Authenticated staff scope that created the row; null means a legacy pre-v15 row. */
+    @ColumnInfo(name = "owner_staff_id") val ownerStaffId: String? = null,
 )
 
 /** Профиль сотрудника — для ролевого доступа и офлайн-авторизации. */

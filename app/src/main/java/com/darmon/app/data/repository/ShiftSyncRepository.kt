@@ -9,6 +9,7 @@ import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.local.model.Money
 import com.darmon.app.data.sync.SyncScheduler
+import com.darmon.app.data.sync.SyncSettings
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import timber.log.Timber
@@ -28,6 +29,7 @@ class ShiftSyncRepository @Inject constructor(
     private val staffDao: StaffDao,
     private val syncQueueDao: SyncQueueDao,
     private val syncScheduler: SyncScheduler,
+    private val syncSettings: SyncSettings,
 ) {
     suspend fun open(pharmacyId: String, cashierId: String, now: Long): ShiftEntity {
         val shift = ShiftEntity(
@@ -69,6 +71,7 @@ class ShiftSyncRepository @Inject constructor(
                     occurredAt = closedAt,
                     status = SyncStatus.PENDING,
                     nextAttemptAt = 0,
+                    ownerStaffId = syncSettings.staffIdValue(),
                 ),
             )
         }
@@ -104,6 +107,7 @@ class ShiftSyncRepository @Inject constructor(
                 occurredAt = shift.openedAt,
                 status = SyncStatus.PENDING,
                 nextAttemptAt = 0,
+                ownerStaffId = syncSettings.staffIdValue(),
             ),
         )
     }

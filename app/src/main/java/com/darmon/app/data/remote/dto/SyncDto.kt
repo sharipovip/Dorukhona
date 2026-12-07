@@ -82,6 +82,10 @@ data class PullCursorDto(
 @Serializable
 data class PullTablesDto(
     val inventory: List<InventoryRowDto> = emptyList(),
+    /** Batch rows are returned together with the inventory page so FEFO data is not lost. */
+    val batches: List<InventoryBatchRowDto> = emptyList(),
+    /** Organization-owned custom medicines are returned separately from the published catalog. */
+    val medicines: List<MedicineRowDto> = emptyList(),
 )
 
 /**
@@ -99,5 +103,45 @@ data class InventoryRowDto(
     @SerialName("retail_price") val retailPrice: JsonPrimitive? = null,
     @SerialName("min_threshold") val minThreshold: JsonPrimitive? = null,
     @SerialName("purchase_price") val purchasePrice: JsonPrimitive? = null,
+    @SerialName("nearest_expiry") val nearestExpiry: String? = null,
+    @SerialName("server_updated_at") val serverUpdatedAt: String? = null,
+)
+
+@Serializable
+data class InventoryBatchRowDto(
+    val id: String? = null,
+    @SerialName("medicine_id") val medicineId: String? = null,
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null,
+    val quantity: JsonPrimitive? = null,
+    @SerialName("purchase_price") val purchasePrice: JsonPrimitive? = null,
+    @SerialName("retail_price") val retailPrice: JsonPrimitive? = null,
+    @SerialName("server_updated_at") val serverUpdatedAt: String? = null,
+)
+
+/** The subset of medicines needed to hydrate organization-owned catalog entries on another device. */
+@Serializable
+data class MedicineRowDto(
+    val id: String? = null,
+    @SerialName("external_key") val externalKey: String? = null,
+    @SerialName("name_tg") val nameTg: String? = null,
+    @SerialName("name_ru") val nameRu: String? = null,
+    @SerialName("name_en") val nameEn: String? = null,
+    @SerialName("search_name") val searchName: String? = null,
+    @SerialName("active_ingredient_tg") val activeIngredientTg: String? = null,
+    @SerialName("active_ingredient_ru") val activeIngredientRu: String? = null,
+    val dosage: String? = null,
+    @SerialName("dosage_form_tg") val dosageFormTg: String? = null,
+    @SerialName("dosage_form_ru") val dosageFormRu: String? = null,
+    val barcode: String? = null,
+    @SerialName("analog_group_id") val analogGroupId: String? = null,
+    val unit: String? = null,
+    @SerialName("is_prescription") val isPrescription: Boolean? = null,
+    @SerialName("is_verified") val isVerified: Boolean? = null,
+    @SerialName("category_key") val categoryKey: String? = null,
+    @SerialName("is_otc") val isOtc: Boolean? = null,
+    @SerialName("dose_mg") val doseMg: JsonPrimitive? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    val version: Long? = null,
     @SerialName("server_updated_at") val serverUpdatedAt: String? = null,
 )

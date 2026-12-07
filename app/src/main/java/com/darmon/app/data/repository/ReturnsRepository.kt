@@ -10,6 +10,7 @@ import com.darmon.app.data.local.entity.SaleReturnItemEntity
 import com.darmon.app.data.local.entity.SyncQueueEntity
 import com.darmon.app.data.local.entity.SyncStatus
 import com.darmon.app.data.sync.SyncScheduler
+import com.darmon.app.data.sync.SyncSettings
 import com.darmon.app.data.local.model.Money
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
@@ -42,6 +43,7 @@ class ReturnsRepository @Inject constructor(
     private val salesDao: SalesDao,
     private val inventoryDao: InventoryDao,
     private val syncScheduler: SyncScheduler,
+    private val syncSettings: SyncSettings,
     private val json: Json,
 ) {
 
@@ -198,6 +200,7 @@ class ReturnsRepository @Inject constructor(
                         createdAt = now,
                         occurredAt = now,
                         status = SyncStatus.PENDING,
+                        ownerStaffId = syncSettings.staffIdValue(),
                     )
                 )
             }

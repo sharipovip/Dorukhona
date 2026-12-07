@@ -1,11 +1,17 @@
 package com.darmon.app.data.sync
 
+import com.darmon.app.data.local.entity.InventoryBatchEntity
 import com.darmon.app.data.local.entity.InventoryEntity
+import com.darmon.app.data.local.entity.MedicineEntity
 import com.darmon.app.data.local.model.Money
+import com.darmon.app.data.remote.dto.InventoryBatchRowDto
 import com.darmon.app.data.remote.dto.InventoryRowDto
+import com.darmon.app.data.remote.dto.MedicineRowDto
 import kotlinx.serialization.json.JsonPrimitive
 import java.math.BigDecimal
 import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.math.min
 
 /**
@@ -71,10 +77,64 @@ object SyncMappers {
             minThresholdMilli = Money.qtyFromUnits(decimalOrZero(row.minThreshold)),
             purchasePriceMinor = Money.fromAmount(decimalOrZero(row.purchasePrice)),
             retailPriceMinor = Money.fromAmount(decimalOrZero(row.retailPrice)),
-            nearestExpiry = null,
+            nearestExpiry = parseDateMillis(row.nearestExpiry),
             isActive = true,
             version = 1,
             updatedAt = parseIsoMillis(row.serverUpdatedAt) ?: updatedAtFallback,
+        )
+    }
+
+    fun toInventoryBatchEntity(
+        row: InventoryBatchRowDto,
+        pharmacyId: String,
+        updatedAtFallback: Long,
+    ): InventoryBatchEntity? {
+        val medicineId = row.medicineId?.takeIf { it.isNotBlank() } ?: return null
+        val id = row.id?.takeIf { it.isNotBlank() }
+            ?: catalogId("batch:", "$pharmacyId:$medicineId:${row.batchNumber.orEmpty()}:${row.expiryDate.orEmpty()}")
+        return InventoryBatchEntity(
+            id = id,
+            pharmacyId = pharmacyId,
+            medicineId = medicineId,
+            batchNumber = row.batchNumber,
+            expiryDate = parseDateMillis(row.expiryDate),
+            quantityMilli = Money.qtyFromUnits(decimalOrZero(row.quantity)),
+            purchasePriceMinor = Money.fromAmount(decimalOrZero(row.purchasePrice)),
+            retailPriceMinor = Money.fromAmount(decimalOrZero(row.retailPrice)),
+        )
+    }
+
+    fun toMedicineEntity(row: MedicineRowDto): MedicineEntity? {
+        val id = row.id?.takeIf { it.isNotBlank() } ?: return null
+        val nameTg = row.nameTg?.takeIf { it.isNotBlank() } ?: return null
+        val nameRu = row.nameRu?.takeIf { it.isNotBlank() }
+        val searchName = row.searchName?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(nameTg, nameRu, row.nameEn, row.activeIngredientTg, row.activeIngredientRu)
+                .joinToString(" ")
+                .lowercase()
+        return MedicineEntity(
+            id = id,
+            externalKey = row.externalKey,
+            nameTg = nameTg,
+            nameRu = nameRu,
+            nameEn = row.nameEn,
+            searchName = searchName,
+            activeIngredientTg = row.activeIngredientTg,
+            activeIngredientRu = row.activeIngredientRu,
+            dosage = row.dosage,
+            dosageFormTg = row.dosageFormTg,
+            dosageFormRu = row.dosageFormRu,
+            barcode = row.barcode,
+            analogGroupId = row.analogGroupId,
+            unit = row.unit ?: "дона",
+            isPrescription = row.isPrescription ?: !(row.isOtc ?: true),
+            isVerified = row.isVerified ?: false,
+            categoryKey = row.categoryKey,
+            isOtc = row.isOtc ?: true,
+            doseMg = decimalOrZero(row.doseMg).toDouble(),
+            deleted = row.deletedAt != null,
+            version = row.version ?: 1L,
+            updatedAt = parseIsoMillis(row.serverUpdatedAt) ?: 0L,
         )
     }
 
@@ -85,4 +145,11 @@ object SyncMappers {
             .recoverCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }
             .getOrNull()
     }
+
+    /** PostgreSQL DATE values are sent as YYYY-MM-DD; keep them at UTC midnight locally. */
+    fun parseDateMillis(text: String?): Long? = runCatching {
+        text?.takeIf { it.isNotBlank() }?.let {
+            LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+    }.getOrNull()
 }

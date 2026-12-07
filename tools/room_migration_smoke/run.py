@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SQLite smoke test for SQL in Room migrations 10 -> 11 -> 12 -> 13 -> 14.
+"""SQLite smoke test for SQL in Room migrations 10 -> 11 -> 12 -> 13 -> 14 -> 15.
 
 This extracts the SQL statements from AppDatabase.kt and runs them in Python's
 sqlite3. It is NOT Room's MigrationTestHelper and does not validate app.db fully.
@@ -34,10 +34,28 @@ def main() -> None:
     sql += migration_statements(source, "val MIGRATION_11_12", "val MIGRATION_12_13")
     sql += migration_statements(source, "val MIGRATION_12_13", "val MIGRATION_13_14")
     sql += migration_statements(source, "val MIGRATION_13_14", "val MIGRATION_9_10")
-    if len(sql) != 11:
-        raise RuntimeError(f"Expected 11 migration SQL statements for 10 -> 14, got {len(sql)}")
+    if len(sql) != 13:
+        raise RuntimeError(f"Expected 13 migration SQL statements for 10 -> 15, got {len(sql)}")
 
     db = sqlite3.connect(":memory:")
+    # sync_queue predates this smoke range; provide its v14 shape so the new
+    # v14 -> v15 owner_staff_id migration is exercised rather than skipped.
+    db.executescript("""
+        CREATE TABLE sync_queue (
+            local_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            client_uuid TEXT NOT NULL,
+            type TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            occurred_at INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            attempts INTEGER NOT NULL,
+            last_error TEXT,
+            next_attempt_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX index_sync_queue_client_uuid ON sync_queue (client_uuid);
+        CREATE INDEX index_sync_queue_status_created_at ON sync_queue (status, created_at);
+    """)
     db.execute("""CREATE TABLE local_expenses (
         id TEXT PRIMARY KEY NOT NULL, org_id TEXT NOT NULL, pharmacy_id TEXT NOT NULL,
         created_by TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL,
@@ -78,7 +96,11 @@ def main() -> None:
     assert db.execute("SELECT tariff_text FROM local_electricity_settings WHERE pharmacy_id='pharmacy-1'").fetchone()[0] == "0.169"
     outbox_columns = {r[1] for r in db.execute("PRAGMA table_info(loyalty_accrual_outbox)")}
     assert {"operation_id", "customer_id", "pharmacy_id", "occurred_at", "amount_minor", "status", "next_attempt_at"}.issubset(outbox_columns)
-    print("OK: extracted 10->11->12->13->14 SQL preserves expense data and creates isolated loyalty aggregate outbox")
+    owner_columns = {r[1] for r in db.execute("PRAGMA table_info(sync_queue)")}
+    assert "owner_staff_id" in owner_columns, owner_columns
+    owner_indexes = {r[1] for r in db.execute("PRAGMA index_list(sync_queue)")}
+    assert "index_sync_queue_owner_staff_id_status_created_at" in owner_indexes, owner_indexes
+    print("OK: extracted 10->11->12->13->14->15 SQL preserves expense data, creates loyalty aggregate outbox, and scopes sync outbox rows")
     print("LIMIT: Python SQLite smoke only; not Room MigrationTestHelper / Android DB verification")
 
 

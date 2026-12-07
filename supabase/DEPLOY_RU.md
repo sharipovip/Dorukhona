@@ -1,10 +1,10 @@
 # Подготовка SQL для Supabase — читать до применения
 
-В проекте есть упорядоченные SQL-миграции `supabase/migrations/0001_*.sql` … `0016_*.sql` и однофайловая копия в корне `ВСЯ_БАЗА_ОДНИМ_ФАЙЛОМ.sql`. Однофайловый файл собран из этих 16 миграций; его можно сверить/пересоздать через `python3 tools/supabase/build_bundle.py --check` или `python3 tools/supabase/build_bundle.py`. Миграция `0015_expense_catalog_sync.sql` добавляет синхронизацию категорий расходов и тарифа электричества; `0016_loyalty_pos_summary.sql` подключает онлайн-цитату скидки и защищённую месячную сводку без списка товаров. Обе миграции и все RPC ожидают проверки на отдельном тестовом Supabase; ни одна не была применена к серверу.
+В проекте есть упорядоченные SQL-миграции `supabase/migrations/0001_*.sql` … `0028_*.sql` и однофайловая копия в корне `ВСЯ_БАЗА_ОДНИМ_ФАЙЛОМ.sql`. Однофайловый файл собирается из всех 28 миграций; его можно сверить/пересоздать через `python3 tools/supabase/build_bundle.py --check` или `python3 tools/supabase/build_bundle.py`. Миграции `0026_sync_custom_medicine_and_stock.sql`, `0027_sync_pull_metadata.sql` и `0028_roundtrip_stock_batch_id.sql` добавляют authenticated custom-medicine/stock sync, pull-метаданные партий и round-trippable client batch UUID. Историю применения и live-права нужно сверять в целевом Supabase отдельно; bundle остаётся review/reference-копией, а не заменой `supabase migration list`.
 
 ## Важно
 
-**Миграции — черновики проекта, не подтверждённый готовый релиз.** В этом окружении они не проверялись на настоящем Supabase/PostgREST и не применялись ни к одному серверу. Не запускать на production. Сначала отдельный пустой Supabase TEST project, проверка схемы и прав, затем тестовые аккаунты и RPC; перед возможным production — отдельное согласование, проверенная резервная копия и проверка восстановления.
+**Миграции — черновики проекта, не подтверждённый готовый релиз.** Миграции `0026`–`0028` были применены к подключённому проекту и прошли ограниченный rollback/live smoke; это не заменяет полный deployment review, CI и проверку восстановления. Остальные миграции и весь набор прав нужно проверять на отдельном Supabase TEST project. Не запускать bundle на production без отдельного согласования, проверенной резервной копии и проверки восстановления.
 
 Однофайловый SQL удобен для чтения/сверки, но ручной запуск через SQL Editor не фиксирует обычную историю миграций Supabase. Для развёртывания предпочтительны исходные упорядоченные файлы и Supabase CLI.
 
@@ -14,7 +14,7 @@
 2. Взять резервную копию целевой БД и проверить процедуру восстановления. Для пустого тестового проекта сохраните конфигурацию и возможность пересоздания.
 3. На доверенной машине установить Supabase CLI, аутентифицироваться без помещения токенов в Git, выполнить `supabase link --project-ref <TEST_PROJECT_REF>`.
 4. Проверить `supabase migration list` и `supabase db push --dry-run`. Если база уже содержит свои таблицы/миграции или CLI сообщает о drift — остановиться и разбирать расхождение, не использовать repair/reset наугад.
-5. Применить миграции только в этот тестовый проект командой `supabase db push`; выполнить `supabase/tests/23_deployment_smoke.sql`, `supabase/tests/24_expense_catalog_sync_test.sql` и `supabase/tests/25_loyalty_pos_summary_test.sql` в SQL Editor, а также RPC/RLS-наборы из `supabase/tests` подходящими тестовыми ролями.
+5. Применить миграции только в этот тестовый проект командой `supabase db push`; выполнить `supabase/tests/23_deployment_smoke.sql`, `supabase/tests/24_expense_catalog_sync_test.sql`, `supabase/tests/25_loyalty_pos_summary_test.sql` и `supabase/tests/26_custom_medicine_sync_test.sql` в SQL Editor, а также RPC/RLS-наборы из `supabase/tests` подходящими тестовыми ролями.
 6. Настроить и проверить Custom Access Token Hook `public.custom_access_token_hook` согласно шагам в `0002_rls.sql`; схема должна выдавать корректные claims для реальных тестовых профилей. Проверить `anon`, кассира и директора, включая отказ в чужом филиале/организации.
 7. Только после серверных тестов подключать тестовую Android-сборку. Секреты Supabase — в локальных защищённых настройках/GitHub Secrets, не в SQL-архиве и не в открытом репозитории.
 
