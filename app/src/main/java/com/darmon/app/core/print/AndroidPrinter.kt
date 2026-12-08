@@ -56,7 +56,10 @@ object AndroidPrinter {
         onFailure: (Int) -> Unit = {},
     ): Boolean = runCatching {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-            ?: return onFailure(FAIL_UNAVAILABLE)
+        if (manager == null) {
+            onFailure(FAIL_UNAVAILABLE)
+            return false
+        }
         val adapter = TextPrintAdapter(text, paper, qrPayload = qrPayload)
         manager.print(jobName, adapter, attributes(paper))
         true
@@ -82,7 +85,10 @@ object AndroidPrinter {
         onFailure: (Int) -> Unit = {},
     ): Boolean = runCatching {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-            ?: return onFailure(FAIL_UNAVAILABLE)
+        if (manager == null) {
+            onFailure(FAIL_UNAVAILABLE)
+            return false
+        }
         val adapter = TextPrintAdapter(text, paper)
         manager.print(jobName, adapter, attributes(paper))
         true

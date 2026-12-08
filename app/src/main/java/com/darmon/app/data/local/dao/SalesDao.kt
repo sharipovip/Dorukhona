@@ -103,4 +103,25 @@ interface SalesDao {
 
     @Query("SELECT * FROM sales WHERE pharmacy_id = :pharmacyId AND needs_review = 1 ORDER BY occurred_at DESC")
     fun observeNeedsReview(pharmacyId: String): Flow<List<SaleEntity>>
+
+    /**
+     * Все чеки смены — для Z/X-отчёта. Только чтение, порядок по времени:
+     * так отчёт совпадает с бумажной лентой.
+     */
+    @Query("SELECT * FROM sales WHERE shift_id = :shiftId ORDER BY occurred_at ASC")
+    suspend fun salesForShift(shiftId: String): List<SaleEntity>
+
+    /**
+     * Чеки кассира за период — запасной путь для чеков, созданных старым APK,
+     * когда shift_id ещё не писался. Время открытия смены отсекает прошлые смены.
+     */
+    @Query(
+        """SELECT * FROM sales
+           WHERE cashier_id = :cashierId AND occurred_at >= :fromMillis
+           ORDER BY occurred_at ASC""",
+    )
+    suspend fun salesForCashierSince(cashierId: String, fromMillis: Long): List<SaleEntity>
+
+
+
 }

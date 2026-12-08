@@ -90,7 +90,7 @@ private fun MainShell(state: AppState) {
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        session.org.ifBlank { "Кабинети директор" },
+                        session.org.ifBlank { Texts.t(state.lang, "app.org_fallback") },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -99,7 +99,7 @@ private fun MainShell(state: AppState) {
 
                 if (session.pharmacies.size > 1) {
                     Text(
-                        if (compact) "Филиал" else "Филиал:",
+                        Texts.t(state.lang, "app.branch") + if (compact) "" else ":",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -166,12 +166,28 @@ private fun MainShell(state: AppState) {
                     )
                 }
                 IconButton(onClick = { state.refresh() }, enabled = !state.busy) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Навсозӣ")
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = Texts.t(state.lang, "app.refresh"),
+                    )
+                }
+                // Язык ТҶ/РУ — компактной кнопкой в шапке, как в мобильной версии.
+                TextButton(onClick = state::toggleLanguage) {
+                    Text(
+                        state.lang.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
                 IconButton(onClick = state::toggleTheme) {
                     Icon(
                         imageVector = if (state.themeMode == ThemeMode.DARK) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = if (state.themeMode == ThemeMode.DARK) "Режими рӯз" else "Режими шаб",
+                        contentDescription = if (state.themeMode == ThemeMode.DARK) {
+                            Texts.t(state.lang, "app.theme_light")
+                        } else {
+                            Texts.t(state.lang, "app.theme_dark")
+                        },
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -183,7 +199,7 @@ private fun MainShell(state: AppState) {
                         maxLines = 1,
                     )
                     Text(
-                        roleTitle(session.staff.role),
+                        state.roleTitle(session.staff.role),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -203,7 +219,7 @@ private fun MainShell(state: AppState) {
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        "РАЗДЕЛЫ",
+                        Texts.t(state.lang, "app.sections"),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,17 +227,29 @@ private fun MainShell(state: AppState) {
                     )
                     Tab.entries.forEach { tab ->
                         NavItem(
-                            title = tab.title,
+                            title = state.tabTitle(tab),
                             selected = state.tab == tab,
                             onClick = { state.tab = tab },
                         )
                     }
                     Spacer(Modifier.weight(1f))
+                    if (!compact) {
+                        Text(
+                            Texts.t(state.lang, "app.shortcuts_hint"),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     TextButton(
                         onClick = { state.signOut() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Баромадан", style = MaterialTheme.typography.labelMedium, color = AccentRed)
+                        Text(
+                            Texts.t(state.lang, "app.sign_out"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AccentRed,
+                        )
                     }
                 }
 
@@ -252,7 +280,22 @@ private fun MainShell(state: AppState) {
                     ) { selectedTab ->
                         when (selectedTab) {
                             Tab.DASHBOARD -> DashboardScreen(state)
-                            Tab.SALES -> SalesScreen(state)
+                            Tab.SALES -> if (state.showShiftReports) {
+                                // Отчёты по сменам — отдельный подэкран «Продаж»,
+                                // чтобы не загромождать основной список чеков.
+                                androidx.compose.foundation.layout.Column {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { state.closeShiftTab() },
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "← " + Texts.t(state.lang, "sales.title"),
+                                        )
+                                    }
+                                    ShiftReportScreen(state)
+                                }
+                            } else {
+                                SalesScreen(state)
+                            }
                             Tab.STOCK -> StockScreen(state)
                             Tab.STAFF -> StaffScreen(state)
                             Tab.SETTINGS -> SettingsScreen(state)
@@ -293,11 +336,8 @@ private fun NavItem(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-fun roleTitle(role: String): String = when (role.lowercase()) {
-    "director" -> "Директор"
-    "manager" -> "Мудир"
-    "pharmacist" -> "Фармасевт"
-    "cashier" -> "Кассир"
-    "accountant" -> "Муҳосиб"
-    else -> role
-}
+/** Должность по коду роли. Язык берётся из состояния приложения. */
+fun roleTitle(lang: Lang, role: String): String = Texts.role(lang, role)
+
+/** Совместимость: старые вызовы без языка показывают таджикский. */
+fun roleTitle(role: String): String = Texts.role(Lang.TG, role)

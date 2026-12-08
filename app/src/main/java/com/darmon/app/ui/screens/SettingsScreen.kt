@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.AlertDialog
@@ -31,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,17 +56,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.darmon.app.BuildConfig
 import com.darmon.app.R
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.PermissionMatrix
+import com.darmon.app.core.pin.AppLock
 import com.darmon.app.data.repository.SessionInfo
 import com.darmon.app.ui.components.DesktopDownloadCard
 import com.darmon.app.ui.sync.SyncIssuesDialog
 import com.darmon.app.ui.sync.SyncViewModel
 import com.darmon.app.ui.theme.AccentRed
+import com.darmon.app.ui.theme.BrandGreen
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,6 +79,10 @@ import java.util.Locale
 fun SettingsScreen(
     session: SessionInfo?,
     onSignOut: () -> Unit,
+    /** Возврат из настроек. null — экран открыт как стартовый (кнопки «назад» нет). */
+    onBack: (() -> Unit)? = null,
+    /** Переход в справочник препаратов — он был доступен только с экрана входа. */
+    onOpenReference: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     syncViewModel: SyncViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
@@ -226,6 +235,16 @@ fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
@@ -389,6 +408,148 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_sync_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (onOpenReference != null) {
+                SettingsCard(title = stringResource(R.string.settings_reference_title)) {
+                    Text(
+                        text = stringResource(R.string.settings_reference_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onOpenReference,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_reference_open))
+                    }
+                }
+            }
+
+            // ---- PIN: блокировка приложения ----------------------------------
+            // По умолчанию ВЫКЛЮЧЕНО; владелец включает сам. PIN хранится только
+            // на этом телефоне (хеш с солью) и на сервер не отправляется.
+            var pinEnabled by remember { mutableStateOf(AppLock.isEnabled(context)) }
+            var showPinSetup by remember { mutableStateOf(false) }
+            var pinFirst by remember { mutableStateOf("") }
+            var pinSecond by remember { mutableStateOf("") }
+            var pinError by remember { mutableStateOf<Int?>(null) }
+
+            if (showPinSetup) {
+                AlertDialog(
+                    onDismissRequest = { showPinSetup = false },
+                    title = { Text(stringResource(R.string.pin_setup_title), fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.pin_setup_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = pinFirst,
+                                onValueChange = { value ->
+                                    val digits = value.filter { it.isDigit() }
+                                    if (digits.length <= AppLock.allowedLengths.last) pinFirst = digits
+                                    pinError = null
+                                },
+                                label = { Text(stringResource(R.string.pin_new)) },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = pinSecond,
+                                onValueChange = { value ->
+                                    val digits = value.filter { it.isDigit() }
+                                    if (digits.length <= AppLock.allowedLengths.last) pinSecond = digits
+                                    pinError = null
+                                },
+                                label = { Text(stringResource(R.string.pin_repeat)) },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            pinError?.let { res ->
+                                Text(
+                                    stringResource(res),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            if (pinFirst.length >= AppLock.allowedLengths.first && AppLock.isWeakPin(pinFirst)) {
+                                Text(
+                                    stringResource(R.string.pin_weak),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val error = when {
+                                !AppLock.isValidPin(pinFirst) -> R.string.pin_error_length
+                                pinFirst != pinSecond -> R.string.pin_error_mismatch
+                                else -> null
+                            }
+                            if (error != null) {
+                                pinError = error
+                            } else {
+                                AppLock.setPin(context, pinFirst)
+                                pinEnabled = true
+                                pinFirst = ""
+                                pinSecond = ""
+                                showPinSetup = false
+                            }
+                        }) { Text(stringResource(R.string.action_save)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPinSetup = false }) { Text(stringResource(R.string.action_cancel)) }
+                    },
+                )
+            }
+
+            SettingsCard(title = stringResource(R.string.pin_title)) {
+                Text(
+                    text = stringResource(R.string.pin_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            if (pinEnabled) {
+                                // Отключение — сразу: PIN уже известен владельцу.
+                                AppLock.disable(context)
+                                pinEnabled = false
+                            } else {
+                                pinFirst = ""
+                                pinSecond = ""
+                                pinError = null
+                                showPinSetup = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            stringResource(if (pinEnabled) R.string.pin_disable else R.string.pin_enable),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(
+                        if (pinEnabled) R.string.pin_status_on else R.string.pin_status_off,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (pinEnabled) BrandGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 

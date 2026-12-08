@@ -183,6 +183,18 @@ fun ReceiptsScreen(
             paymentLabel,
             stringResource(R.string.unit_tjs),
         )
+        // Значения для печати готовим здесь, в @Composable-контексте: внутри
+        // onClick-лямбды вызывать stringResource и собирать QR нельзя.
+        val printJobName = stringResource(R.string.print_dialog_title)
+        val printQrPayload = remember(sale, pharmacyName) {
+            ReceiptQr.build(
+                pharmacyName = pharmacyName.orEmpty(),
+                receiptNo = sale.receiptNo,
+                occurredAt = sale.occurredAt,
+                totalMinor = sale.totalMinor,
+            )
+        }
+
         val shareText = remember(
             sale, selectedItems, receiptHeading, receiptNumber, receiptDate, receiptBuyer,
             receiptPrescription, receiptDiscount, receiptTotal,
@@ -255,13 +267,8 @@ fun ReceiptsScreen(
                         AndroidPrinter.printWithQr(
                             context = context,
                             text = shareText,
-                            qrPayload = ReceiptQr.build(
-                                pharmacyName = pharmacyName.orEmpty(),
-                                receiptNo = sale.receiptNo,
-                                occurredAt = sale.occurredAt,
-                                totalMinor = sale.totalMinor,
-                            ),
-                            jobName = stringResource(R.string.print_dialog_title),
+                            qrPayload = printQrPayload,
+                            jobName = printJobName,
                             paper = AndroidPrinter.Paper.RECEIPT,
                             onFailure = { code ->
                                 viewModel.reportPrintProblem(code)

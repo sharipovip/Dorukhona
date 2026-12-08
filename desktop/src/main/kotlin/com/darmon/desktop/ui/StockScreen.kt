@@ -40,25 +40,25 @@ fun StockScreen(state: AppState) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Мавқеъ дар анбор",
+                title = Texts.t(state.lang, "stock.kpi_positions"),
                 value = "${state.stock.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Арзиши анбор",
+                title = Texts.t(state.lang, "stock.kpi_value"),
                 value = money(state.stockValue()),
-                hint = "бо нархҳои чакана",
+                hint = Texts.t(state.lang, "stock.kpi_value_hint"),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Камӣ",
-                value = "${state.stock.count { it.isLow }} мавқеъ",
+                title = Texts.t(state.lang, "dash.low"),
+                value = "${state.stock.count { it.isLow }} ${Texts.t(state.lang, "dash.positions")}",
                 accent = if (state.stock.none { it.isLow }) BrandGreen else AccentAmber,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Боқимондаҳо", modifier = Modifier.weight(1f)) {
+        SectionCard(title = Texts.t(state.lang, "stock.balances"), modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -68,25 +68,51 @@ fun StockScreen(state: AppState) {
                     SearchField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = "Ҷустуҷӯ аз рӯи номи дору",
+                        placeholder = Texts.t(state.lang, "stock.search"),
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = onlyLow, onCheckedChange = { onlyLow = it })
-                    Text("Танҳо камӣ", style = MaterialTheme.typography.bodySmall)
+                    Text(Texts.t(state.lang, "stock.only_low"), style = MaterialTheme.typography.bodySmall)
                 }
+                PrintButton(
+                    state = state,
+                    data = Printing.ReportData(
+                        title = Texts.t(state.lang, "print.stock_title"),
+                        periodLabel = Texts.t(state.lang, "stock.kpi_positions") + ": " + filtered.size,
+                        pharmacyLabel = state.session?.org.orEmpty(),
+                        metrics = listOf(
+                            Texts.t(state.lang, "print.metric_low") to filtered.count { it.isLow }.toString(),
+                            Texts.t(state.lang, "print.metric_stock_value") to money(filtered.sumOf { it.stockValue }),
+                        ),
+                        tableHeader = listOf(
+                            Texts.t(state.lang, "stock.col_medicine"),
+                            Texts.t(state.lang, "stock.col_qty"),
+                            Texts.t(state.lang, "stock.col_price"),
+                            Texts.t(state.lang, "stock.col_value"),
+                        ),
+                        tableRows = filtered.take(200).map { row ->
+                            listOf(row.name, qty(row.qty), money(row.price), money(row.stockValue))
+                        },
+                    ),
+                )
+                ExportButton(
+                    state = state,
+                    suggestedName = CsvExport.fileName("Anbor"),
+                    buildContent = { lang -> CsvExport.stockCsv(lang, filtered) },
+                )
             }
 
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text("Дору", Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Боқимонда", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Нарх", Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
-                Text("Маблағ", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
+                Text(Texts.t(state.lang, "stock.col_medicine"), Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
+                Text(Texts.t(state.lang, "stock.col_qty"), Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
+                Text(Texts.t(state.lang, "stock.col_price"), Modifier.weight(0.4f), style = MaterialTheme.typography.labelSmall)
+                Text(Texts.t(state.lang, "stock.col_value"), Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
             if (filtered.isEmpty()) {
-                EmptyHint("Ҳеҷ чиз ёфт нашуд")
+                EmptyHint(Texts.t(state.lang, "stock.nothing_found"))
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     items(filtered) { row ->
@@ -105,7 +131,7 @@ fun StockScreen(state: AppState) {
                                     maxLines = 1,
                                 )
                                 if (row.isLow) {
-                                    Badge("камӣ", androidx.compose.ui.graphics.Color(0xFFFEF3C7), AccentAmber)
+                                    Badge(Texts.t(state.lang, "stock.badge_low"), androidx.compose.ui.graphics.Color(0xFFFEF3C7), AccentAmber)
                                 }
                             }
                             Text(

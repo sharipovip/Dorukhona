@@ -44,37 +44,82 @@ fun SalesScreen(state: AppState) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KpiCard(
-                title = "Чекҳо дар 30 рӯз",
+                title = Texts.t(state.lang, "sales.kpi_receipts_30"),
                 value = "${filtered.size}",
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Маблағ",
+                title = Texts.t(state.lang, "sales.kpi_amount"),
                 value = money(total),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Нақд",
+                title = Texts.t(state.lang, "sales.kpi_cash"),
                 value = money(cash),
                 modifier = Modifier.weight(1f),
             )
             KpiCard(
-                title = "Корт / QR",
+                title = Texts.t(state.lang, "sales.kpi_card"),
                 value = money(card),
                 modifier = Modifier.weight(1f),
             )
         }
 
-        SectionCard(title = "Чекҳо", modifier = Modifier.weight(1f)) {
-            SearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = "Ҷустуҷӯ аз рӯи рақами чек ё сана",
-            )
-            HeaderRow()
+        SectionCard(title = Texts.t(state.lang, "sales.title"), modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = Texts.t(state.lang, "sales.search"),
+                    )
+                }
+                // Отчёты по сменам: Z-отчёт для сверки кассы (только чтение).
+                androidx.compose.material3.TextButton(onClick = { state.openShiftTab() }) {
+                    androidx.compose.material3.Text(Texts.t(state.lang, "shift.open_button"))
+                }
+                PrintButton(
+                    state = state,
+                    data = Printing.ReportData(
+                        title = Texts.t(state.lang, "print.report_title"),
+                        periodLabel = Texts.t(state.lang, "sales.kpi_receipts_30"),
+                        pharmacyLabel = state.session?.org.orEmpty(),
+                        metrics = listOf(
+                            Texts.t(state.lang, "print.metric_receipts") to filtered.size.toString(),
+                            Texts.t(state.lang, "print.metric_revenue") to money(total),
+                            Texts.t(state.lang, "print.metric_cash") to money(cash),
+                            Texts.t(state.lang, "print.metric_card") to money(card),
+                        ),
+                        tableHeader = listOf(
+                            Texts.t(state.lang, "sales.col_datetime"),
+                            Texts.t(state.lang, "sales.col_receipt"),
+                            Texts.t(state.lang, "sales.col_payment"),
+                            Texts.t(state.lang, "sales.col_amount"),
+                        ),
+                        tableRows = filtered.take(200).map { sale ->
+                            listOf(
+                                formatDate(sale.occurredAt),
+                                sale.receiptNo ?: "—",
+                                paymentTitle(state.lang, sale.paymentMethod),
+                                money(sale.totalAmount.dbl()),
+                            )
+                        },
+                    ),
+                )
+                ExportButton(
+                    state = state,
+                    suggestedName = CsvExport.fileName("Furush"),
+                    buildContent = { lang -> CsvExport.salesCsv(lang, filtered) },
+                )
+            }
+            HeaderRow(state.lang)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             if (filtered.isEmpty()) {
-                EmptyHint("Чек ёфт нашуд")
+                EmptyHint(Texts.t(state.lang, "sales.not_found"))
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     items(filtered) { sale ->
@@ -94,7 +139,7 @@ fun SalesScreen(state: AppState) {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                paymentTitle(sale.paymentMethod),
+                                paymentTitle(state.lang, sale.paymentMethod),
                                 modifier = Modifier.weight(0.35f),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -115,12 +160,12 @@ fun SalesScreen(state: AppState) {
 }
 
 @Composable
-private fun HeaderRow() {
+private fun HeaderRow(lang: Lang) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text("Сана ва вақт", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
-        Text("Чек", Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
-        Text("Пардохт", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
-        Text("Маблағ", Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
+        Text(Texts.t(lang, "sales.col_datetime"), Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
+        Text(Texts.t(lang, "sales.col_receipt"), Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall)
+        Text(Texts.t(lang, "sales.col_payment"), Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
+        Text(Texts.t(lang, "sales.col_amount"), Modifier.weight(0.35f), style = MaterialTheme.typography.labelSmall)
     }
 }
 

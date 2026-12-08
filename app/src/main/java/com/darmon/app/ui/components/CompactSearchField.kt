@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +41,8 @@ fun CompactSearchField(
     modifier: Modifier = Modifier,
     onScan: (() -> Unit)? = null,
     scanDescription: String? = null,
+    /** Голосовой поиск: если передано — слева от сканера появляется микрофон. */
+    onVoice: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -104,6 +107,16 @@ fun CompactSearchField(
             }
         }
 
+        if (onVoice != null) {
+            IconButton(onClick = onVoice, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Mic,
+                    contentDescription = stringResource(R.string.voice_search),
+                    tint = BrandGreen,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         if (onScan != null) {
             Surface(
                 onClick = onScan,

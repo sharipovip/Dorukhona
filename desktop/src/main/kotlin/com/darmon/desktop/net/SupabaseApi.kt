@@ -4,7 +4,9 @@ import com.darmon.desktop.model.AuthResponse
 import com.darmon.desktop.model.DirectorDashboardPayload
 import com.darmon.desktop.model.OrgRow
 import com.darmon.desktop.model.PharmacyRow
+import com.darmon.desktop.model.ReturnRow
 import com.darmon.desktop.model.SaleRow
+import com.darmon.desktop.model.ShiftRow
 import com.darmon.desktop.model.StaffRow
 import com.darmon.desktop.model.StockRow
 import io.ktor.client.HttpClient
@@ -179,6 +181,40 @@ class SupabaseApi(private val config: ServerConfig) {
             parameter("pharmacy_id", "eq.$pharmacyId")
             parameter("select", "medicine_id,quantity,retail_price,min_threshold,medicines(name_tg,name_ru)")
             parameter("order", "quantity.asc")
+            parameter("limit", "2000")
+        }
+
+    /**
+     * Смены аптеки — только чтение, для Z-отчёта на ПК.
+     *
+     * Берём последние смены за период (по умолчанию — 30 дней, как и продажи).
+     * Открытая смена тоже попадает в список: по ней можно посмотреть
+     * промежуточный итог (X-отчёт), не закрывая её.
+     */
+    suspend fun shifts(token: String, pharmacyId: String, sinceIso: String): List<ShiftRow> =
+        restGet(token, "shifts", ListSerializer(ShiftRow.serializer())) {
+            parameter("pharmacy_id", "eq.$pharmacyId")
+            parameter("opened_at", "gte.$sinceIso")
+            parameter("select", "id,cashier_id,opened_at,closed_at,opening_cash,closing_cash_actual")
+            parameter("order", "opened_at.desc")
+            parameter("limit", "200")
+        }
+
+    /** Чеки выбранной смены. */
+    suspend fun shiftSales(token: String, shiftId: String): List<SaleRow> =
+        restGet(token, "sales", ListSerializer(SaleRow.serializer())) {
+            parameter("shift_id", "eq.$shiftId")
+            parameter("select", "id,occurred_at,total_amount,payment_method,receipt_no,cashier_id")
+            parameter("order", "occurred_at.asc")
+            parameter("limit", "2000")
+        }
+
+    /** Возвраты выбранной смены. */
+    suspend fun shiftReturns(token: String, shiftId: String): List<ReturnRow> =
+        restGet(token, "sale_returns", ListSerializer(ReturnRow.serializer())) {
+            parameter("shift_id", "eq.$shiftId")
+            parameter("select", "id,shift_id,total_amount,payment_method,occurred_at")
+            parameter("order", "occurred_at.asc")
             parameter("limit", "2000")
         }
 

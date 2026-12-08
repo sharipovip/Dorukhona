@@ -194,6 +194,9 @@ class PosViewModel @Inject constructor(
 
     private var pharmacyId: String? = null
     private var cashierId: String = ""
+
+    /** Количество, названное голосом: применяется к первому выбранному товару. */
+    private var pendingQuantity: Int = 0
     private var cart = Cart()
     private var knownItems = mutableMapOf<String, PosItemUi>()
 
@@ -420,6 +423,37 @@ class PosViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Закрыть смену с указанной фактической кассой.
+     *
+     * Отличие от [toggleShift]: кассир вводит, сколько денег реально в ящике,
+     * и это значение уходит в `closing_cash_actual_minor`. Так расхождение
+     * перестаёт быть фиктивным нулём и Z-отчёт показывает правду.
+     *
+     * Чек не отправляется сразу: смена закрывается в локальной базе и ставится
+     * в очередь синхронизации ровно как раньше (`ShiftSyncRepository.close`).
+     */
+    fun closeShiftWithCash(actualCashMinor: Long) {
+        val current = _state.value.activeShift ?: return
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            shiftSyncRepository.close(current, now, actualCashMinor)
+            _state.update { it.copy(activeShift = null) }
+        }
+    }
+
+    /**
+     * Голосовой поиск: подставить распознанную фразу.
+     *
+     * Количество (если кассир его назвал — «пять парацетамол») кладётся в
+     * pendingQuantity. В корзину ничего не попадает само: сначала человек
+     * видит результаты и выбирает нужное лекарство.
+     */
+    fun applyVoiceQuery(query: String, quantity: Int) {
+        pendingQuantity = quantity
+        onQueryChange(query)
+    }
+
     // ----------------------------------------------------------------- корзина
     fun addToCart(item: PosItemUi) {
         if (_state.value.isPaying) return
@@ -428,10 +462,18 @@ class PosViewModel @Inject constructor(
             return
         }
         knownItems[item.id] = item
+        // Если количество назвали голосом («пять парацетамол») — берём его.
+        // Работает один раз: дальше корзина ведёт себя как обычно.
+        val qtyMilli = if (pendingQuantity > 0) {
+            pendingQuantity * Cart.ONE_PACK_MILLI
+        } else {
+            Cart.ONE_PACK_MILLI
+        }
+        pendingQuantity = 0
         val line = CartLine(
             medicineId = item.id,
             nameTg = item.nameTg,
-            qtyMilli = Cart.ONE_PACK_MILLI,
+            qtyMilli = qtyMilli,
             priceMinor = item.priceMinor,
             purchasePriceMinor = item.purchasePriceMinor,
             nameRu = item.nameRu,
@@ -882,6 +924,11 @@ class PosViewModel @Inject constructor(
     fun dismissReceipt() = _state.update { it.copy(lastReceipt = null) }
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
+
+    /** Показать сообщение из ресурсов (например, отказ в микрофоне). */
+    fun showMessage(isError: Boolean, messageRes: Int) {
+        showMessage(localizedContext().getString(messageRes), isError)
+    }
 
     private fun showMessage(text: String, isError: Boolean) {
         _state.update { it.copy(message = text, messageIsError = isError) }

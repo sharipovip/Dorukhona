@@ -19,6 +19,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.darmon.app.core.AppLocale
 import com.darmon.app.core.CrashGuard
+import com.darmon.app.core.pin.AppLock
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.launch
 import com.darmon.app.core.FallbackErrorView
 import com.darmon.app.ui.navigation.DarmonNavHost
 import com.darmon.app.ui.permissions.PermissionsGate
@@ -44,10 +51,34 @@ import dagger.hilt.android.AndroidEntryPoint
  *   4. Любая ошибка → FallbackErrorView: обычные View, без Compose, без темы,
  *      без строковых ресурсов. Работает даже когда Compose сломан целиком.
  */
+/**
+ * Выход из аккаунта с экрана блокировки.
+ *
+ * Отдельная ViewModel: экран блокировки живёт вне NavHost, поэтому
+ * SessionViewModel навигации ему недоступен.
+ */
+@HiltViewModel
+class PinLockSignOutViewModel @Inject constructor(
+    private val authRepository: com.darmon.app.data.repository.AuthRepository,
+) : ViewModel() {
+    fun signOut(onDone: () -> Unit) {
+        viewModelScope.launch {
+            authRepository.signOut()
+            onDone()
+        }
+    }
+}
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private var recoveryTokenState by mutableStateOf<String?>(null)
+
+    /**
+     * Приложение ушло в фон — при возврате нужен PIN (если он включён).
+     * Держим в состоянии Activity, чтобы Compose перерисовался сразу.
+     */
+    private var appLocked by mutableStateOf(false)
 
     /** Язык, с которым создана эта Activity. Нужен, чтобы не перезапускать её зря. */
     private var appliedLanguage: String = AppLocale.DEFAULT
@@ -65,6 +96,21 @@ class MainActivity : ComponentActivity() {
         val wrapped = runCatching { AppLocale.applyOverride(newBase, locale) }
             .getOrElse { newBase }
         super.attachBaseContext(wrapped)
+    }
+
+    /**
+     * Не блокируем при первом запуске и при диалогах разрешений: экран
+     * блокировки нужен только когда приложение вернулось из фона.
+     */
+    override fun onResume() {
+        super.onResume()
+        if (AppLock.hasPin(this)) appLocked = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Не гасим экран при открытии системных настроек/клавиатуры: блокировка
+        // всё равно включится на возврате через onResume.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +169,20 @@ class MainActivity : ComponentActivity() {
                         )
                         !splashDone -> SplashScreen(onFinished = { splashDone = true })
                         !permissionsDone -> PermissionsGate(onDone = { permissionsDone = true })
+                        // PIN: экран блокировки стоит ПЕРЕД навигацией, поэтому ни один
+                        // экран приложения не отрисуется, пока код не введён.
+                        appLocked -> com.darmon.app.ui.lock.AppLockScreen(
+                            onUnlocked = { appLocked = false },
+                            onSignOut = {
+                                // PIN забыт: единственный выход — снять сессию и войти по паролю.
+                                // Данные (чеки, остатки) при этом не удаляются.
+                                val auth = hiltViewModel<PinLockSignOutViewModel>()
+                                auth.signOut {
+                                    appLocked = false
+                                    recreate()
+                                }
+                            },
+                        )
                         else -> DarmonNavHost(
                             recoveryAccessToken = recoveryTokenState,
                             onRecoveryHandled = { recoveryTokenState = null },

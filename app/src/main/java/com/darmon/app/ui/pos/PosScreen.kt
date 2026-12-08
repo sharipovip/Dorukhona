@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Inventory2
@@ -77,6 +78,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,9 +98,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.ContextCompat
+import android.Manifest
+import android.content.pm.PackageManager
 import com.darmon.app.R
 import com.darmon.app.ui.components.CenterCardDialog
 import com.darmon.app.ui.components.CompactSearchField
+import com.darmon.app.ui.voice.VoiceSearchDialog
+import com.darmon.app.ui.voice.isVoiceSearchAvailable
 import com.darmon.app.ui.components.LanguageToggleButton
 import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
@@ -136,6 +144,26 @@ fun PosScreen(
     var scannerOpen by remember { mutableStateOf(false) }
     // QR-пардохт: экрани QR ва танзимоти он
     var qrDialogOpen by rememberSaveable { mutableStateOf(false) }
+    // Z-отчёт: открывается из шапки кассы. Данные только читаются.
+    var shiftReportOpen by rememberSaveable { mutableStateOf(false) }
+    // Голосовой поиск: разрешение спрашиваем только по нажатию микрофона.
+    var voiceDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var voiceUnavailable by remember { mutableStateOf(false) }
+    // Показываем голосовой поиск только если телефон умеет распознавать речь —
+    // иначе микрофон вводил бы в заблуждение.
+    val voiceAvailable = remember(context) { isVoiceSearchAvailable(context) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            voiceDialogOpen = true
+        } else {
+            // Отказ — не ошибка: поиск остаётся текстовым, просто сообщаем.
+            viewModel.showMessage(true, R.string.voice_permission_denied)
+        }
+    }
+    val shiftReportViewModel: ShiftReportViewModel = hiltViewModel()
+    val shiftReportState by shiftReportViewModel.state.collectAsStateWithLifecycle()
     var qrSetupOpen by rememberSaveable { mutableStateOf(false) }
     // Скрыть суммы на экране (клиент смотрит на кассу). Живёт только в этой
     // сессии экрана — после перезапуска цены снова видны.
@@ -254,6 +282,44 @@ fun PosScreen(
         LoyaltyQrCardDialog(qrCode = qr, onDismiss = viewModel::dismissNewLoyaltyCard)
     }
 
+    if (shiftReportOpen) {
+        ShiftReportDialog(
+            report = shiftReportState.report,
+            loading = shiftReportState.loading,
+            errorRes = shiftReportState.errorRes,
+            shiftOpen = shiftReportState.shiftOpen,
+            shift = state.activeShift,
+            pharmacyName = state.pharmacyName,
+            cashierName = viewModel.currentCashierName(),
+            onCloseShift = { actualCashMinor ->
+                // Смена закрывается тем же репозиторием, что и раньше; добавляется
+                // только фактическая касса, чтобы расхождение было настоящим.
+                viewModel.closeShiftWithCash(actualCashMinor)
+                shiftReportOpen = false
+            },
+            onDismiss = { shiftReportOpen = false },
+        )
+    }
+
+    // Нет системного распознавания речи (нет сервисов Google): подсказываем,
+    // что делать, но не мешаем работать. Показывается один раз на экране.
+    LaunchedEffect(voiceUnavailable) {
+        if (voiceUnavailable) {
+            viewModel.showMessage(true, R.string.voice_unavailable)
+            voiceUnavailable = false
+        }
+    }
+
+    if (voiceDialogOpen) {
+        VoiceSearchDialog(
+            onDismiss = { voiceDialogOpen = false },
+            onAccept = { parsed ->
+                voiceDialogOpen = false
+                viewModel.applyVoiceQuery(parsed.query, if (parsed.quantity > 0) parsed.quantity else 0)
+            },
+        )
+    }
+
     state.compatReport?.let { report ->
         CompatibilityDialog(report = report, onDismiss = viewModel::dismissCompatReport)
     }
@@ -294,7 +360,7 @@ fun PosScreen(
                             )
                             Text(
                                 text = stringResource(
-                                    if (shiftOpen) R.string.pos_shift_active else R.string.pos_shift_open,
+                                    if (shiftOpen) R.string.pos_shift_close else R.string.pos_shift_open,
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -304,6 +370,21 @@ fun PosScreen(
                         }
                     }
                     // Воздух между сменой и иконками
+                    // Z-отчёт по смене: небольшой значок рядом со сменой.
+                    IconButton(
+                        onClick = {
+                            shiftReportViewModel.load(state.activeShift, viewModel.currentCashierId())
+                            shiftReportOpen = true
+                        },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Assessment,
+                            contentDescription = stringResource(R.string.shift_report_title_z),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     // Скрыть/показать цены одним касанием — маленькая кнопка,
                     // чтобы клиент не видел суммы на экране.
@@ -370,6 +451,18 @@ fun PosScreen(
                 onValueChange = viewModel::onQueryChange,
                 placeholder = stringResource(R.string.pos_search_hint),
                 onScan = { scannerOpen = true },
+                onVoice = if (!voiceAvailable) null else {
+                    {
+                    when {
+                        !isVoiceSearchAvailable(context) -> voiceUnavailable = true
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED -> voiceDialogOpen = true
+                        else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    }
+                },
                 scanDescription = stringResource(R.string.pos_scan),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )

@@ -106,3 +106,44 @@ data class DirectorDashboardPayload(
     @SerialName("server_time") val serverTime: String? = null,
     val source: String? = null,
 )
+
+/**
+ * Смена в ПК-версии — только чтение.
+ *
+ * Поле `total_amount` в `sales` — сумма в сомони (numeric). В отличие от
+ * Android, где деньги лежат в минорных единицах, здесь значения дробные,
+ * поэтому считаем через [dbl] и печатаем с двумя знаками.
+ */
+@Serializable
+data class ShiftRow(
+    val id: String,
+    @SerialName("cashier_id") val cashierId: String? = null,
+    @SerialName("opened_at") val openedAt: String = "",
+    @SerialName("closed_at") val closedAt: String? = null,
+    @SerialName("opening_cash") val openingCash: JsonElement? = null,
+    @SerialName("closing_cash_actual") val closingCashActual: JsonElement? = null,
+) {
+    val isOpen: Boolean get() = closedAt.isNullOrBlank()
+    val openingCashValue: Double get() = openingCash.dbl()
+    val closingCashValue: Double get() = closingCashActual.dbl()
+}
+
+/** Одна смена вместе с её чеками и возвратами — данные для Z-отчёта. */
+data class ShiftBundle(
+    val shift: ShiftRow,
+    val cashierName: String,
+    val sales: List<SaleRow>,
+    val returns: List<ReturnRow>,
+)
+
+/** Возврат покупателя — читается как есть, ничего не меняет. */
+@Serializable
+data class ReturnRow(
+    val id: String,
+    @SerialName("shift_id") val shiftId: String? = null,
+    @SerialName("total_amount") val totalAmount: JsonElement? = null,
+    @SerialName("payment_method") val paymentMethod: String? = null,
+    @SerialName("occurred_at") val occurredAt: String = "",
+) {
+    val amount: Double get() = totalAmount.dbl()
+}

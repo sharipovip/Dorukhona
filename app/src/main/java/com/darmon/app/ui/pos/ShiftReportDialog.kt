@@ -114,6 +114,11 @@ fun ShiftReportDialog(
         shiftClosed = stringResource(R.string.shift_csv_closed),
     )
 
+    // Эти подписи нужны внутри onClick-лямбд (печать и Excel). Вызывать
+    // stringResource прямо там нельзя — это @Composable вне composable-контекста.
+    val printReportJobName = stringResource(R.string.print_report_job)
+    val reportTitleZ = stringResource(R.string.shift_report_title_z)
+
     val openedLabel = shift?.openedAt?.let { formatTime(it) } ?: "—"
     val closedLabel = shift?.closedAt?.let { formatTime(it) } ?: stringResource(R.string.shift_report_now)
 
@@ -325,7 +330,7 @@ fun ShiftReportDialog(
                         AndroidPrinter.print(
                             context = context,
                             text = plainText,
-                            jobName = stringResource(R.string.print_report_job),
+                            jobName = printReportJobName,
                             paper = AndroidPrinter.Paper.A4,
                             onFailure = { printProblem = true },
                         )
@@ -351,7 +356,7 @@ fun ShiftReportDialog(
                                     labels = csvLabels,
                                 ),
                                 fileName = ShiftReportExport.fileName(shift.openedAt, shift.closedAt),
-                                subject = stringResource(R.string.shift_report_title_z),
+                                subject = reportTitleZ,
                                 onFailure = { printProblem = true },
                             )
                         }

@@ -53,4 +53,20 @@ interface ReturnsDao {
 
     @Query("SELECT COUNT(*) FROM sale_returns WHERE pharmacy_id = :pharmacyId")
     suspend fun countForPharmacy(pharmacyId: String): Int
+
+    /**
+     * Возвраты смены для Z-отчёта.
+     *
+     * Берём возвраты с этим shift_id; если у старой записи shift_id пуст —
+     * добавляем возвраты этого кассира после открытия смены. Возврат уменьшает
+     * кассу, поэтому без него отчёт не сойдётся.
+     */
+    @Query(
+        """SELECT * FROM sale_returns
+           WHERE shift_id = :shiftId
+              OR (shift_id IS NULL AND cashier_id = :cashierId AND occurred_at >= :fromMillis)
+           ORDER BY occurred_at ASC""",
+    )
+    suspend fun forShift(shiftId: String, cashierId: String, fromMillis: Long): List<SaleReturnEntity>
+
 }

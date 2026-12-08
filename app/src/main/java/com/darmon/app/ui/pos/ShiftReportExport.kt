@@ -1,6 +1,7 @@
 package com.darmon.app.ui.pos
 
 import com.darmon.app.core.shift.ShiftReport
+import com.darmon.app.core.shift.ShiftReport.methodTotal
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
