@@ -168,7 +168,13 @@ fun VoiceSearchDialog(
                 voiceState = VoiceUiState.Failed(R.string.voice_failed)
             }
 
-            onDispose {
+        }
+
+        // onDispose — последним выражением всего блока DisposableEffect.
+        // Внутри ветки else он не годится: тогда тип блока становится Any
+        // (у ветки if — Unit), и компилятор ждёт DisposableEffectResult.
+        onDispose {
+            if (recognizer != null) {
                 runCatching { recognizer.stopListening() }
                 runCatching { recognizer.destroy() }
             }

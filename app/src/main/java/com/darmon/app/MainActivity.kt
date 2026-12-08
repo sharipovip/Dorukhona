@@ -161,6 +161,10 @@ class MainActivity : ComponentActivity() {
                 ) {
                 DarmonTheme {
                     val report = crashReport
+                    // hiltViewModel() — @Composable. Получаем ViewModel здесь,
+                    // в composable-контексте: внутри onSignOut (обычная лямбда)
+                    // такой вызов не компилируется.
+                    val pinSignOut: PinLockSignOutViewModel = hiltViewModel()
                     when {
                         report != null -> CrashReportScreen(
                             report = report,
@@ -176,8 +180,7 @@ class MainActivity : ComponentActivity() {
                             onSignOut = {
                                 // PIN забыт: единственный выход — снять сессию и войти по паролю.
                                 // Данные (чеки, остатки) при этом не удаляются.
-                                val auth = hiltViewModel<PinLockSignOutViewModel>()
-                                auth.signOut {
+                                pinSignOut.signOut {
                                     appLocked = false
                                     recreate()
                                 }
