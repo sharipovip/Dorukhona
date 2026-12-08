@@ -81,6 +81,46 @@ class AuthRepository @Inject constructor(
     private fun localizedContext(): Context =
         com.darmon.app.core.AppLocale.contextFor(appContext, com.darmon.app.core.AppLocale.current(appContext))
 
+    /**
+     * Понятный текст вместо технического.
+     *
+     * Зачем: раньше при обрыве сети или ответе сервера не в формате
+     * пользователь видел строку вида
+     * `java.net.UnknownHostException: Unable to resolve host ...` или
+     * `IllegalStateException: HTTP 500`. Директор аптеки не может это
+     * прочитать и не знает, что делать.
+     *
+     * Здесь мы оставляем в интерфейсе только то, что человек может
+     * использовать: «нет интернета», «сервер не отвечает», «сессия истекла».
+     * Подробности по-прежнему уходят в лог (Timber) — их видно в отчёте об
+     * ошибке и в Crashlytics.
+     *
+     * Сообщения, которые уже сформированы нашими ресурсами
+     * (`IllegalStateException` без технического текста и `AppStrings`),
+     * возвращаются как есть — их переводить не нужно.
+     */
+    private fun humanAuthFailure(error: Throwable): Throwable {
+        if (error is IllegalStateException) {
+            // Наши собственные сообщения уже локализованы.
+            return error
+        }
+        val downChain = generateSequence(error) { it.cause }.toList()
+        val text = downChain.joinToString(" ") { it.message.orEmpty() }.lowercase()
+        val messageRes = when {
+            downChain.any { it is java.net.UnknownHostException } -> R.string.auth_error_offline
+            downChain.any { it is java.net.SocketTimeoutException } -> R.string.auth_error_timeout
+            downChain.any { it is javax.net.ssl.SSLException } -> R.string.auth_error_secure
+            "timeout" in text -> R.string.auth_error_timeout
+            "unable to resolve host" in text || "no address associated" in text ->
+                R.string.auth_error_offline
+            "401" in text || "jwt" in text -> R.string.auth_error_session
+            "500" in text || "502" in text || "503" in text -> R.string.auth_error_server
+            else -> R.string.auth_error_generic
+        }
+        Timber.w(error, "Техническая ошибка входа заменена понятным текстом")
+        return IllegalStateException(localizedContext().getString(messageRes), error)
+    }
+
     private fun findSupabaseError(error: Throwable): SupabaseApiException? =
         generateSequence(error) { it.cause }
             .filterIsInstance<SupabaseApiException>()
@@ -106,8 +146,12 @@ class AuthRepository @Inject constructor(
      */
     private fun friendlyAuthFailure(error: Throwable, fallback: Int): IllegalStateException {
         val apiError = findSupabaseError(error)
-        val code = apiError?.errorCode.orEmpty().lowercase()
-        val operation = apiError?.operation.orEmpty()
+        // Нет разобранного ответа Supabase → это транспорт: нет сети, таймаут,
+        // DNS, TLS. Раньше в этом случае показывался текст fallback («аккаунт не
+        // найден»), что человек понимал неправильно: аккаунт есть, сети нет.
+        if (apiError == null) return humanAuthFailure(error) as IllegalStateException
+        val code = apiError.errorCode.orEmpty().lowercase()
+        val operation = apiError.operation.orEmpty()
         val messageRes = when {
             code == "invalid_credentials" || code == "invalid_grant" ->
                 R.string.error_invalid_credentials
@@ -272,10 +316,13 @@ class AuthRepository @Inject constructor(
         // Офлайн-проверка по локальной базе SQLite. Если кэш пуст, не скрываем
         // полезную ошибку Supabase общим сообщением «аккаунт не найден».
         val cached = staffDao.byEmail(cleanEmail)
-            ?: throw onlineFailure?.let {
+            ?: throw (onlineFailure?.let {
+                // Причина уже переведена на человеческий язык в friendlyAuthFailure
+                // (в т.ч. «нет интернета» вместо «аккаунт не найден»).
                 friendlyAuthFailure(it, R.string.auth_no_local_account)
-            }
-            ?: IllegalStateException(localizedContext().getString(R.string.auth_no_local_account))
+            } ?: IllegalStateException(
+                localizedContext().getString(R.string.auth_no_local_account),
+            ))
         check(cached.isActive) { localizedContext().getString(R.string.auth_account_blocked) }
         val expectedHash = hashPassword(cleanEmail, password)
         check(cached.passwordHash == null || cached.passwordHash == expectedHash) {

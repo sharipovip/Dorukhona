@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.print.AndroidPrinter
+import com.darmon.app.core.print.ReceiptQr
 import com.darmon.app.ui.components.CompactSearchField
 import com.darmon.app.ui.components.LanguageToggleButton
 import com.darmon.app.ui.components.ScreenTitleRow
@@ -71,7 +74,9 @@ import com.darmon.app.ui.theme.BrandGreenDark
 import com.darmon.app.ui.theme.BrandGreenLight
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -102,6 +107,22 @@ class ReceiptsViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Сообщение о проблеме с печатью (ресурс), чтобы экран показал его баннером. */
+    private val _printProblem = MutableStateFlow<Int?>(null)
+    val printProblem: StateFlow<Int?> = _printProblem.asStateFlow()
+
+    fun reportPrintProblem(code: Int) {
+        _printProblem.value = if (code == com.darmon.app.core.print.AndroidPrinter.FAIL_UNAVAILABLE) {
+            com.darmon.app.R.string.print_unavailable
+        } else {
+            com.darmon.app.R.string.print_failed
+        }
+    }
+
+    fun dismissPrintProblem() {
+        _printProblem.value = null
+    }
+
     internal fun loadItems(saleId: String, lang: String, onLoaded: (List<ReceiptItemUi>) -> Unit) {
         viewModelScope.launch {
             val rows = salesDao.items(saleId)
@@ -126,6 +147,7 @@ fun ReceiptsScreen(
     viewModel: ReceiptsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val printProblem by viewModel.printProblem.collectAsStateWithLifecycle()
     val sales by viewModel.sales.collectAsStateWithLifecycle()
     val lang by AppLocale.localeFlow.collectAsStateWithLifecycle()
 
@@ -182,7 +204,10 @@ fun ReceiptsScreen(
             }
         }
         AlertDialog(
-            onDismissRequest = { selectedSale = null },
+            onDismissRequest = {
+                selectedSale = null
+                viewModel.dismissPrintProblem()
+            },
             title = { Text(stringResource(R.string.pos_receipt_title, sale.receiptNo ?: sale.id.take(6)), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -205,6 +230,14 @@ fun ReceiptsScreen(
                             Text(Money.format(line.item.totalMinor), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    printProblem?.let { res ->
+                        // Печать не началась: говорим об этом там же, а не «молча».
+                        Text(
+                            text = stringResource(res),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.pos_total), fontWeight = FontWeight.Bold)
@@ -213,20 +246,50 @@ fun ReceiptsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Печать через системный диалог Android: любой принтер телефона,
+                    // а если принтера нет — «Сохранить как PDF».
+                    TextButton(onClick = {
+                        // QR в шапке чека: покупатель наводит камеру и видит номер,
+                        // дату и сумму. В код попадает только то, что и так на бумаге.
+                        AndroidPrinter.printWithQr(
+                            context = context,
+                            text = shareText,
+                            qrPayload = ReceiptQr.build(
+                                pharmacyName = pharmacyName.orEmpty(),
+                                receiptNo = sale.receiptNo,
+                                occurredAt = sale.occurredAt,
+                                totalMinor = sale.totalMinor,
+                            ),
+                            jobName = stringResource(R.string.print_dialog_title),
+                            paper = AndroidPrinter.Paper.RECEIPT,
+                            onFailure = { code ->
+                                viewModel.reportPrintProblem(code)
+                            },
+                        )
+                    }) {
+                        Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_print))
                     }
-                    context.startActivity(Intent.createChooser(send, null))
-                }) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.pos_share_receipt))
+                    Button(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(send, null))
+                    }) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.pos_share_receipt))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedSale = null }) { Text(stringResource(R.string.action_close)) }
+                TextButton(onClick = {
+                    selectedSale = null
+                    viewModel.dismissPrintProblem()
+                }) { Text(stringResource(R.string.action_close)) }
             },
         )
     }

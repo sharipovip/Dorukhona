@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBusiness
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DeleteForever
@@ -71,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,6 +82,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.darmon.app.R
+import com.darmon.app.core.print.AndroidPrinter
 import com.darmon.app.ui.components.LanguageToggleButton
 import com.darmon.app.ui.components.ScreenTitleRow
 import com.darmon.app.core.AppLocale
@@ -423,6 +428,8 @@ fun DirectorScreen(
     var showAddStaffDialog by remember { mutableStateOf(false) }
     var showAddBranchDialog by remember { mutableStateOf(false) }
     var showTaxReportDialog by remember { mutableStateOf(false) }
+    // Печать не началась: сообщаем об этом в том же окне.
+    var printProblem by remember { mutableStateOf(false) }
 
     if (showAddStaffDialog) {
         AddStaffDialog(
@@ -510,6 +517,31 @@ fun DirectorScreen(
             },
             confirmButton = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 0) Печать: тот же текст отчёта, но сразу на бумагу или в PDF.
+                    // Нужно бухгалтеру и проверяющему: подписать и положить в папку.
+                    OutlinedButton(
+                        onClick = {
+                            AndroidPrinter.print(
+                                context = context,
+                                text = reportText,
+                                jobName = context.getString(R.string.director_tax_report),
+                                paper = AndroidPrinter.Paper.A4,
+                                onFailure = { printProblem = true },
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_print))
+                    }
+                    if (printProblem) {
+                        Text(
+                            text = stringResource(R.string.print_unavailable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     // 1) Настоящий файл: Excel открывает двойным щелчком
                     Button(
                         onClick = {
@@ -575,11 +607,29 @@ fun DirectorScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            TextButton(onClick = onOpenExpenses, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text(stringResource(R.string.expense_title))
-            }
-            TextButton(onClick = onOpenLoyaltySettings, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text(stringResource(R.string.loyalty_settings_title))
+            // Разделы директора. Раньше это были две «висящие» текстовые ссылки
+            // под строкой поиска: непонятно, куда ведут и относятся ли к отчёту.
+            // Теперь — видимые кнопки-плитки с иконками и подписями.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DirectorShortcut(
+                    icon = Icons.Filled.Payments,
+                    title = stringResource(R.string.expense_title),
+                    subtitle = stringResource(R.string.director_shortcut_expenses_hint),
+                    onClick = onOpenExpenses,
+                    modifier = Modifier.weight(1f),
+                )
+                DirectorShortcut(
+                    icon = Icons.Filled.CardGiftcard,
+                    title = stringResource(R.string.loyalty_settings_title),
+                    subtitle = stringResource(R.string.director_shortcut_loyalty_hint),
+                    onClick = onOpenLoyaltySettings,
+                    modifier = Modifier.weight(1f),
+                )
             }
             state.message?.let { msg ->
                 Surface(
@@ -1342,4 +1392,55 @@ private fun AddBranchDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
+}
+
+/**
+ * Плитка-переход в раздел директора: иконка, название и короткая подпись.
+ * Зачем: переходы были текстовыми ссылками без пояснений — новый директор
+ * не понимал, что за «Расходы» и «Лояльность» и нужны ли они ему.
+ */
+@Composable
+private fun DirectorShortcut(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = BrandGreenDark,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

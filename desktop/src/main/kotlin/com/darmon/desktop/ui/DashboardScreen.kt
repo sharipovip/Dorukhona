@@ -227,6 +227,8 @@ private fun PaymentDonut(sales: List<com.darmon.desktop.model.SaleRow>, modifier
         sales.count { it.paymentMethod !in setOf("cash", "card", "qr") },
     )
     val colors = listOf(BrandGreen, AccentBlue, Color(0xFF8B5CF6), AccentAmber)
+    // Цвет темы читаем ДО Canvas: внутри области рисования тема недоступна.
+    val centerColor = MaterialTheme.colorScheme.surface
     val total = counts.sum().coerceAtLeast(1)
     Canvas(modifier) {
         val diameter = minOf(size.width, size.height) * 0.82f
@@ -248,7 +250,7 @@ private fun PaymentDonut(sales: List<com.darmon.desktop.model.SaleRow>, modifier
             start += sweep
         }
         drawCircle(
-            color = MaterialTheme.colorScheme.surface,
+            color = centerColor,
             radius = diameter * 0.26f,
             center = Offset(size.width / 2f, size.height / 2f),
         )
@@ -279,15 +281,24 @@ private fun salesByDay(sales: List<com.darmon.desktop.model.SaleRow>, days: Int)
     }
 }
 
-fun paymentTitle(method: String?): String = when (method?.lowercase()) {
-    "cash" -> "Нақд"
-    "card" -> "Корт"
-    "qr" -> "QR"
-    "credit" -> "Қарз"
-    "mixed" -> "Омехта"
+/**
+ * Название способа оплаты на языке интерфейса.
+ *
+ * Версия без языка сохранена для мест, где язык не важен. Экраны и печать
+ * вызывают вариант с [Lang]: иначе при русском интерфейсе печаталось бы
+ * «Нақд» — это и было замечено при проверке.
+ */
+fun paymentTitle(lang: Lang, method: String?): String = when (method?.lowercase()) {
+    "cash" -> Texts.t(lang, "dash.pay_cash")
+    "card" -> Texts.t(lang, "dash.pay_card")
+    "qr" -> Texts.t(lang, "dash.pay_qr")
+    "credit" -> Texts.t(lang, "pay.credit")
+    "mixed" -> Texts.t(lang, "pay.mixed")
     null, "" -> "—"
     else -> method
 }
+
+fun paymentTitle(method: String?): String = paymentTitle(Lang.TG, method)
 
 fun formatDate(iso: String): String {
     val parsed = runCatching {
